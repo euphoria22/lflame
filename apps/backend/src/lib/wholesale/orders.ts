@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 
 import { esc, sendTelegram } from "../notify/telegram"
 import { forPartner, loadWholesaleBase, resetWholesaleCatalog } from "./catalog"
-import { getConfig, PartnerRow, rulesFor, ws } from "./core"
+import { getConfig, hiddenFor, isHidden, PartnerRow, rulesFor, ws } from "./core"
 import { Payment, priceFor } from "./pricing"
 import { pushOrderToMs } from "./moysklad"
 
@@ -44,7 +44,7 @@ export async function orderWithItems(container: MedusaContainer, id: string): Pr
 
 /** Позиции из каталога: цена по способу оплаты, проверка остатка (кроме предзаказа) */
 async function buildItems(container: MedusaContainer, partnerId: string, payment: Payment, input: ItemInput[], checkStock: boolean) {
-  const [base, rules, cfg] = await Promise.all([loadWholesaleBase(container), rulesFor(container, partnerId), getConfig(container)])
+  const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(container), rulesFor(container, partnerId), getConfig(container), hiddenFor(container, partnerId)])
   const byVariant = new Map(base.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)))
   const merged = new Map<string, number>()
   for (const i of input) {
@@ -57,6 +57,8 @@ async function buildItems(container: MedusaContainer, partnerId: string, payment
     const hit = byVariant.get(variantId)
     if (!hit) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Часть товаров больше не продаётся — обновите страницу")
     const { p, v } = hit
+    // Скрытое от партнёра в кабинете не заказать; менеджер в админке (checkStock = false) добавить может
+    if (checkStock && isHidden(p, hidden)) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title} больше недоступен для заказа — обновите страницу`)
     if (checkStock && !p.preorder && v.stock < qty) {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}, ${v.size}: в наличии ${v.stock} шт.`)
     }

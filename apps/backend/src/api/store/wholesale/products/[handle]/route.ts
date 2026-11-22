@@ -2,14 +2,14 @@ import { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/
 
 import { approvedPartner } from "../../../../../lib/wholesale/auth"
 import { forPartner, loadWholesaleBase } from "../../../../../lib/wholesale/catalog"
-import { getConfig, rulesFor } from "../../../../../lib/wholesale/core"
+import { getConfig, hiddenFor, isHidden, rulesFor } from "../../../../../lib/wholesale/core"
 
 /** Товар для партнёра: все фото, описание, характеристики, остаток и цены по размерам */
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const p = await approvedPartner(req)
   const handle = (req.params as { handle: string }).handle
-  const [base, rules, cfg] = await Promise.all([loadWholesaleBase(req.scope), rulesFor(req.scope, p.id), getConfig(req.scope)])
+  const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(req.scope), rulesFor(req.scope, p.id), getConfig(req.scope), hiddenFor(req.scope, p.id)])
   const item = base.find((b) => b.handle === handle)
-  if (!item) { res.status(404).json({ message: "Товар не найден" }); return }
+  if (!item || isHidden(item, hidden)) { res.status(404).json({ message: "Товар не найден" }); return }
   res.json({ product: forPartner(item, p.id, rules, cfg, true), config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
 }

@@ -114,6 +114,66 @@ function Rules({ partnerId }: { partnerId: string | null }) {
   )
 }
 
+// ——— Скрытое в оптовом кабинете ———
+
+type HiddenRow = { id: string; kind: "brand" | "category" | "product"; value: string; title: string | null }
+
+function HiddenList({ partnerId }: { partnerId: string | null }) {
+  const { brands, cats } = useTaxonomy()
+  const [rows, setRows] = useState<HiddenRow[]>([])
+  const [brand, setBrand] = useState("")
+  const [cat, setCat] = useState("")
+  const [q, setQ] = useState("")
+  const [found, setFound] = useState<Found[]>([])
+  const load = useCallback(() => {
+    api<{ hidden: HiddenRow[] }>(`/admin/wholesale/hidden${partnerId ? `?partner_id=${partnerId}` : ""}`).then((d) => setRows(d.hidden)).catch((e) => toast.error(e.message))
+  }, [partnerId])
+  useEffect(load, [load])
+  const add = async (kind: HiddenRow["kind"], value: string) => {
+    if (!value) return
+    try { await api("/admin/wholesale/hidden", { method: "POST", body: { partner_id: partnerId, kind, value } }); load(); toast.success("Скрыто") } catch (e) { toast.error((e as Error).message) }
+  }
+  const remove = async (id: string) => { await api(`/admin/wholesale/hidden/${id}`, { method: "DELETE" }); load() }
+  const search = async () => setFound((await api<{ items: Found[] }>(`/admin/wholesale/search?q=${encodeURIComponent(q)}&partner_id=${partnerId ?? ""}`)).items)
+  const name = (r: HiddenRow) => r.kind === "brand" ? brands.find((b) => b.handle === r.value)?.name ?? r.value : r.kind === "category" ? cats.find((c) => c.handle === r.value)?.name ?? r.value : r.title ?? r.value
+  const KIND = { brand: "Бренд", category: "Категория", product: "Товар" }
+  const hiddenProducts = new Set(rows.filter((r) => r.kind === "product").map((r) => r.value))
+  return (
+    <div className="flex flex-col gap-3">
+      {!rows.length && <Text size="small" className="text-ui-fg-subtle">Ничего не скрыто{partnerId ? " — партнёр видит то же, что и все" : " — партнёры видят весь каталог сайта"}.</Text>}
+      {rows.map((r) => (
+        <div key={r.id} className="flex items-center justify-between gap-3 rounded-md border border-ui-border-base px-3 py-2 text-sm">
+          <span><span className="text-ui-fg-subtle">{KIND[r.kind]}:</span> <b>{name(r)}</b></span>
+          <Button size="small" variant="transparent" onClick={() => remove(r.id)}>Показывать</Button>
+        </div>
+      ))}
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+        <div className="flex gap-2">
+          <Select value={brand || "_"} onValueChange={(v) => setBrand(v === "_" ? "" : v)}>
+            <Select.Trigger><Select.Value placeholder="Бренд" /></Select.Trigger>
+            <Select.Content><Select.Item value="_">Выберите бренд</Select.Item>{brands.map((b) => <Select.Item key={b.handle} value={b.handle}>{b.name}</Select.Item>)}</Select.Content>
+          </Select>
+          <Button variant="secondary" disabled={!brand} onClick={() => { add("brand", brand); setBrand("") }}>Скрыть бренд</Button>
+        </div>
+        <div className="flex gap-2">
+          <Select value={cat || "_"} onValueChange={(v) => setCat(v === "_" ? "" : v)}>
+            <Select.Trigger><Select.Value placeholder="Категория" /></Select.Trigger>
+            <Select.Content><Select.Item value="_">Выберите категорию</Select.Item>{cats.map((c) => <Select.Item key={c.handle} value={c.handle}>{c.name}</Select.Item>)}</Select.Content>
+          </Select>
+          <Button variant="secondary" disabled={!cat} onClick={() => { add("category", cat); setCat("") }}>Скрыть категорию</Button>
+        </div>
+      </div>
+      <div className="flex gap-2"><Input placeholder="Товар: название или артикул" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} /><Button variant="secondary" onClick={search}>Найти</Button></div>
+      {found.slice(0, 10).map((f) => (
+        <div key={f.id} className="flex items-center justify-between gap-3 text-sm">
+          <span className="flex items-center gap-2 truncate">{f.image && <img src={f.image} alt="" className="h-8 w-6 rounded object-contain" />}{f.brand?.name} · {f.title}</span>
+          {hiddenProducts.has(f.id) ? <Text size="small" className="text-ui-fg-subtle">скрыт</Text> : <Button size="small" variant="secondary" onClick={() => add("product", f.id)}>Скрыть</Button>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 // ——— Проверка цен: что увидит партнёр ———
 
 function PriceCheck({ partnerId }: { partnerId: string | null }) {
@@ -327,6 +387,11 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
         <Rules partnerId={p.id} />
       </div>
       <div className="px-6 py-4">
+        <Heading level="h3">Скрыто только для этого партнёра</Heading>
+        <Text size="small" className="mb-3 text-ui-fg-subtle">Бренды, категории и товары, которых он не увидит в кабинете. Скрытое для всех — на вкладке «Каталог».</Text>
+        <HiddenList partnerId={p.id} />
+      </div>
+      <div className="px-6 py-4">
         <Heading level="h3">Какие цены увидит партнёр</Heading>
         <div className="mt-2"><PriceCheck partnerId={p.id} /></div>
       </div>
@@ -390,9 +455,19 @@ function Prices() {
   )
 }
 
+function CatalogTab() {
+  return (
+    <Container className="divide-y p-0">
+      <div className="px-6 py-4"><Heading level="h2">Что не показывать партнёрам</Heading><Text size="small" className="text-ui-fg-subtle">Скрытые бренды, категории и товары не видны в оптовом кабинете и их нельзя заказать. На основном сайте всё остаётся как было.</Text></div>
+      <div className="px-6 py-4"><HiddenList partnerId={null} /></div>
+    </Container>
+  )
+}
+
 const WholesalePage = () => {
   const params = new URLSearchParams(window.location.search)
-  const [tab, setTab] = useState<"orders" | "partners" | "prices">(params.get("tab") === "partners" ? "partners" : params.get("tab") === "prices" ? "prices" : "orders")
+  const initial = params.get("tab")
+  const [tab, setTab] = useState<"orders" | "partners" | "prices" | "catalog">(initial === "partners" || initial === "prices" || initial === "catalog" ? initial : "orders")
   return (
     <div className="flex flex-col gap-y-3">
       <Container className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
@@ -404,11 +479,13 @@ const WholesalePage = () => {
           <Button size="small" variant={tab === "orders" ? "primary" : "secondary"} onClick={() => setTab("orders")}>Заявки</Button>
           <Button size="small" variant={tab === "partners" ? "primary" : "secondary"} onClick={() => setTab("partners")}>Партнёры</Button>
           <Button size="small" variant={tab === "prices" ? "primary" : "secondary"} onClick={() => setTab("prices")}>Цены</Button>
+          <Button size="small" variant={tab === "catalog" ? "primary" : "secondary"} onClick={() => setTab("catalog")}>Каталог</Button>
         </div>
       </Container>
       {tab === "orders" && <Orders initial={params.get("order")} />}
       {tab === "partners" && <Partners />}
       {tab === "prices" && <Prices />}
+      {tab === "catalog" && <CatalogTab />}
     </div>
   )
 }

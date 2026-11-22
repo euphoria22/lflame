@@ -46,3 +46,16 @@ export async function rulesFor(container: MedusaContainer, partnerId: string): P
 export function publicPartner(p: PartnerRow) {
   return { company: p.company, inn: p.inn, contact_name: p.contact_name, phone: p.phone, city: p.city, email: p.email, status: p.status }
 }
+
+/** Скрытое в оптовом кабинете для партнёра: общее (для всех) и его собственное */
+export type Hidden = { brands: Set<string>; categories: Set<string>; products: Set<string> }
+
+export async function hiddenFor(container: MedusaContainer, partnerId: string): Promise<Hidden> {
+  const rows = await ws(container).listWholesaleHiddens({ $or: [{ partner_id: null }, { partner_id: partnerId }] } as never, { take: 10000 })
+  const h: Hidden = { brands: new Set(), categories: new Set(), products: new Set() }
+  for (const r of rows) (r.kind === "brand" ? h.brands : r.kind === "category" ? h.categories : h.products).add(r.value)
+  return h
+}
+
+export const isHidden = (p: { id: string; brand: { handle: string } | null; category: { handle: string } | null }, h: Hidden) =>
+  h.products.has(p.id) || (!!p.brand && h.brands.has(p.brand.handle)) || (!!p.category && h.categories.has(p.category.handle))
