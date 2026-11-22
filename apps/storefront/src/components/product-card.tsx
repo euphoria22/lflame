@@ -30,15 +30,15 @@ export function ProductCard({ item, priority = false, compact = false, sizes = "
 
   return (
     <article className="group relative flex flex-col bg-background">
-      <div className="relative aspect-[3/4] overflow-hidden bg-surface">
+      <div className="relative aspect-[3/4] overflow-hidden bg-photo">
         <Link href={routes.product(item.handle)} className="absolute inset-0" tabIndex={-1} aria-hidden="true">
           {item.thumbnail && (
             <FadeImage src={item.thumbnail} alt={alt} fill priority={priority} sizes={sizes}
-              className={`blend object-contain transition-opacity duration-300 ${item.hover_image ? "md:group-hover:opacity-0" : ""}`} />
+              className={`object-contain transition-opacity duration-300 ${item.hover_image ? "md:group-hover:opacity-0" : ""}`} />
           )}
           {item.hover_image && (
             <FadeImage src={item.hover_image} alt="" fill sizes={sizes} loading="lazy"
-              className="blend hidden object-contain opacity-0 transition-opacity duration-300 md:block md:group-hover:opacity-100" />
+              className="hidden object-contain opacity-0 transition-opacity duration-300 md:block md:group-hover:opacity-100" />
           )}
         </Link>
         <div className={`pointer-events-none absolute left-3 right-14 top-3 flex flex-col items-start gap-1.5 ${compact ? "hidden" : ""}`}>

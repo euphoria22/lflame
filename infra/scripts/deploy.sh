@@ -25,6 +25,10 @@ if $COMPOSE ps postgres --status running -q | grep -q .; then bash infra/scripts
 
 [ -s infra/certs/russian-trusted-ca.pem ] || bash infra/scripts/ru-ca.sh || echo "ВНИМАНИЕ: нет сертификатов Минцифры — оплата Т-Банка может не работать"
 
+echo "== Сервис фона фото"
+# Первая сборка скачивает нейросеть (~180 МБ); дальше — из кэша Docker
+$COMPOSE build photobg && $COMPOSE up -d photobg || echo "ВНИМАНИЕ: сервис фона фото не запустился — сайт работает, фото не обрабатываются"
+
 echo "== База, Redis, Medusa"
 $COMPOSE build backend
 $COMPOSE up -d postgres redis backend
