@@ -86,7 +86,22 @@ def crop(im: Image.Image) -> Image.Image:
     return im.crop((0, y, w, y + H))
 
 
-def cut(im: Image.Image, bgc, spread: float = 0):
+# Размер вещи в кадре — как у фотографа: одежда до 76% ширины и 68% высоты,
+# аксессуары (шапки, сумки, обувь, бельё) — до 62% ширины и 50% высоты, чтобы шапка не была размером с куртку
+SIZE = {"clothes": (0.76, 0.68), "small": (0.62, 0.50)}
+
+
+def place(item: Image.Image, im: Image.Image, kind: str) -> Image.Image:
+    H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
+    wmax, hmax = SIZE.get(kind, SIZE["clothes"])
+    k = min(W * wmax / item.width, H * hmax / item.height)
+    item = item.resize((max(1, round(item.width * k)), max(1, round(item.height * k))), Image.LANCZOS)
+    canvas = Image.new("RGB", (W, H), BG)
+    canvas.paste(item, ((W - item.width) // 2, (H - item.height) // 2), item)
+    return canvas
+
+
+def cut(im: Image.Image, bgc, spread: float = 0, kind: str = "clothes"):
     out = remove(im, session=session, post_process_mask=True)
     alpha = np.asarray(out.split()[-1])
     # Проверка: всё, что заметно отличается от фона по цвету, должно попасть в маску нейросети
@@ -98,13 +113,7 @@ def cut(im: Image.Image, bgc, spread: float = 0):
     if lost > 0.12 or len(ys) < 500:
         return None, f"товар сливается с фоном ({round(lost * 100)}% не распознано)"
     item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-    # Холст 3:4; товар — как у фотографа: до 70% ширины и 62% высоты кадра, мелкие вещи не раздуваем
-    H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
-    target_w = min(0.70, max(0.45, item.width / im.width * 0.95))
-    k = min(W * target_w / item.width, H * 0.62 / item.height)
-    item = item.resize((max(1, round(item.width * k)), max(1, round(item.height * k))), Image.LANCZOS)
-    canvas = Image.new("RGB", (W, H), BG)
-    canvas.paste(item, ((W - item.width) // 2, (H - item.height) // 2), item)
+    canvas = place(item, im, kind)
     return canvas, None
 
 
@@ -119,7 +128,7 @@ def ratio_only(im: Image.Image) -> dict:
     return {"action": "crop", "image": to_jpeg(crop(im))}
 
 
-def process(data: bytes, force: bool = False, ratio: bool = False) -> dict:
+def process(data: bytes, force: bool = False, ratio: bool = False, kind: str = "clothes") -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     if ratio:
         return ratio_only(im)
@@ -131,10 +140,7 @@ def process(data: bytes, force: bool = False, ratio: bool = False) -> dict:
         if len(ys) < 500:
             return {"action": "review", "reason": "товар не найден на фото"}
         item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-        H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
-        k = min(W * min(0.70, max(0.45, item.width / im.width * 0.95)) / item.width, H * 0.62 / item.height)
-        item = item.resize((max(1, round(item.width * k)), max(1, round(item.height * k))), Image.LANCZOS)
-        canvas = Image.new("RGB", (W, H), BG); canvas.paste(item, ((W - item.width) // 2, (H - item.height) // 2), item)
+        canvas = place(item, im, kind)
         return {"action": "cut", "image": to_jpeg(canvas)}
     ratio_ok = abs(im.width / im.height - RATIO) < 0.004
     # Студийное фото: край кадра — один фон (допускаются тень и градиент), товар в край не упирается.
@@ -144,7 +150,7 @@ def process(data: bytes, force: bool = False, ratio: bool = False) -> dict:
     if ours:
         return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(pad(im))}
     if studio:
-        res, why = cut(im, bgc, spread)
+        res, why = cut(im, bgc, spread, kind)
         if res is None:
             return {"action": "review", "reason": why}
         return {"action": "cut", "image": to_jpeg(res)}
@@ -164,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < n <= 30_000_000:
             self.send_response(413); self.end_headers(); return
         try:
-            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, ratio="mode=ratio" in query)).encode()
+            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, ratio="mode=ratio" in query, kind="small" if "kind=small" in query else "clothes")).encode()
             self.send_response(200)
         except Exception as e:  # битая картинка и т. п.
             body = json.dumps({"action": "review", "reason": f"не удалось открыть фото: {e}"[:200]}).encode()

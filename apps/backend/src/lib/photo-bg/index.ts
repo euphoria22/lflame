@@ -16,15 +16,24 @@ export type PhotoBgAction = "skip" | "pad" | "cut" | "crop" | "review" | "kept" 
  * rest — остальные фото (только пропорция 3:4): текущий адрес → исходный (null — фото и так было 3:4 или его оставили).
  * Фото, которого нет в rest, ещё не проверено
  */
-export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null> }
-type Row = { id: string; handle: string; title: string; status: string; thumbnail: string | null; metadata: Record<string, unknown> | null; images?: { url: string; rank?: number | null }[] }
+export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null>; v?: number }
+
+/** Версия правил размера вещи в кадре: вырезанные по старым правилам первые фото переделываются из оригинала */
+export const SIZE_VERSION = 2
+const outdated = (m: PhotoBgMeta | null) => Boolean(m && m.action === "cut" && m.original && (m.v ?? 1) < SIZE_VERSION)
+type Row = { id: string; handle: string; title: string; status: string; thumbnail: string | null; metadata: Record<string, unknown> | null; images?: { url: string; rank?: number | null }[]; categories?: { handle: string }[] }
 
 export const photoBgEnabled = () => Boolean(process.env.PHOTO_BG_URL)
 const serviceUrl = () => (process.env.PHOTO_BG_URL || "").replace(/\/+$/, "")
 export const bgMeta = (p: { metadata: Record<string, unknown> | null }) => (p.metadata?.photo_bg ?? null) as PhotoBgMeta | null
 export const firstImage = (p: Row) => [...(p.images ?? [])].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))[0]?.url ?? null
 
-const FIELDS = ["id", "handle", "title", "status", "thumbnail", "metadata", "images.url", "images.rank"]
+const FIELDS = ["id", "handle", "title", "status", "thumbnail", "metadata", "images.url", "images.rank", "categories.handle"]
+
+/** Аксессуары в кадре мельче одежды — как у фотографа (шапка не размером с куртку) */
+const SMALL = new Set(["golovnye-ubory", "sumki-i-ryukzaki", "aksessuary", "obuv", "nizhnee-bele-i-noski"])
+const SMALL_TITLE = /^(шапк|бейсболк|кепк|панам|балаклав|сумк|рюкзак|кошел|бумажник|ремень|шарф|перчат|носк|трусы|боксер|кроссовк|кеды|ботинк)/i
+const kindOf = (p: Row) => (p.categories?.some((c) => SMALL.has(c.handle)) || SMALL_TITLE.test(p.title) ? "small" : "clothes")
 
 export async function loadProduct(container: MedusaContainer, id: string): Promise<Row | null> {
   const { data } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: "product", fields: FIELDS, filters: { id } })
@@ -49,7 +58,7 @@ export const needsCheck = (p: Row) => {
   const urls = sorted(p)
   if (!urls.length) return false
   const m = bgMeta(p)
-  return m?.url !== urls[0] || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
+  return m?.url !== urls[0] || outdated(m) || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
 }
 
 async function saveMeta(container: MedusaContainer, p: Row, meta: PhotoBgMeta, images?: string[]) {
@@ -97,17 +106,24 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
   let changed = false
   let action: PhotoBgAction = prev?.url === urls[0] ? prev.action : "skip"
 
-  // Первое фото: фон
-  if (opts.force || prev?.url !== urls[0]) {
+  // Первое фото: фон. Вырезанное по старым правилам размера — заново из оригинала
+  const redo = prev?.url === urls[0] && outdated(prev)
+  if (opts.force || prev?.url !== urls[0] || redo) {
+    const source = redo ? prev!.original! : urls[0]
     try {
-      const out = await callService(urls[0], opts.force ? "?force=1" : "")
+      const out = await callService(source, `?kind=${kindOf(p)}${opts.force ? "&force=1" : ""}`)
       action = out.action
       if (out.image) {
         next[0] = await upload(container, `${p.handle}-1-fon.jpg`, out.image)
-        meta = { ...meta, url: next[0], action: out.action, original: urls[0], reason: null, at: now }
+        meta = { ...meta, url: next[0], action: out.action, original: source, reason: null, at: now, v: SIZE_VERSION }
+        changed = true
+      } else if (redo) {
+        // Оригинал больше не требует замены фона — возвращаем его
+        next[0] = source
+        meta = { ...meta, url: source, action: out.action, reason: out.reason ?? null, original: null, at: now, v: SIZE_VERSION }
         changed = true
       } else {
-        meta = { ...meta, url: urls[0], action: out.action, reason: out.reason ?? null, original: prev?.original ?? null, at: now }
+        meta = { ...meta, url: urls[0], action: out.action, reason: out.reason ?? null, original: prev?.original ?? null, at: now, v: SIZE_VERSION }
       }
     } catch (e) {
       logger.warn(`Фон фото: ${p.handle}: ${(e as Error).message}`)
