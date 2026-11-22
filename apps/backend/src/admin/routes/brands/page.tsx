@@ -7,6 +7,7 @@ type Brand = {
   id: string; name: string; handle: string; is_active: boolean; aliases: string[]
   short_description: string | null; description: string | null
   seo_title: string | null; seo_description: string | null; seo_text: string | null
+  logo_url: string | null
   products: number
 }
 type Form = Omit<Brand, "id" | "handle" | "products" | "aliases"> & { aliases: string }
@@ -16,7 +17,19 @@ const toForm = (b: Brand): Form => ({
   name: b.name, is_active: b.is_active, aliases: b.aliases.join(", "),
   short_description: b.short_description ?? "", description: b.description ?? "",
   seo_title: b.seo_title ?? "", seo_description: b.seo_description ?? "", seo_text: b.seo_text ?? "",
+  logo_url: b.logo_url ?? "",
 })
+
+/** Логотип: SVG или PNG с прозрачным фоном, до 1 МБ → ссылка на файл */
+async function uploadLogo(file: File): Promise<string> {
+  if (file.size > 1024 * 1024) throw new Error("Логотип — не больше 1 МБ (лучше SVG или PNG с прозрачным фоном)")
+  const form = new FormData()
+  form.append("files", file)
+  const res = await fetch("/admin/uploads", { method: "POST", credentials: "include", body: form })
+  const body = (await res.json().catch(() => ({}))) as { files?: { url: string }[]; message?: string }
+  if (!res.ok || !body.files?.[0]?.url) throw new Error(body.message ?? "Не загрузилось")
+  return body.files[0].url
+}
 
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, {
@@ -138,6 +151,24 @@ const BrandsPage = () => {
                   <Text size="xsmall" className="mt-1 text-ui-fg-muted">Так бренд может быть записан в МоёмСкладе или в названии товара.</Text>
                 </div>
                 <div>
+                  <Label>Логотип — вверху страницы бренда вместо названия</Label>
+                  <div className="mt-1 flex items-center gap-3">
+                    <div className="flex h-16 w-40 items-center justify-center rounded-md border border-ui-border-base bg-white p-2">
+                      {form.logo_url ? <img src={form.logo_url} alt="" className="max-h-12 max-w-full object-contain" /> : <Text size="xsmall" className="text-ui-fg-muted">Нет логотипа</Text>}
+                    </div>
+                    <label className="cursor-pointer">
+                      <span className="inline-flex h-8 items-center rounded-md border border-ui-border-base px-3 text-sm hover:bg-ui-bg-base-hover">{form.logo_url ? "Заменить" : "Загрузить"}</span>
+                      <input type="file" accept="image/svg+xml,image/png,image/webp" className="hidden" onChange={async (e) => {
+                        const f = e.target.files?.[0]; e.target.value = ""
+                        if (!f) return
+                        try { const url = await uploadLogo(f); setForm((x) => (x ? { ...x, logo_url: url } : x)); toast.success("Логотип загружен — нажмите «Сохранить»") } catch (err) { toast.error((err as Error).message) }
+                      }} />
+                    </label>
+                    {form.logo_url && <Button size="small" variant="transparent" onClick={() => setForm({ ...form, logo_url: "" })}>Убрать</Button>}
+                  </div>
+                  <Text size="xsmall" className="mt-1 text-ui-fg-muted">SVG или PNG с прозрачным фоном, чёрный логотип, до 1 МБ. Без логотипа на странице будет название текстом.</Text>
+                </div>
+                <div>
                   <Label htmlFor="b-short">Короткое описание — вверху страницы бренда</Label>
                   <Textarea id="b-short" className="mt-1" rows={2} value={form.short_description ?? ""} onChange={set("short_description")} />
                 </div>
@@ -146,7 +177,7 @@ const BrandsPage = () => {
                   <Textarea id="b-desc" className="mt-1" rows={4} value={form.description ?? ""} onChange={set("description")} />
                 </div>
                 <div>
-                  <Label htmlFor="b-seo">SEO-текст — внизу страницы бренда (2–4 абзаца, абзацы через пустую строку)</Label>
+                  <Label htmlFor="b-seo">Текст о бренде — вверху страницы, под названием: первый абзац виден сразу, остальное по кнопке «Читать полностью» (2–4 абзаца через пустую строку)</Label>
                   <Textarea id="b-seo" className="mt-1" rows={8} value={form.seo_text ?? ""} onChange={set("seo_text")} />
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">

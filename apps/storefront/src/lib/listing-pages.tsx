@@ -29,6 +29,8 @@ type Ctx = {
   genderLinks?: { label: string; href: string; active?: boolean }[]
   intro?: string | null
   seoText?: string | null
+  /** Логотип бренда картинкой (загружается в админке, раздел «Бренды») */
+  logo?: string | null
   showBrandFilter?: boolean
   related?: { title: string; links: { label: string; href: string }[] }
 }
@@ -199,7 +201,7 @@ async function resolve(kind: string, p: Record<string, string>): Promise<Ctx | n
           { label: "Все", href: routes.brand(brand!.handle), active: true },
           ...GENDERS.filter((x) => scopeItems(scoped, { gender: x.slug }).length).map((x) => ({ label: x.name, href: routes.brandGender(brand!.handle, x.slug) })),
         ],
-        intro: brand!.short_description, seoText: brand!.seo_text ?? brand!.description,
+        intro: brand!.short_description, seoText: brand!.seo_text ?? brand!.description, logo: brand!.logo_url,
         showBrandFilter: false,
       }
     }
@@ -221,6 +223,7 @@ async function resolve(kind: string, p: Record<string, string>): Promise<Ctx | n
           { label: "Все", href: routes.brand(brand!.handle) },
           ...GENDERS.map((x) => ({ label: x.name, href: routes.brandGender(brand!.handle, x.slug), active: x.slug === g!.slug })),
         ],
+        logo: brand!.logo_url,
         showBrandFilter: false,
       }
     }
