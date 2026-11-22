@@ -3,8 +3,8 @@
 import Link from "next/link"
 import { useMemo, useState } from "react"
 
-import { rub, type B2bConfig, type B2bItem, type B2bSize } from "@/lib/b2b-types"
-import { useB2bCart } from "./cart"
+import { oldPrice, rub, type B2bConfig, type B2bItem, type B2bSize, type Pay } from "@/lib/b2b-types"
+import { PayToggle, useB2bCart } from "./cart"
 
 type Sort = "new" | "brand" | "cheap" | "expensive" | "stock" | "margin"
 const SORTS: [Sort, string][] = [["new", "Сначала новые"], ["brand", "По бренду"], ["cheap", "Опт дешевле"], ["expensive", "Опт дороже"], ["stock", "Больше остаток"], ["margin", "Больше маржа"]]
@@ -14,7 +14,7 @@ const PAGE = 60
 export const margin = (retail: number, opt: number) => (opt > 0 && retail > opt ? Math.round(((retail - opt) / opt) * 100) : 0)
 
 export function lineOf(item: B2bItem, s: B2bSize) {
-  return { variant_id: s.variant_id, handle: item.handle, title: item.title, brand: item.brand?.name ?? null, size: s.size, image: item.image, stock: s.stock, preorder: item.preorder, cash: s.cash, transfer: s.transfer, retail: s.retail }
+  return { variant_id: s.variant_id, handle: item.handle, title: item.title, brand: item.brand?.name ?? null, size: s.size, image: item.image, stock: s.stock, preorder: item.preorder, cash: s.cash, transfer: s.transfer, retail: s.retail, old: oldPrice(s) }
 }
 
 /** Размеры: остаток по каждому, нажатие — +1 в корзину */
@@ -39,17 +39,16 @@ export function SizeChips({ item, compact = false }: { item: B2bItem; compact?: 
   )
 }
 
-function Prices({ item, pay }: { item: B2bItem; pay: "cash" | "transfer" }) {
+/** Оптовая цена выбранного способа оплаты, зачёркнутая — старая цена на сайте (или розничная) */
+function Prices({ item, pay }: { item: B2bItem; pay: Pay }) {
   const opt = pay === "cash" ? item.cash : item.transfer
+  const old = oldPrice(item)
   const m = margin(item.retail, opt)
   return (
-    <div className="space-y-0.5">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="font-mono text-[15px] font-medium">{rub(opt)}</span>
-        {item.retail > opt && <s className="font-mono text-[12px] text-muted">{rub(item.retail)}</s>}
-        {m > 0 && <span className="font-mono text-[10px] text-emerald-700">маржа +{m}%</span>}
-      </div>
-      <div className="font-mono text-[11px] text-muted">{pay === "cash" ? `переводом ${rub(item.transfer)}` : `наличными ${rub(item.cash)}`}</div>
+    <div className="flex flex-wrap items-baseline gap-x-2">
+      <span className="font-mono text-[15px] font-medium">{rub(opt)}</span>
+      {old > opt && <s className="font-mono text-[12px] text-muted">{rub(old)}</s>}
+      {m > 0 && <span className="font-mono text-[10px] text-emerald-700">маржа +{m}%</span>}
     </div>
   )
 }
@@ -64,7 +63,7 @@ export function B2bCatalog({ items, config }: { items: B2bItem[]; config: B2bCon
   const [outletOnly, setOutletOnly] = useState(false)
   const [sort, setSort] = useState<Sort>("new")
   const [view, setView] = useState<"grid" | "list">("grid")
-  const [pay, setPay] = useState<"cash" | "transfer">("cash")
+  const { pay } = useB2bCart()
   const [limit, setLimit] = useState(PAGE)
 
   const brands = useMemo(() => [...new Map(items.filter((i) => i.brand).map((i) => [i.brand!.handle, i.brand!.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [items])
@@ -130,11 +129,7 @@ export function B2bCatalog({ items, config }: { items: B2bItem[]; config: B2bCon
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <p className="text-[13px] text-muted">{list.length.toLocaleString("ru-RU")} моделей · {units.toLocaleString("ru-RU")} шт. в наличии</p>
         <div className="flex items-center gap-2 text-[12px]">
-          <span className="text-muted">Цены при оплате:</span>
-          <div className="flex rounded-full border border-line p-0.5">
-            <button type="button" onClick={() => setPay("cash")} className={`rounded-full px-3 py-1 ${pay === "cash" ? "bg-foreground text-background" : ""}`}>наличными</button>
-            <button type="button" onClick={() => setPay("transfer")} className={`rounded-full px-3 py-1 ${pay === "transfer" ? "bg-foreground text-background" : ""}`}>переводом +{config.transfer_pct}%</button>
-          </div>
+          <PayToggle transferPct={config.transfer_pct} />
           <div className="ml-2 flex rounded-full border border-line p-0.5">
             <button type="button" onClick={() => setView("grid")} className={`rounded-full px-3 py-1 ${view === "grid" ? "bg-foreground text-background" : ""}`}>Плитка</button>
             <button type="button" onClick={() => setView("list")} className={`rounded-full px-3 py-1 ${view === "list" ? "bg-foreground text-background" : ""}`}>Список</button>

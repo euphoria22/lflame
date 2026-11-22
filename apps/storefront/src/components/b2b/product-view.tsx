@@ -3,8 +3,8 @@
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 
-import { rub, type B2bConfig, type B2bProduct } from "@/lib/b2b-types"
-import { useB2bCart } from "./cart"
+import { oldPrice, rub, type B2bConfig, type B2bProduct } from "@/lib/b2b-types"
+import { PayToggle, useB2bCart } from "./cart"
 import { lineOf, margin } from "./catalog"
 
 /** Товар для партнёра: все фото (можно открыть оригинал), описание, таблица размеров с остатком и ценами, количество */
@@ -23,7 +23,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
   const apply = () => { for (const s of p.sizes) cart.set(lineOf(p, s), draft[s.variant_id] ?? 0) }
   const specs = (p.specs ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean)
   const units = Object.values(draft).reduce((a, n) => a + n, 0)
-  const sum = p.sizes.reduce((a, s) => a + (draft[s.variant_id] ?? 0) * s.cash, 0)
+  const sum = p.sizes.reduce((a, s) => a + (draft[s.variant_id] ?? 0) * (cart.pay === "cash" ? s.cash : s.transfer), 0)
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-5 md:px-6">
@@ -61,8 +61,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
                   <th className="px-3 py-2 font-normal">Размер</th>
                   <th className="px-3 py-2 text-right font-normal">Остаток</th>
                   <th className="px-3 py-2 text-right font-normal">Розница</th>
-                  <th className="px-3 py-2 text-right font-normal">Наличные</th>
-                  <th className="px-3 py-2 text-right font-normal">Перевод</th>
+                  <th className="px-3 py-2 text-right font-normal">{cart.pay === "cash" ? "Опт, наличными" : "Опт, переводом"}</th>
                   <th className="px-3 py-2 text-right font-normal">Кол-во</th>
                 </tr>
               </thead>
@@ -74,9 +73,8 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
                     <tr key={s.variant_id} className="border-t border-line">
                       <td className="px-3 py-2">{s.size}</td>
                       <td className={`px-3 py-2 text-right ${s.stock ? "" : "text-muted"}`}>{s.stock || (p.preorder ? "пред." : "—")}</td>
-                      <td className="px-3 py-2 text-right text-muted"><s>{rub(s.retail)}</s></td>
-                      <td className="px-3 py-2 text-right font-medium">{rub(s.cash)}</td>
-                      <td className="px-3 py-2 text-right">{rub(s.transfer)}</td>
+                      <td className="px-3 py-2 text-right text-muted"><s>{rub(oldPrice(s))}</s></td>
+                      <td className="px-3 py-2 text-right font-medium">{rub(cart.pay === "cash" ? s.cash : s.transfer)}</td>
                       <td className="px-3 py-1.5 text-right">
                         <div className="ml-auto flex w-[104px] items-center rounded-full border border-line">
                           <button type="button" disabled={!v} onClick={() => setDraft({ ...draft, [s.variant_id]: v - 1 })} className="h-8 w-8 disabled:opacity-30" aria-label="Меньше">−</button>
@@ -92,9 +90,10 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-[12px] text-muted">
-            Маржа до нашей розницы: +{margin(p.retail, p.cash)}% при оплате наличными, +{margin(p.retail, p.transfer)}% переводом (перевод на счёт юрлица дороже на {config.transfer_pct}%).
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <PayToggle transferPct={config.transfer_pct} />
+            <span className="text-[12px] text-muted">Маржа до нашей розницы: +{margin(p.retail, cart.pay === "cash" ? p.cash : p.transfer)}%</span>
+          </div>
           <div className="mt-4 flex items-center gap-3">
             <button type="button" disabled={!changed} onClick={apply} className="h-12 flex-1 rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">
               {changed ? (units ? `В корзину: ${units} шт. · ${rub(sum)}` : "Убрать из корзины") : units ? "В корзине" : "Выберите количество"}

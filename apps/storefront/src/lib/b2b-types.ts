@@ -14,6 +14,9 @@ export type B2bOrder = {
   items: { title: string; brand: string | null; size: string | null; handle: string | null; image: string | null; qty: number; price: number; retail_price: number | null }[]
 }
 /** Строка корзины: цены — для подсказки, итог пересчитывает сервер */
-export type B2bLine = { variant_id: string; handle: string; title: string; brand: string | null; size: string; image: string | null; qty: number; stock: number; preorder: boolean; cash: number; transfer: number; retail: number }
+export type B2bLine = { variant_id: string; handle: string; title: string; brand: string | null; size: string; image: string | null; qty: number; stock: number; preorder: boolean; cash: number; transfer: number; retail: number; old?: number | null }
+/** Зачёркнутая цена: старая цена на сайте, если её нет — текущая розничная */
+export const oldPrice = (x: { compare_at: number | null; retail: number }) => (x.compare_at && x.compare_at > x.retail ? x.compare_at : x.retail)
+export type Pay = "cash" | "transfer"
 
 export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
