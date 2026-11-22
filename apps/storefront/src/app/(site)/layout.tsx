@@ -84,6 +84,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             "@context": "https://schema.org",
             "@type": "WebSite",
             name: SITE_NAME,
+            alternateName: ["la:flamme", "Лафламм"],
             url: SITE_URL,
             potentialAction: {
               "@type": "SearchAction",

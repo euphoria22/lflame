@@ -12,13 +12,16 @@ import { discountPercent, plural } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { routes } from "@/lib/routes"
 import { pageMeta } from "@/lib/seo"
-import { SITE_DESCRIPTION, SITE_NAME } from "@/lib/site"
+import { SITE_NAME } from "@/lib/site"
 import { smartOrder, SortData } from "@/lib/sort/order"
 import type { CatalogItem } from "@/lib/types"
 
 export const metadata: Metadata = pageMeta({
-  title: "Мультибрендовый магазин оригинальной одежды и обуви",
-  description: SITE_DESCRIPTION,
+  // Коротко, чтобы поисковик не обрезал и не переписывал заголовок; описание — 140–160 символов,
+  // иначе Google собирает сниппет из подвала (телефон, почта)
+  title: "Laflamme — оригинальная брендовая одежда и обувь в Омске",
+  description: "Stone Island, C.P. Company, Carhartt WIP, Calvin Klein, MISBHV и ещё 40 брендов. Только оригинал. Шоурум в Омске, доставка по России, оплата частями.",
+  suffix: false,
   path: "/",
 })
 
@@ -64,7 +67,7 @@ export default async function HomePage() {
   return (
     <>
       {/* Одна H1 на странице (ТЗ, п. 7.5); визуально главную открывают блоки разделов */}
-      <h1 className="sr-only">{SITE_NAME} — мультибрендовый магазин оригинальной одежды, обуви и аксессуаров</h1>
+      <h1 className="sr-only">{SITE_NAME} — мультибрендовый магазин оригинальной одежды, обуви и аксессуаров в Омске с доставкой по России</h1>
 
       {/* Первый экран: баннер-кампания из CMS или карточки разделов */}
       <HomeHeroBlock hero={hero} picks={{ men: heroPick(items, "men"), women: heroPick(items, "women") }} />
