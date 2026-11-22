@@ -110,3 +110,8 @@ export function useCart(): CartState {
   if (!v) throw new Error("useCart вне CartProvider")
   return v
 }
+
+/** Без провайдера — null (форма входа в оптовом кабинете, где нет корзины магазина) */
+export function useCartOptional(): CartState | null {
+  return useContext(Ctx)
+}

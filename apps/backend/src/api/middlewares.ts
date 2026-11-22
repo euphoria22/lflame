@@ -18,6 +18,11 @@ export default defineMiddlewares({
       middlewares: [authenticate("customer", ["bearer", "session"])],
     },
     {
+      // Оптовый раздел: только вошедший по коду; доступ к каталогу — после одобрения партнёра
+      matcher: "/store/wholesale*",
+      middlewares: [authenticate("customer", ["bearer", "session"])],
+    },
+    {
       // Скидка уровня: вход не обязателен (без входа — обычные цены)
       matcher: "/store/loyalty/cart",
       middlewares: [authenticate("customer", ["bearer"], { allowUnauthenticated: true })],

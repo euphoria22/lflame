@@ -45,6 +45,11 @@ export default async function moyskladWebhooks({ container, args }: ExecArgs) {
       created++
     }
   }
+  // Оптовые заявки: правки заказа покупателя в МС возвращаются на сайт
+  if (!ours.some((h) => h.entityType === "customerorder" && h.action === "UPDATE")) {
+    await ms.api.post("entity/webhook", { url, action: "UPDATE", entityType: "customerorder" })
+    created++
+  }
   if (!oursStock.length) {
     await ms.api.post("entity/webhookstock", { url, enabled: true, reportType: "bystore", stockType: "stock" })
     created++

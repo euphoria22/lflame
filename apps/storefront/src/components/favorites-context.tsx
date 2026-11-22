@@ -72,3 +72,8 @@ export function useFavorites(): FavState {
   if (!v) throw new Error("useFavorites вне FavoritesProvider")
   return v
 }
+
+/** Без провайдера — null (форма входа в оптовом кабинете, где нет избранного магазина) */
+export function useFavoritesOptional(): FavState | null {
+  return useContext(Ctx)
+}
