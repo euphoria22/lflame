@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react"
 
 /** Фон первого фото товаров: что заменено (с возможностью вернуть оригинал) и что нужно проверить руками */
 type Row = { id: string; handle: string; title: string; image: string | null; original: string | null; action: string; reason: string | null; at: string }
-type Data = { enabled: boolean; running: boolean; total: number; pending: number; counts: Record<string, number>; review: Row[]; changed: Row[] }
+type Data = { enabled: boolean; running: boolean; total: number; pending: number; ratio_fixed: number; counts: Record<string, number>; review: Row[]; changed: Row[] }
 
 const ACTION: Record<string, string> = {
   skip: "уже как у фотографа", pad: "дополнено фоном до 3:4", cut: "фон заменён", crop: "обрезано до 3:4",
@@ -56,7 +56,7 @@ const PhotoBgPage = () => {
             <Heading level="h1">Фон фото</Heading>
             <Text size="small" className="text-ui-fg-subtle">
               Первое фото каждого товара — на фоне фотографа (#eaeaea, пропорция 3:4). Однотонный фон другого цвета заменяется, фото на модели только обрезается до 3:4.
-              Остальные фото не трогаем. Новые товары и заменённые руками первые фото проверяются раз в час.
+              Остальные фото — только пропорция 3:4 (ровная сетка на сайте, в ВК и Telegram): однотонный фон дополняется, фото на модели обрезается по центру. Новые товары и заменённые руками первые фото проверяются раз в час.
             </Text>
           </div>
           <Button size="small" disabled={!d.enabled || d.running || !d.pending} onClick={runAll}>{d.running ? "Идёт проверка…" : `Проверить сейчас${d.pending ? ` (${d.pending})` : ""}`}</Button>
@@ -66,7 +66,8 @@ const PhotoBgPage = () => {
           <span>Товаров: <b>{d.total}</b></span>
           <span>Ждут проверки: <b>{d.pending}</b></span>
           <span>Уже как у фотографа: <b>{d.counts.skip ?? 0}</b></span>
-          <span>Изменено: <b>{changed}</b></span>
+          <span>Первое фото изменено: <b>{changed}</b></span>
+          <span>Остальные фото доведены до 3:4: <b>{d.ratio_fixed}</b></span>
           <span>Проверить вручную: <b>{d.review.length}</b></span>
         </div>
       </Container>
@@ -90,7 +91,7 @@ const PhotoBgPage = () => {
       </Container>
 
       <Container className="p-0">
-        <div className="px-6 py-4"><Heading level="h2">Изменённые фото · {d.changed.length}</Heading><Text size="small" className="text-ui-fg-subtle">Слева было, справа стало. Не понравилось — «Вернуть оригинал», больше этот товар трогать не будем.</Text></div>
+        <div className="px-6 py-4"><Heading level="h2">Изменённые фото · {d.changed.length}</Heading><Text size="small" className="text-ui-fg-subtle">Слева было, справа стало. Не понравилось — «Вернуть оригинал»: вернутся все фото товара, больше его трогать не будем.</Text></div>
         {d.changed.map((r) => (
           <div key={r.id} className="flex items-center gap-4 border-t border-ui-border-base px-6 py-3">
             <Thumb src={r.original} label="было" />

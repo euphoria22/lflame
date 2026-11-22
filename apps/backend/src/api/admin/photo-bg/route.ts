@@ -10,17 +10,19 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const review: unknown[] = []
   const changed: unknown[] = []
   let pending = 0
+  let ratioFixed = 0
   for (const p of all) {
     if (!firstImage(p)) continue
     if (needsCheck(p)) { pending++; continue }
     const m = bgMeta(p)!
+    ratioFixed += Object.values(m.rest ?? {}).filter(Boolean).length
     counts[m.action] = (counts[m.action] ?? 0) + 1
     const row = { id: p.id, handle: p.handle, title: p.title, image: firstImage(p), original: m.original ?? null, action: m.action, reason: m.reason ?? null, at: m.at }
     if (m.action === "review" || m.action === "error") review.push(row)
     else if (m.original) changed.push(row)
   }
   changed.sort((a, b) => String((b as { at: string }).at).localeCompare(String((a as { at: string }).at)))
-  res.json({ enabled: photoBgEnabled(), running: isRunning(), total: all.length, pending, counts, review, changed: changed.slice(0, 200) })
+  res.json({ enabled: photoBgEnabled(), running: isRunning(), total: all.length, pending, ratio_fixed: ratioFixed, counts, review, changed: changed.slice(0, 200) })
 }
 
 /** Проверить все непроверенные сейчас (в фоне) */
