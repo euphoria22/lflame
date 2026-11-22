@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 
 import { trackCartChange } from "@/lib/analytics"
+import { statCart } from "@/lib/site-stats"
 
 import type { Cart } from "@/lib/cart-types"
 
@@ -43,7 +44,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return false
       }
       // Метрика: что добавили / убрали (при загрузке корзины — не считаем)
-      if (track) trackCartChange(last.current, data.cart ?? null)
+      if (track) {
+        trackCartChange(last.current, data.cart ?? null)
+        // Своя статистика: какие товары добавили (рост количества в строке корзины)
+        const before = new Map((last.current?.lines ?? []).map((l) => [l.variant_id, l.quantity]))
+        for (const l of data.cart?.lines ?? []) if (l.handle && l.quantity > (before.get(l.variant_id) ?? 0)) statCart(l.handle)
+      }
       last.current = data.cart ?? null
       setCart(data.cart ?? null)
       return true
