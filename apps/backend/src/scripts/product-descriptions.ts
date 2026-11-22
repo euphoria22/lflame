@@ -17,12 +17,18 @@ type Data = { rewrite: Record<string, { old: string; new: string }>; fix: [strin
 
 const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim()
 
+// Характеристики со старого сайта (metadata.old_site_specs): строки «Ключ: значение» и состав остаются в таблице,
+// строки без подписи сайт показывает как текст «Описания» — так же, как витрина (product/[handle]/page.tsx)
+const SPEC_LINE = /^([^:]{1,40}):\s*(.+)$/
+const isSpecRow = (l: string) => SPEC_LINE.test(l) || /\d\s*%/.test(l)
+const specLines = (s: string) => s.split(/\n+/).map((l) => l.trim()).filter(Boolean)
+
 export default async function productDescriptions({ container }: ExecArgs) {
   const dry = process.env.DRY_RUN === "1"
   const { rewrite, fix, fixHandles } = data as unknown as Data
   const svc = container.resolve(Modules.PRODUCT)
   const handles = [...new Set([...Object.keys(rewrite), ...fixHandles])]
-  const products = await svc.listProducts({ handle: handles }, { select: ["id", "handle", "title", "description"], take: 5000 })
+  const products = await svc.listProducts({ handle: handles }, { select: ["id", "handle", "title", "description", "metadata"], take: 5000 })
   const byHandle = new Map(products.map((p) => [p.handle, p]))
 
   let changed = 0, skipped = 0, missing = 0
@@ -32,18 +38,29 @@ export default async function productDescriptions({ container }: ExecArgs) {
     if (!p) { missing++; continue }
     const cur = p.description ?? ""
     let next: string | null = null
+    let meta: Record<string, unknown> | null = null
     const r = rewrite[handle]
+    const specs = typeof p.metadata?.old_site_specs === "string" ? p.metadata.old_site_specs : ""
     if (r) {
       // Старый текст на сайте = описание (+ иногда строки из характеристик). Описание должно быть его основной частью
       const c = norm(cur), o = norm(r.old)
       if (c && o.includes(c) && c.length >= o.length * 0.6) next = r.new
+      // Описания нет, текст был в характеристиках старого сайта: переносим новый текст в описание,
+      // а из характеристик убираем строки текста — иначе сайт покажет и старый текст
+      if (!c && specs) {
+        const prose = specLines(specs).filter((l) => !isSpecRow(l))
+        if (prose.length && norm(prose.join(" ")) === o) {
+          next = r.new
+          meta = { ...(p.metadata ?? {}), old_site_specs: specLines(specs).filter(isSpecRow).join("\n") }
+        }
+      }
     } else {
       let t = cur
       for (const [a, b] of fix) t = t.split(a).join(b)
       if (t !== cur) next = t
     }
     if (next === null) { skipped++; console.log(`Пропуск (описание уже другое): ${p.title}`); continue }
-    if (!dry) await svc.updateProducts(p.id, { description: next })
+    if (!dry) await svc.updateProducts(p.id, meta ? { description: next, metadata: meta } : { description: next })
     changed++
     changedHandles.push(handle)
   }
