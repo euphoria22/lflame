@@ -1,0 +1,140 @@
+"""
+Фон первого фото товара (сервис внутри сервера, наружу не открыт).
+POST /process — тело: картинка (jpg/png/webp). Ответ — JSON:
+  action: skip    — фото уже как у фотографа (фон #eaeaea, 3:4), ничего не меняем
+          pad     — фон наш, но пропорция другая: дополняем фоном до 3:4
+          cut     — однотонный фон другого цвета: вырезаем товар и ставим на наш фон, размер как у фотографа
+          crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4 (без полос)
+          review  — товар сливается с фоном (белое на белом): не трогаем, нужен человек
+  image: новая картинка в base64 (JPEG), если action — pad, cut или crop.
+"""
+import base64, io, json, os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import numpy as np
+from PIL import Image, ImageOps
+from rembg import new_session, remove
+
+BG = tuple(int(os.environ.get("PHOTO_BG", "eaeaea")[i:i + 2], 16) for i in (0, 2, 4))
+RATIO = 3 / 4
+MAX_H = 2000
+session = new_session("isnet-general-use")
+
+
+def border_stats(im: Image.Image):
+    """Цвет фона по краю кадра, разброс (тень, градиент) и доля края, сильно отличающегося от фона (модель, интерьер)"""
+    a = np.asarray(im.resize((200, int(200 * im.height / im.width)) if im.width else im.size), dtype=float)
+    b = np.concatenate([a[:6].reshape(-1, 3), a[-6:].reshape(-1, 3), a[:, :6].reshape(-1, 3), a[:, -6:].reshape(-1, 3)])
+    med = np.median(b, axis=0)
+    d = np.abs(b - med).max(axis=1)
+    return med, float(np.mean(np.std(b, axis=0))), float(np.mean(d > 25)), float(np.percentile(d, 99))
+
+
+def to_jpeg(im: Image.Image) -> str:
+    if im.height > MAX_H:
+        im = im.resize((round(im.width * MAX_H / im.height), MAX_H), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=90, optimize=True, progressive=True)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def pad(im: Image.Image) -> Image.Image:
+    w, h = im.size
+    if w / h > RATIO:
+        H = round(w / RATIO)
+        c = Image.new("RGB", (w, H), BG); c.paste(im, (0, (H - h) // 2))
+    else:
+        W = round(h * RATIO)
+        c = Image.new("RGB", (W, h), BG); c.paste(im, ((W - w) // 2, 0))
+    return c
+
+
+def crop(im: Image.Image) -> Image.Image:
+    w, h = im.size
+    if w / h > RATIO:
+        W = round(h * RATIO); x = (w - W) // 2
+        return im.crop((x, 0, x + W, h))
+    H = round(w / RATIO); y = (h - H) // 2
+    return im.crop((0, y, w, y + H))
+
+
+def cut(im: Image.Image, bgc, spread: float = 0):
+    out = remove(im, session=session, post_process_mask=True)
+    alpha = np.asarray(out.split()[-1])
+    # Проверка: всё, что заметно отличается от фона по цвету, должно попасть в маску нейросети
+    rgb = np.asarray(im, dtype=float)
+    # Порог выше тени и градиента фона, чтобы они не считались товаром
+    obj = np.abs(rgb - bgc).max(axis=2) > max(18, spread + 10)
+    lost = (obj & (alpha < 128)).sum() / max(1, obj.sum())
+    ys, xs = np.where(alpha > 20)
+    if lost > 0.12 or len(ys) < 500:
+        return None, f"товар сливается с фоном ({round(lost * 100)}% не распознано)"
+    item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+    # Холст 3:4; товар — как у фотографа: до 70% ширины и 62% высоты кадра, мелкие вещи не раздуваем
+    H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
+    target_w = min(0.70, max(0.45, item.width / im.width * 0.95))
+    k = min(W * target_w / item.width, H * 0.62 / item.height)
+    item = item.resize((max(1, round(item.width * k)), max(1, round(item.height * k))), Image.LANCZOS)
+    canvas = Image.new("RGB", (W, H), BG)
+    canvas.paste(item, ((W - item.width) // 2, (H - item.height) // 2), item)
+    return canvas, None
+
+
+def process(data: bytes, force: bool = False) -> dict:
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    bgc, sd, far, spread = border_stats(im)
+    # Менеджер нажал «Вырезать всё равно»: без проверки, что товар не слился с фоном
+    if force:
+        out = remove(im, session=session, post_process_mask=True)
+        alpha = np.asarray(out.split()[-1]); ys, xs = np.where(alpha > 20)
+        if len(ys) < 500:
+            return {"action": "review", "reason": "товар не найден на фото"}
+        item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
+        H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
+        k = min(W * min(0.70, max(0.45, item.width / im.width * 0.95)) / item.width, H * 0.62 / item.height)
+        item = item.resize((max(1, round(item.width * k)), max(1, round(item.height * k))), Image.LANCZOS)
+        canvas = Image.new("RGB", (W, H), BG); canvas.paste(item, ((W - item.width) // 2, (H - item.height) // 2), item)
+        return {"action": "cut", "image": to_jpeg(canvas)}
+    ratio_ok = abs(im.width / im.height - RATIO) < 0.01
+    # Студийное фото: край кадра — один фон (допускаются тень и градиент), товар в край не упирается.
+    # У фото на модели или в интерьере край заметно отличается от фона
+    studio = far < 0.02 and bgc.mean() > 140
+    ours = sd < 4 and float(np.abs(bgc - np.array(BG)).max()) <= 5
+    if ours:
+        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(pad(im))}
+    if studio:
+        res, why = cut(im, bgc, spread)
+        if res is None:
+            return {"action": "review", "reason": why}
+        return {"action": "cut", "image": to_jpeg(res)}
+    # Модель, интерьер, градиент: фон не вырезаем
+    return {"action": "skip"} if ratio_ok else {"action": "crop", "image": to_jpeg(crop(im))}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/health" else 404); self.end_headers(); self.wfile.write(b"ok")
+
+    def do_POST(self):
+        path, _, query = self.path.partition("?")
+        if path != "/process":
+            self.send_response(404); self.end_headers(); return
+        n = int(self.headers.get("content-length", "0"))
+        if not 0 < n <= 30_000_000:
+            self.send_response(413); self.end_headers(); return
+        try:
+            body = json.dumps(process(self.rfile.read(n), force="force=1" in query)).encode()
+            self.send_response(200)
+        except Exception as e:  # битая картинка и т. п.
+            body = json.dumps({"action": "review", "reason": f"не удалось открыть фото: {e}"[:200]}).encode()
+            self.send_response(200)
+        self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == "__main__":
+    # По одному фото за раз: нейросети хватает одного процесса, память не растёт
+    HTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8000"))), Handler).serve_forever()

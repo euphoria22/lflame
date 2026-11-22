@@ -18,7 +18,7 @@ export function ProductGallery({ images, title }: { images: string[]; title: str
   const rail = useRef<HTMLDivElement>(null)
 
   if (!images.length) {
-    return <div className="aspect-[3/4] bg-surface" />
+    return <div className="aspect-[3/4] bg-photo" />
   }
 
   const onScroll = () => {
@@ -34,7 +34,7 @@ export function ProductGallery({ images, title }: { images: string[]; title: str
         <div ref={rail} onScroll={onScroll} className="rail flex overflow-x-auto">
           {images.map((src, i) => (
             <button key={src} type="button" onClick={() => setViewer(i)} aria-label={`Увеличить фото ${i + 1}`}
-              className="relative aspect-[3/4] w-full shrink-0 bg-background">
+              className="relative aspect-[3/4] w-full shrink-0 bg-photo">
               <FadeImage src={src} alt={`${title} — фото ${i + 1}`} fill priority={i === 0} sizes="100vw" className="object-cover" />
             </button>
           ))}
@@ -60,7 +60,7 @@ export function ProductGallery({ images, title }: { images: string[]; title: str
         <div className="hidden grid-cols-2 gap-1 bg-background md:grid">
           {images.map((src, i) => (
             <button key={src} type="button" onClick={() => setViewer(i)} aria-label={`Увеличить фото ${i + 1}`}
-              className="relative aspect-[3/4] cursor-zoom-in overflow-hidden bg-background">
+              className="relative aspect-[3/4] cursor-zoom-in overflow-hidden bg-photo">
               <FadeImage src={src} alt={`${title} — фото ${i + 1}`} fill priority={i < 2}
                 sizes="(min-width: 1024px) 34vw, 50vw" className="object-cover" />
             </button>
