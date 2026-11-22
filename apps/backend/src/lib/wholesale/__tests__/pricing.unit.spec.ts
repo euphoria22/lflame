@@ -1,0 +1,42 @@
+import { pickRule, PriceRule, wholesalePrice } from "../pricing"
+
+const cfg = { transfer_pct: 10, no_cost_discount_pct: 30, rounding: 10 }
+const r = (o: Partial<PriceRule>): PriceRule => ({ partner_id: null, brand: null, category: null, mode: "markup_cost", value: 30, ...o })
+
+describe("оптовая цена", () => {
+  it("наценка на закупку, перевод +10%, округление вверх до 10 ₽", () => {
+    const p = wholesalePrice({ retail: 30000, cost: 10000, brand: "misbhv", category: "kurtki" }, "p1", [r({ value: 35 })], cfg)
+    expect(p.cash).toBe(13500)
+    expect(p.transfer).toBe(14850)
+  })
+  it("скидка от розницы", () => {
+    const p = wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ mode: "discount_retail", value: 40 })], cfg)
+    expect(p.cash).toBe(6000)
+  })
+  it("самое точное правило: партнёр важнее общего, бренд важнее категории, бренд+категория важнее всего", () => {
+    const rules = [
+      r({ value: 50 }), r({ brand: "misbhv", value: 40 }), r({ category: "kurtki", value: 45 }),
+      r({ partner_id: "p1", value: 25 }), r({ partner_id: "p1", category: "kurtki", value: 22 }),
+      r({ partner_id: "p1", brand: "misbhv", value: 20 }), r({ partner_id: "p1", brand: "misbhv", category: "kurtki", value: 15 }),
+    ]
+    expect(pickRule(rules, "p1", "misbhv", "kurtki")?.value).toBe(15)
+    expect(pickRule(rules, "p1", "misbhv", "bryuki")?.value).toBe(20)
+    expect(pickRule(rules, "p1", "diesel", "kurtki")?.value).toBe(22)
+    expect(pickRule(rules, "p1", "diesel", "bryuki")?.value).toBe(25)
+    expect(pickRule(rules, "p2", "misbhv", "kurtki")?.value).toBe(40)
+    expect(pickRule(rules, "p2", "diesel", "kurtki")?.value).toBe(45)
+    expect(pickRule(rules, "p2", "diesel", "bryuki")?.value).toBe(50)
+  })
+  it("не ниже закупки и не выше розницы", () => {
+    const low = wholesalePrice({ retail: 10000, cost: 8000, brand: null, category: null }, "p1", [r({ mode: "discount_retail", value: 50 })], cfg)
+    expect(low.cash).toBe(8000)
+    expect(low.below_cost).toBe(true)
+    const high = wholesalePrice({ retail: 10000, cost: 9000, brand: null, category: null }, "p1", [r({ value: 50 })], cfg)
+    expect(high.cash).toBe(10000)
+  })
+  it("нет закупки при правиле наценки — скидка от розницы из настроек", () => {
+    const p = wholesalePrice({ retail: 10000, cost: null, brand: null, category: null }, "p1", [r({ value: 30 })], cfg)
+    expect(p.cash).toBe(7000)
+    expect(p.transfer).toBe(7700)
+  })
+})

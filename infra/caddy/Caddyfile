@@ -33,6 +33,16 @@ www.{$SITE_DOMAIN} {
 	reverse_proxy storefront:8000
 }
 
+# Оптовый кабинет партнёров: тот же сайт, по этому адресу он показывает только опт (apps/storefront/src/proxy.ts).
+# Нужна DNS-запись b2b.<домен> → IP сервера. Закрыт от поисковиков.
+b2b.{$SITE_DOMAIN} {
+	import security
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	reverse_proxy storefront:8000
+}
+
 # Medusa: админка магазина (/app), API админки, вебхуки — открыты с любого адреса
 # (из России Telegram работает только с VPN, а адрес VPN в список доверенных не добавить).
 # Защита входа — в самой Medusa: двухфакторный вход (приложение-аутентификатор), лимит попыток,

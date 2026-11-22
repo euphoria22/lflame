@@ -1,0 +1,132 @@
+import { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, getVariantAvailability } from "@medusajs/framework/utils"
+
+import { sortSizes } from "../catalog/sizes"
+import { PriceRule, PricingConfig, wholesalePrice } from "./pricing"
+
+/**
+ * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
+ * розничная цена и оптовая — для наличных и для перевода. Основа (без цен партнёра) кэшируется на 3 минуты.
+ */
+export type BaseVariant = { id: string; size: string; sku: string | null; retail: number; compare_at: number | null; stock: number; ms_id: string | null; ms_type: "variant" | "product" }
+export type BaseProduct = {
+  id: string; handle: string; title: string; brand: { handle: string; name: string } | null; category: { handle: string; name: string } | null
+  gender: string; color_name: string | null; images: string[]; preorder: boolean; preorder_date: string | null; outlet: boolean
+  cost: number | null; description: string | null; specs: string | null; created_at: string; variants: BaseVariant[]
+}
+
+type Row = {
+  id: string; handle: string; title: string; description?: string | null; thumbnail?: string | null; created_at: string | Date
+  external_id?: string | null; metadata?: Record<string, unknown> | null
+  images?: { url: string; rank?: number }[]
+  categories?: { handle: string; name: string }[]
+  brand?: { handle: string; name: string; is_active?: boolean } | null
+  sales_channels?: { id: string }[]
+  variants?: { id: string; title: string; sku?: string | null; variant_rank?: number; metadata?: Record<string, unknown> | null; prices?: { amount: number; currency_code: string }[] }[]
+}
+
+let cache: { at: number; items: BaseProduct[] } | null = null
+const TTL = 3 * 60 * 1000
+
+export function resetWholesaleCatalog() { cache = null }
+
+export async function loadWholesaleBase(container: MedusaContainer): Promise<BaseProduct[]> {
+  if (cache && Date.now() - cache.at < TTL) return cache.items
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const { data: store } = await query.graph({ entity: "store", fields: ["default_sales_channel_id"] })
+  const channel = store[0]?.default_sales_channel_id as string
+  const rows: Row[] = []
+  for (let skip = 0; ; skip += 500) {
+    const { data } = await query.graph({
+      entity: "product",
+      fields: [
+        "id", "handle", "title", "description", "thumbnail", "created_at", "external_id", "metadata",
+        "images.url", "images.rank", "categories.handle", "categories.name", "brand.handle", "brand.name", "brand.is_active",
+        "sales_channels.id", "variants.id", "variants.title", "variants.sku", "variants.variant_rank", "variants.metadata",
+        "variants.prices.amount", "variants.prices.currency_code",
+      ],
+      filters: { status: "published" },
+      pagination: { take: 500, skip, order: { created_at: "DESC" } },
+    })
+    rows.push(...(data as Row[]))
+    if (data.length < 500) break
+  }
+  const visible = rows.filter((r) => r.sales_channels?.some((s) => s.id === channel))
+  const ids = visible.flatMap((r) => (r.variants ?? []).map((v) => v.id))
+  const stock = new Map<string, number>()
+  for (let i = 0; i < ids.length; i += 1000) {
+    const res = await getVariantAvailability(query, { variant_ids: ids.slice(i, i + 1000), sales_channel_id: channel })
+    for (const [id, v] of Object.entries(res)) stock.set(id, Math.max(0, v.availability ?? 0))
+  }
+  // Закупка из МС — отдельная таблица, наружу не уходит
+  const costs = new Map<string, number>(
+    ((await pg.raw(`select product_id, cost_price from sort_card_data where deleted_at is null and cost_price is not null`)).rows as { product_id: string; cost_price: number }[])
+      .map((r) => [r.product_id, Number(r.cost_price)])
+  )
+
+  const items: BaseProduct[] = []
+  for (const r of visible) {
+    const meta = r.metadata ?? {}
+    const order = sortSizes((r.variants ?? []).map((v) => v.title))
+    const variants = (r.variants ?? [])
+      .map((v) => {
+        const msId = typeof v.metadata?.moysklad_id === "string" ? v.metadata.moysklad_id : null
+        return {
+          id: v.id, size: v.title, sku: v.sku ?? null, rank: v.variant_rank ?? 0,
+          retail: Number(v.prices?.find((p) => p.currency_code === "rub")?.amount ?? 0),
+          compare_at: typeof v.metadata?.compare_at_price === "number" ? v.metadata.compare_at_price : null,
+          stock: stock.get(v.id) ?? 0,
+          ms_id: msId,
+          ms_type: (msId && msId === r.external_id ? "product" : "variant") as BaseVariant["ms_type"],
+        }
+      })
+      .filter((v) => v.retail > 0)
+      .sort((a, b) => a.rank - b.rank || order.indexOf(a.size) - order.indexOf(b.size))
+      .map(({ rank: _r, ...v }) => v)
+    if (!variants.length) continue
+    const images = [...(r.images ?? [])].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)).map((i) => i.url)
+    if (!images.length && r.thumbnail) images.push(r.thumbnail)
+    items.push({
+      id: r.id, handle: r.handle, title: r.title,
+      brand: r.brand && r.brand.is_active !== false ? { handle: r.brand.handle, name: r.brand.name } : null,
+      category: r.categories?.[0] ? { handle: r.categories[0].handle, name: r.categories[0].name } : null,
+      gender: typeof meta.gender === "string" ? meta.gender : "men",
+      color_name: typeof meta.color_name === "string" ? meta.color_name : null,
+      images, preorder: Boolean(meta.preorder),
+      preorder_date: meta.preorder && typeof meta.preorder_date === "string" ? meta.preorder_date : null,
+      outlet: Boolean(meta.outlet),
+      cost: costs.get(r.id) ?? null,
+      description: r.description ?? null,
+      specs: typeof meta.old_site_specs === "string" ? meta.old_site_specs : null,
+      created_at: new Date(r.created_at).toISOString(),
+      variants,
+    })
+  }
+  cache = { at: Date.now(), items }
+  return items
+}
+
+/** Цена размера для партнёра. Закупка у модели одна на все размеры */
+export function variantPrice(p: BaseProduct, v: BaseVariant, partnerId: string, rules: PriceRule[], cfg: PricingConfig) {
+  return wholesalePrice({ retail: v.retail, cost: p.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null }, partnerId, rules, cfg)
+}
+
+/** Товар для партнёра: без закупки и служебных полей */
+export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[], cfg: PricingConfig, full = false) {
+  const sizes = p.variants.map((v) => {
+    const w = variantPrice(p, v, partnerId, rules, cfg)
+    return { variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer }
+  })
+  const pool = sizes.filter((s) => s.stock > 0).length ? sizes.filter((s) => s.stock > 0) : sizes
+  const min = pool.reduce((a, s) => (s.cash < a.cash ? s : a), pool[0])
+  return {
+    id: p.id, handle: p.handle, title: p.title, brand: p.brand, category: p.category, gender: p.gender, color_name: p.color_name,
+    image: p.images[0] ?? null, images_count: p.images.length, preorder: p.preorder, preorder_date: p.preorder_date, outlet: p.outlet,
+    created_at: p.created_at,
+    retail: min.retail, compare_at: min.compare_at, cash: min.cash, transfer: min.transfer,
+    stock: sizes.reduce((a, s) => a + s.stock, 0),
+    sizes,
+    ...(full ? { images: p.images, description: p.description, specs: p.specs } : {}),
+  }
+}

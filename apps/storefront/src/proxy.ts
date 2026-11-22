@@ -11,6 +11,27 @@ export function proxy(req: NextRequest) {
   let path = url.pathname
   let changed = false
 
+  // Оптовый кабинет — отдельный адрес b2b.<домен>; внутри сайта это страницы app/(b2b)/b2b/*
+  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host).split(",")[0].trim()
+  const hostname = host.split(":")[0]
+  if (hostname.startsWith("b2b.")) {
+    const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
+    const public_ = new URL(`${proto}://${host}${path}${url.search}`)
+    if (path === "/b2b" || path.startsWith("/b2b/")) {
+      public_.pathname = path.slice(4) || "/"
+      return NextResponse.redirect(public_, 301)
+    }
+    if (path.length > 1 && path.endsWith("/")) { public_.pathname = path.replace(/\/+$/, ""); return NextResponse.redirect(public_, 301) }
+    const inner = new URL(req.url)
+    inner.pathname = `/b2b${path === "/" ? "" : path}`
+    return NextResponse.rewrite(inner)
+  }
+  // Оптовые страницы по основному адресу — на b2b.<домен>
+  if (path === "/b2b" || path.startsWith("/b2b/")) {
+    const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
+    return NextResponse.redirect(new URL(`${proto}://b2b.${host}${path.slice(4) || "/"}`), 301)
+  }
+
   const fixed = path
     .replace(/\/{2,}/g, "/")
     .replace(/\/index\.html?$/i, "/")

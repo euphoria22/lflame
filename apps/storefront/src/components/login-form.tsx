@@ -3,16 +3,16 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 
-import { useCart } from "./cart-context"
+import { useCartOptional } from "./cart-context"
 import { resetCartProgress } from "./cart-progress"
-import { useFavorites } from "./favorites-context"
+import { useFavoritesOptional } from "./favorites-context"
 import { EmailHint } from "./email-hint"
 
 /** Вход без пароля: email -> код из письма (ТЗ, п. 6.5). */
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({ next, title = "Вход", intro }: { next: string; title?: string; intro?: React.ReactNode }) {
   const router = useRouter()
-  const fav = useFavorites()
-  const cart = useCart()
+  const fav = useFavoritesOptional()
+  const cart = useCartOptional()
   const [step, setStep] = useState<"email" | "code">("email")
   const [email, setEmail] = useState("")
   const [code, setCode] = useState("")
@@ -48,10 +48,10 @@ export function LoginForm({ next }: { next: string }) {
     setBusy(false)
     if (!r.ok) { setError(d.error ?? "Неверный код"); setCode(""); return }
     // Избранное с этого устройства — в аккаунт
-    await fav.sync()
+    await fav?.sync()
     resetCartProgress()
     // Скидка уровня уже пересчитана на сервере — подтягиваем корзину
-    await cart.refresh()
+    await cart?.refresh()
     router.replace(next)
     router.refresh()
   }
@@ -60,7 +60,8 @@ export function LoginForm({ next }: { next: string }) {
 
   return (
     <div className="mx-auto max-w-sm px-4 py-20">
-      <h1 className="text-[28px] tracking-tight">Вход</h1>
+      <h1 className="text-[28px] tracking-tight">{title}</h1>
+      {intro}
       {step === "email" ? (
         <form onSubmit={requestCode} className="mt-6 space-y-3" noValidate>
           <p className="text-[14px] text-muted">Пришлём код на почту — без пароля. Если вы ещё не покупали у нас, аккаунт создастся сам.</p>

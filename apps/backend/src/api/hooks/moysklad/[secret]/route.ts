@@ -2,6 +2,7 @@ import { timingSafeEqual } from "crypto"
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { runMoyskladSync } from "../../../../lib/moysklad/run"
+import { pullByMsId } from "../../../../lib/wholesale/moysklad"
 import { idFromHref } from "../../../../lib/moysklad/types"
 import { MOYSKLAD_MODULE } from "../../../../modules/moysklad"
 import MoyskladModuleService from "../../../../modules/moysklad/service"
@@ -45,6 +46,13 @@ export async function POST(req: MedusaRequest<WebhookBody>, res: MedusaResponse)
   if (body.reportUrl) {
     run(runMoyskladSync(req.scope, "stock", "webhook"))
     return
+  }
+
+  // Оптовые заявки: заказ покупателя поменяли в МС — забираем правки
+  const orders = (body.events ?? []).filter((e) => e.meta?.type === "customerorder").map((e) => idFromHref(e.meta?.href)).filter(Boolean) as string[]
+  if (orders.length) {
+    for (const id of new Set(orders)) run(pullByMsId(req.scope, id))
+    if (orders.length === (body.events ?? []).length) return
   }
 
   const productIds = new Set<string>()
