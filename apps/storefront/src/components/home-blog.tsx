@@ -1,22 +1,40 @@
 import Link from "next/link"
 
-import { safePosts } from "@/lib/blog"
+import { safePosts, type Post } from "@/lib/blog"
 import { routes } from "@/lib/routes"
-import { PostCard } from "./post-card"
+import { PostCover, PostFeatured, PostMeta } from "./post-card"
 
-/** Блок «Блог» на главной: три последние статьи из CMS. Нет статей — блока нет. */
+/**
+ * Блок «Блог» на главной: последние статьи из CMS. Нет статей — блока нет.
+ * Свежая статья — широкой карточкой (обложка слева, текст справа), следующие две — рядом в ряд.
+ * Обложки везде 16:10, без высоких вертикальных карточек: на главной блог не должен занимать весь экран.
+ */
 export async function HomeBlog() {
   const posts = await safePosts()
   if (!posts.length) return null
+  const [first, ...rest] = posts
   return (
     <section className="mt-20 px-4 md:px-8">
       <div className="mb-6 flex items-center justify-between gap-4">
         <h2 className="text-[20px] tracking-tight md:text-[24px]">Блог</h2>
-        <Link href={routes.blog()} className="pill">Все статьи</Link>
+        {posts.length > 1 && <Link href={routes.blog()} className="pill">Все статьи</Link>}
       </div>
-      <ul className="grid gap-x-4 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-        {posts.slice(0, 3).map((p) => <li key={p.id}><PostCard post={p} /></li>)}
-      </ul>
+      <PostFeatured post={first} />
+      {rest.length > 0 && (
+        <ul className="mt-8 grid gap-x-4 gap-y-8 sm:grid-cols-2">
+          {rest.slice(0, 2).map((p) => <li key={p.id}><Small post={p} /></li>)}
+        </ul>
+      )}
     </section>
+  )
+}
+
+function Small({ post }: { post: Post }) {
+  return (
+    <Link href={routes.post(post.slug)} className="group block">
+      <PostCover post={post} sizes="(min-width: 640px) 50vw, 100vw" />
+      <span className="mt-3 block"><PostMeta post={post} /></span>
+      <span className="mt-1.5 block text-[17px] leading-snug tracking-tight group-hover:underline group-hover:underline-offset-4">{post.title}</span>
+    </Link>
   )
 }

@@ -62,8 +62,11 @@ export default async function PostPage({ params }: Props) {
         {post.excerpt && <p className="mx-auto mt-4 max-w-2xl text-[16px] leading-relaxed text-muted">{post.excerpt}</p>}
       </header>
       {post.cover && (
-        <div className="relative mx-2 mt-10 aspect-[4/5] overflow-hidden rounded-[28px] bg-surface md:mx-4 md:aspect-[16/8]">
-          <Image src={post.cover.url} alt={post.cover.alt || post.title} fill priority sizes="100vw" className="object-cover" />
+        // Обложка — по ширине чуть больше текста, а не на весь экран: на большом мониторе она занимала всю высоту
+        <div className="mx-auto mt-10 max-w-5xl px-4 md:px-8">
+          <div className="relative aspect-[16/10] overflow-hidden rounded-[28px] bg-surface">
+            <Image src={post.cover.url} alt={post.cover.alt || post.title} fill priority sizes="(min-width: 1024px) 1024px, 100vw" className="object-cover" />
+          </div>
         </div>
       )}
       {post.content && (
