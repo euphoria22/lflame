@@ -13,10 +13,10 @@ import { applyPromoAttributes } from "../catalog/promo-attributes"
 export type BrandRow = {
   id: string; name: string; handle: string; is_active: boolean; aliases: string[]
   short_description: string | null; description: string | null
-  seo_title: string | null; seo_description: string | null; seo_text: string | null
+  seo_title: string | null; seo_description: string | null; seo_text: string | null; logo_url: string | null
   products: number
 }
-export type BrandPatch = Partial<Pick<BrandRow, "name" | "is_active" | "aliases" | "short_description" | "description" | "seo_title" | "seo_description" | "seo_text">>
+export type BrandPatch = Partial<Pick<BrandRow, "name" | "is_active" | "aliases" | "short_description" | "description" | "seo_title" | "seo_description" | "seo_text" | "logo_url">>
 
 const service = (c: MedusaContainer) => c.resolve<BrandModuleService>(BRAND_MODULE)
 const asJson = (v: string[]) => v as unknown as Record<string, unknown>
@@ -53,7 +53,7 @@ export async function listBrandRows(container: MedusaContainer): Promise<BrandRo
     .map((b) => ({
       id: b.id, name: b.name, handle: b.handle, is_active: b.is_active, aliases: aliasesOf(b),
       short_description: b.short_description ?? null, description: b.description ?? null,
-      seo_title: b.seo_title ?? null, seo_description: b.seo_description ?? null, seo_text: b.seo_text ?? null,
+      seo_title: b.seo_title ?? null, seo_description: b.seo_description ?? null, seo_text: b.seo_text ?? null, logo_url: b.logo_url ?? null,
       products: byBrand.get(b.id)?.length ?? 0,
     }))
     .sort((a, b) => b.products - a.products || a.name.localeCompare(b.name))
@@ -88,6 +88,7 @@ export async function updateBrandRow(container: MedusaContainer, id: string, pat
     seo_title: text(patch.seo_title),
     seo_description: text(patch.seo_description),
     seo_text: text(patch.seo_text),
+    logo_url: text(patch.logo_url),
   })
   // Название коллекции-бренда для акций
   await applyPromoAttributes(container).catch(() => null)
@@ -111,7 +112,7 @@ export async function mergeBrands(container: MedusaContainer, fromId: string, in
   await svc.updateBrands({ id: intoId, aliases: asJson([...new Map(aliases.map((a) => [a.toLowerCase(), a])).values()]) })
   // Тексты второго бренда не теряем, если у основного их нет
   const fill: Record<string, string> = {}
-  for (const k of ["short_description", "description", "seo_title", "seo_description", "seo_text"] as const) {
+  for (const k of ["short_description", "description", "seo_title", "seo_description", "seo_text", "logo_url"] as const) {
     if (!into[k] && from[k]) fill[k] = from[k] as string
   }
   if (Object.keys(fill).length) await svc.updateBrands({ id: intoId, ...fill })

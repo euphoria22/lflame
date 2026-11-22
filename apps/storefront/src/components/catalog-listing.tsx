@@ -23,6 +23,8 @@ export type CatalogListingProps = {
   h1: string
   intro?: string | null
   seoText?: string | null
+  /** Логотип бренда картинкой — вместо крупного названия в шапке страницы */
+  logo?: string | null
   /** Быстрые ссылки над сеткой: посадочные «категория + бренд» и т.п. (ТЗ, п. 7.12) */
   chips?: { label: string; href: string; active?: boolean }[]
   genderLinks?: { label: string; href: string; active?: boolean }[]
@@ -38,14 +40,38 @@ export type CatalogListingProps = {
  * в исходном HTML, без заготовок и дублей. Данные каталога берутся из кэша.
  */
 export async function CatalogListing(props: CatalogListingProps) {
-  const { crumbs, h1, intro, chips } = props
+  const { crumbs, h1, intro, chips, logo, seoText } = props
   const filters = parseFilters(await props.searchParams)
+  // Текст о бренде/категории — вверху, только на первой странице (ТЗ, п. 7.4, 7.11): первый абзац сразу,
+  // остальное — под «Читать полностью» (текст всё равно есть в HTML для поисковиков)
+  const paras = filters.page === 1 && seoText ? seoText.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean) : []
   return (
     <>
       <div className="px-4 pb-6 pt-6 md:px-8">
         <Breadcrumbs items={crumbs} />
-        <h1 className="mt-6 text-[28px] font-normal leading-tight tracking-tight md:text-[40px]">{h1}</h1>
+        {logo ? (
+          <div className="mt-6 flex items-center gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element -- SVG/PNG логотип без пережатия */}
+            <img src={logo} alt="" className="h-10 w-auto max-w-[220px] object-contain md:h-14 md:max-w-[300px]" />
+            <h1 className="sr-only">{h1}</h1>
+          </div>
+        ) : (
+          <h1 className="mt-6 text-[28px] font-normal leading-tight tracking-tight md:text-[40px]">{h1}</h1>
+        )}
         {intro && <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-muted">{intro}</p>}
+        {paras.length > 0 && (
+          <div className="prose-lf mt-3 max-w-3xl text-[14px] text-muted">
+            <p>{paras[0]}</p>
+            {paras.length > 1 && (
+              <details className="group">
+                <summary className="pill pill-sm mt-1 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  <span className="group-open:hidden">Читать полностью</span><span className="hidden group-open:inline">Свернуть</span>
+                </summary>
+                {paras.slice(1).map((p, i) => <p key={i} className="mt-3">{p}</p>)}
+              </details>
+            )}
+          </div>
+        )}
         {!!chips?.length && (
           // На телефоне — «таблетки» в ленте с прокруткой вбок (край ленты плавно гаснет — видно, что можно листать);
           // на компьютере — строка ссылок с переносом
@@ -66,7 +92,7 @@ export async function CatalogListing(props: CatalogListingProps) {
   )
 }
 
-async function ListingBody({ scope, basePath, seoText, showBrandFilter = true, filters, h1, genderLinks, related }: CatalogListingProps & { filters: ListingFilters }) {
+async function ListingBody({ scope, basePath, showBrandFilter = true, filters, h1, genderLinks, related }: CatalogListingProps & { filters: ListingFilters }) {
   const [items, sort] = await Promise.all([getCatalog(), getSort()])
   const scoped = scopeItems(items, scope)
   const ctx = sortContext(scope, sort)
@@ -111,15 +137,6 @@ async function ListingBody({ scope, basePath, seoText, showBrandFilter = true, f
             ))}
           </ul>
         </nav>
-      )}
-
-      {/* SEO-текст только на первой странице (ТЗ, п. 7.4, 7.11) */}
-      {seoText && result.page === 1 && (
-        <section className="mx-auto mt-20 max-w-3xl px-4">
-          <div className="prose-lf">
-            {seoText.split(/\n{2,}/).map((para, i) => <p key={i}>{para}</p>)}
-          </div>
-        </section>
       )}
 
       <JsonLd data={{
