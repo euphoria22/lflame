@@ -64,7 +64,7 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
                 </div>
                 <div className="w-28 text-right font-mono text-[13px]">
                   <div>{rub(price * l.qty)}</div>
-                  <div className="text-[11px] text-muted">{rub(price)} / шт</div>
+                  <div className="text-[11px] text-muted">{rub(price)} / шт{l.retail > price && <> · <s>{rub(l.retail)}</s></>}</div>
                 </div>
               </div>
             )
@@ -86,7 +86,7 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
         <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} placeholder="Комментарий: сроки, доставка, пожелания" className="mt-4 w-full rounded-xl border border-line p-3 text-[13px] outline-none focus:border-foreground" />
         <dl className="mt-4 space-y-1.5 text-[13px]">
           <div className="flex justify-between"><dt className="text-muted">Товаров</dt><dd className="font-mono">{cart.units} шт</dd></div>
-          <div className="flex justify-between"><dt className="text-muted">По нашей рознице</dt><dd className="font-mono text-muted">{rub(retail)}</dd></div>
+          <div className="flex justify-between"><dt className="text-muted">По нашей рознице</dt><dd className="font-mono text-muted"><s>{rub(retail)}</s></dd></div>
           <div className="flex justify-between text-[16px]"><dt>Итого</dt><dd className="font-mono font-medium">{rub(total)}</dd></div>
         </dl>
         {short && <p className="mt-3 text-[12px] text-sale">Минимальная сумма заявки — {rub(config.min_order)}</p>}

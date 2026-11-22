@@ -74,7 +74,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
                     <tr key={s.variant_id} className="border-t border-line">
                       <td className="px-3 py-2">{s.size}</td>
                       <td className={`px-3 py-2 text-right ${s.stock ? "" : "text-muted"}`}>{s.stock || (p.preorder ? "пред." : "—")}</td>
-                      <td className="px-3 py-2 text-right text-muted">{rub(s.retail)}</td>
+                      <td className="px-3 py-2 text-right text-muted"><s>{rub(s.retail)}</s></td>
                       <td className="px-3 py-2 text-right font-medium">{rub(s.cash)}</td>
                       <td className="px-3 py-2 text-right">{rub(s.transfer)}</td>
                       <td className="px-3 py-1.5 text-right">

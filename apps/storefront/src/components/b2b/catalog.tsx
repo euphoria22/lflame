@@ -44,13 +44,12 @@ function Prices({ item, pay }: { item: B2bItem; pay: "cash" | "transfer" }) {
   const m = margin(item.retail, opt)
   return (
     <div className="space-y-0.5">
-      <div className="flex items-baseline gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-2">
         <span className="font-mono text-[15px] font-medium">{rub(opt)}</span>
+        {item.retail > opt && <s className="font-mono text-[12px] text-muted">{rub(item.retail)}</s>}
         {m > 0 && <span className="font-mono text-[10px] text-emerald-700">маржа +{m}%</span>}
       </div>
-      <div className="font-mono text-[11px] text-muted">
-        розница {rub(item.retail)} · {pay === "cash" ? `перевод ${rub(item.transfer)}` : `наличные ${rub(item.cash)}`}
-      </div>
+      <div className="font-mono text-[11px] text-muted">{pay === "cash" ? `переводом ${rub(item.transfer)}` : `наличными ${rub(item.cash)}`}</div>
     </div>
   )
 }

@@ -62,7 +62,7 @@ export function B2bOrdersList({ orders, sent }: { orders: B2bOrder[]; sent: stri
                           {i.handle ? <Link href={`/product/${i.handle}`} className="hover:underline">{i.title}</Link> : i.title}
                           {i.size && <span className="text-muted"> · {i.size}</span>}
                         </div>
-                        <span className="font-mono">{i.qty} × {rub(i.price)}</span>
+                        <span className="font-mono">{i.retail_price && i.retail_price > i.price && <s className="mr-2 text-[11px] text-muted">{rub(i.retail_price)}</s>}{i.qty} × {rub(i.price)}</span>
                       </div>
                     ))}
                   </div>
