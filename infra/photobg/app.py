@@ -1,10 +1,11 @@
 """
 Фон первого фото товара (сервис внутри сервера, наружу не открыт).
-POST /process — тело: картинка (jpg/png/webp). Ответ — JSON:
+POST /process (?mode=ratio — только пропорция 3:4 для остальных фото) — тело: картинка (jpg/png/webp). Ответ — JSON:
   action: skip    — фото уже как у фотографа (фон #eaeaea, 3:4), ничего не меняем
           pad     — фон наш, но пропорция другая: дополняем фоном до 3:4
           cut     — однотонный фон другого цвета: вырезаем товар и ставим на наш фон, размер как у фотографа
           crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4 (без полос)
+  ?mode=ratio — остальные фото товара: только 3:4 (pad — продолжаем фон по краям, crop — обрезка по центру)
           review  — товар сливается с фоном (белое на белом): не трогаем, нужен человек
   image: новая картинка в base64 (JPEG), если action — pad, cut или crop.
 """
@@ -13,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
 import onnxruntime as ort
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 from rembg import new_session, remove
 
 BG = tuple(int(os.environ.get("PHOTO_BG", "eaeaea")[i:i + 2], 16) for i in (0, 2, 4))
@@ -43,15 +44,37 @@ def to_jpeg(im: Image.Image) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def pad(im: Image.Image) -> Image.Image:
+def pad(im: Image.Image, color=BG) -> Image.Image:
     w, h = im.size
     if w / h > RATIO:
         H = round(w / RATIO)
-        c = Image.new("RGB", (w, H), BG); c.paste(im, (0, (H - h) // 2))
+        c = Image.new("RGB", (w, H), color); c.paste(im, (0, (H - h) // 2))
     else:
         W = round(h * RATIO)
-        c = Image.new("RGB", (W, h), BG); c.paste(im, ((W - w) // 2, 0))
+        c = Image.new("RGB", (W, h), color); c.paste(im, ((W - w) // 2, 0))
     return c
+
+
+def extend(im: Image.Image) -> Image.Image:
+    """До 3:4, продолжая крайние пиксели фона (градиент и тень без видимого стыка), стык слегка размыт"""
+    a = np.asarray(im)
+    h, w = a.shape[:2]
+    if w / h > RATIO:
+        add = round(w / RATIO) - h; top = add // 2
+        b = np.pad(a, ((top, add - top), (0, 0), (0, 0)), mode="edge")
+    else:
+        add = round(h * RATIO) - w; left = add // 2
+        b = np.pad(a, ((0, 0), (left, add - left), (0, 0)), mode="edge")
+    out = Image.fromarray(b)
+    # Полосы-продолжения размываем вдоль, чтобы не было «потёков» от отдельных пикселей края
+    soft = out.filter(ImageFilter.GaussianBlur(12))
+    mask = Image.new("L", out.size, 255)
+    if w / h > RATIO:
+        mask.paste(0, (0, top, w, top + h))
+    else:
+        mask.paste(0, (left, 0, left + w, h))
+    out.paste(soft, (0, 0), mask.filter(ImageFilter.GaussianBlur(6)))
+    return out
 
 
 def crop(im: Image.Image) -> Image.Image:
@@ -85,8 +108,21 @@ def cut(im: Image.Image, bgc, spread: float = 0):
     return canvas, None
 
 
-def process(data: bytes, force: bool = False) -> dict:
+def ratio_only(im: Image.Image) -> dict:
+    """Остальные фото товара: фон не меняем, только пропорция 3:4 (ровная сетка на сайте, в ВК и Telegram).
+    Однотонный или студийный фон — дополняем этим же фоном (ничего не отрезаем), модель или интерьер — обрезаем по центру"""
+    if abs(im.width / im.height - RATIO) < 0.004:
+        return {"action": "skip"}
+    _bgc, _sd, far, _spread = border_stats(im)
+    if far < 0.02:
+        return {"action": "pad", "image": to_jpeg(extend(im))}
+    return {"action": "crop", "image": to_jpeg(crop(im))}
+
+
+def process(data: bytes, force: bool = False, ratio: bool = False) -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    if ratio:
+        return ratio_only(im)
     bgc, sd, far, spread = border_stats(im)
     # Менеджер нажал «Вырезать всё равно»: без проверки, что товар не слился с фоном
     if force:
@@ -100,7 +136,7 @@ def process(data: bytes, force: bool = False) -> dict:
         item = item.resize((max(1, round(item.width * k)), max(1, round(item.height * k))), Image.LANCZOS)
         canvas = Image.new("RGB", (W, H), BG); canvas.paste(item, ((W - item.width) // 2, (H - item.height) // 2), item)
         return {"action": "cut", "image": to_jpeg(canvas)}
-    ratio_ok = abs(im.width / im.height - RATIO) < 0.01
+    ratio_ok = abs(im.width / im.height - RATIO) < 0.004
     # Студийное фото: край кадра — один фон (допускаются тень и градиент), товар в край не упирается.
     # У фото на модели или в интерьере край заметно отличается от фона
     studio = far < 0.02 and bgc.mean() > 140
@@ -128,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < n <= 30_000_000:
             self.send_response(413); self.end_headers(); return
         try:
-            body = json.dumps(process(self.rfile.read(n), force="force=1" in query)).encode()
+            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, ratio="mode=ratio" in query)).encode()
             self.send_response(200)
         except Exception as e:  # битая картинка и т. п.
             body = json.dumps({"action": "review", "reason": f"не удалось открыть фото: {e}"[:200]}).encode()
