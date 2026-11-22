@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 
 import { Breadcrumbs } from "@/components/breadcrumbs"
-import { PostCard, PostFeatured } from "@/components/post-card"
+import { PostCard, PostFeatured, PostRow, postGridCols } from "@/components/post-card"
 import { safePosts } from "@/lib/blog"
 import { routes } from "@/lib/routes"
 import { pageMeta } from "@/lib/seo"
@@ -44,8 +44,9 @@ export default async function BlogPage({ searchParams }: { searchParams: Promise
       ) : (
         <>
           <div className="mt-8"><PostFeatured post={first} priority /></div>
-          {rest.length > 0 && (
-            <ul className="mt-14 grid gap-x-4 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+          {rest.length === 1 && <div className="mt-12"><PostRow post={rest[0]} /></div>}
+          {rest.length > 1 && (
+            <ul className={`mt-14 grid gap-x-4 gap-y-12 ${postGridCols(rest.length)}`}>
               {rest.map((p) => <li key={p.id}><PostCard post={p} /></li>)}
             </ul>
           )}

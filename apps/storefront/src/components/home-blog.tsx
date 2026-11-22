@@ -2,7 +2,7 @@ import Link from "next/link"
 
 import { safePosts, type Post } from "@/lib/blog"
 import { routes } from "@/lib/routes"
-import { PostCover, PostFeatured, PostMeta } from "./post-card"
+import { PostCover, PostFeatured, PostMeta, PostRow } from "./post-card"
 
 /**
  * Блок «Блог» на главной: последние статьи из CMS. Нет статей — блока нет.
@@ -20,10 +20,17 @@ export async function HomeBlog() {
         {posts.length > 1 && <Link href={routes.blog()} className="pill">Все статьи</Link>}
       </div>
       <PostFeatured post={first} />
-      {rest.length > 0 && (
-        <ul className="mt-8 grid gap-x-4 gap-y-8 sm:grid-cols-2">
-          {rest.slice(0, 2).map((p) => <li key={p.id}><Small post={p} /></li>)}
-        </ul>
+      {rest.length === 1 && <div className="mt-8"><PostRow post={rest[0]} /></div>}
+      {rest.length > 1 && (
+        <>
+          {/* На телефоне — компактный список, чтобы блог не растягивался на несколько экранов */}
+          <ul className="mt-8 space-y-5 sm:hidden">
+            {rest.slice(0, 2).map((p) => <li key={p.id}><PostRow post={p} /></li>)}
+          </ul>
+          <ul className="mt-8 hidden gap-x-4 gap-y-8 sm:grid sm:grid-cols-2">
+            {rest.slice(0, 2).map((p) => <li key={p.id}><Small post={p} /></li>)}
+          </ul>
+        </>
       )}
     </section>
   )

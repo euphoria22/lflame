@@ -9,7 +9,7 @@ import { ArrowIcon } from "./icons"
 export function PostCard({ post, large = false, priority = false }: { post: Post; large?: boolean; priority?: boolean }) {
   return (
     <Link href={routes.post(post.slug)} className="group block">
-      <span className={`relative block overflow-hidden rounded-[22px] bg-surface ${large ? "aspect-[4/5] md:aspect-[16/10]" : "aspect-[4/5]"}`}>
+      <span className="relative block aspect-[16/10] overflow-hidden rounded-[22px] bg-surface">
         {post.cover && (
           <FadeImage src={post.cover.url} alt={post.cover.alt || post.title} fill priority={priority}
             sizes={large ? "(min-width: 768px) 66vw, 100vw" : "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"}
@@ -61,4 +61,23 @@ export function PostFeatured({ post, priority = false }: { post: Post; priority?
       </span>
     </Link>
   )
+}
+
+/** Компактная строка: маленькая обложка слева, текст справа. Для одной статьи под крупной и для списка на телефоне. */
+export function PostRow({ post }: { post: Post }) {
+  return (
+    <Link href={routes.post(post.slug)} className="group flex items-center gap-4 md:gap-6">
+      <span className="w-[42%] max-w-[320px] shrink-0"><PostCover post={post} sizes="(min-width: 768px) 320px, 42vw" /></span>
+      <span className="min-w-0">
+        <PostMeta post={post} />
+        <span className="mt-1.5 block text-[15px] leading-snug tracking-tight group-hover:underline group-hover:underline-offset-4 md:text-[20px]">{post.title}</span>
+        {post.excerpt && <span className="mt-2 hidden max-w-xl text-[14px] leading-relaxed text-muted md:block">{post.excerpt}</span>}
+      </span>
+    </Link>
+  )
+}
+
+/** Сетка карточек: число колонок под количество, чтобы последний ряд не оставался с одной карточкой */
+export function postGridCols(n: number) {
+  return n === 2 || n === 4 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3"
 }

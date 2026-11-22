@@ -35,7 +35,7 @@ export const Posts: CollectionConfig = {
       hooks: { beforeChange: [({ value, siblingData }) => value || (siblingData?._status === "published" ? new Date().toISOString() : value)] },
     },
     { name: "category", type: "relationship", relationTo: "blog-categories", label: "Рубрика", admin: { position: "sidebar" } },
-    { name: "cover", type: "upload", relationTo: "media", label: "Обложка", required: true, admin: { description: "Вертикальное или квадратное фото, от 1600 px" } },
+    { name: "cover", type: "upload", relationTo: "media", label: "Обложка", required: true, admin: { description: "Горизонтальная 16:10, от 1600 px (например 2000×1250). На телефоне края обрезаются — текст и главное держите в центре" } },
     { name: "excerpt", type: "textarea", label: "Анонс", maxLength: 300, admin: { description: "2–3 предложения для списка статей и поисковиков" } },
     { name: "content", type: "richText", label: "Текст", required: true },
     {
