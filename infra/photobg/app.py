@@ -12,13 +12,18 @@ import base64, io, json, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
+import onnxruntime as ort
 from PIL import Image, ImageOps
 from rembg import new_session, remove
 
 BG = tuple(int(os.environ.get("PHOTO_BG", "eaeaea")[i:i + 2], 16) for i in (0, 2, 4))
 RATIO = 3 / 4
 MAX_H = 2000
-session = new_session("isnet-general-use")
+# Сайт важнее: нейросеть берёт не больше PHOTO_THREADS ядер и не держит лишнюю память между фото
+_opts = ort.SessionOptions()
+_opts.intra_op_num_threads = _opts.inter_op_num_threads = int(os.environ.get("PHOTO_THREADS", "1"))
+_opts.enable_cpu_mem_arena = False
+session = new_session("isnet-general-use", sess_opts=_opts)
 
 
 def border_stats(im: Image.Image):

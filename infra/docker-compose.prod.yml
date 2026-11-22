@@ -64,9 +64,13 @@ services:
   photobg:
     build: { context: ./photobg }
     restart: unless-stopped
-    mem_limit: 2g
+    # Сайт важнее: не больше одного ядра, при нехватке процессора уступает остальным, память — до 1 ГБ
+    cpus: "1.0"
+    cpu_shares: 256
+    mem_limit: 1g
     environment:
       PHOTO_BG: eaeaea
+      PHOTO_THREADS: "1"
     healthcheck: { test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"], interval: 30s, retries: 5, start_period: 60s }
     logging: *logging
 
