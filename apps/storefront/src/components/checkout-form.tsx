@@ -5,9 +5,10 @@ import { CardIcon, HandIcon, PartsIcon } from "./method-icons"
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { rememberPurchase } from "@/lib/analytics"
+import { statCheckout } from "@/lib/site-stats"
 import { CheckoutInput, formatPhoneInput, PaymentMethod, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, Quote, validateDelivery } from "@/lib/delivery"
 import { routes } from "@/lib/routes"
@@ -34,6 +35,7 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
   const { cart, clear } = useCart()
   const router = useRouter()
   const [v, setV] = useState<Partial<CheckoutInput>>({ consent: false, marketing: false, ...defaults })
+  useEffect(() => { statCheckout() }, [])
   // Почту и согласие на новости сохраняем в корзину сразу — для письма о брошенной корзине
   const savedContact = useRef("")
   const saveContact = (marketing = !!v.marketing) => {

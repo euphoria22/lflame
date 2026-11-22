@@ -3,6 +3,8 @@ import { ChartBar } from "@medusajs/icons"
 import { Button, Container, Heading, Input, Label, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
 
+import { SiteReport, SiteSection } from "../../lib/site-stats"
+
 type Bucket = { key: string; orders: number; revenue: number; qty?: number }
 type Stats = {
   summary: {
@@ -112,15 +114,22 @@ const StatsPage = () => {
   const [from, setFrom] = useState(ago(29))
   const [to, setTo] = useState(ago(0))
   const [data, setData] = useState<Stats | null>(null)
+  const [site, setSite] = useState<SiteReport | null>(null)
+  const [tab, setTab] = useState<"site" | "orders">("site")
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async (f: string, t: string) => {
     setBusy(true)
     try {
-      const r = await fetch(`/admin/stats?from=${f}&to=${t}`, { credentials: "include" })
-      const d = await r.json()
-      if (!r.ok) throw new Error((d as { message?: string }).message ?? "Не загрузилось")
-      setData(d as Stats)
+      const get = async (url: string) => {
+        const r = await fetch(url, { credentials: "include" })
+        const d = await r.json()
+        if (!r.ok) throw new Error((d as { message?: string }).message ?? "Не загрузилось")
+        return d
+      }
+      const [orders, visits] = await Promise.all([get(`/admin/stats?from=${f}&to=${t}`), get(`/admin/stats/site?from=${f}&to=${t}`)])
+      setData(orders as Stats)
+      setSite(visits as SiteReport)
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -138,7 +147,11 @@ const StatsPage = () => {
       <Container className="divide-y p-0">
         <div className="px-6 py-4">
           <Heading level="h1">Статистика</Heading>
-          <Text size="small" className="text-ui-fg-subtle">Заказы сайта за период (по московскому времени). Отменённые в выручку не входят. Посещаемость и конверсия — в Яндекс Метрике.</Text>
+          <Text size="small" className="text-ui-fg-subtle">Посещаемость и заказы сайта за период, по московскому времени. Отменённые заказы в выручку не входят.</Text>
+        </div>
+        <div className="flex gap-2 px-6 py-3">
+          <Button size="small" variant={tab === "site" ? "primary" : "transparent"} onClick={() => setTab("site")}>Посещаемость и конверсия</Button>
+          <Button size="small" variant={tab === "orders" ? "primary" : "transparent"} onClick={() => setTab("orders")}>Заказы</Button>
         </div>
         <div className="flex flex-wrap items-end gap-3 px-6 py-4">
           {presets().map((p) => (
@@ -152,7 +165,8 @@ const StatsPage = () => {
         </div>
       </Container>
 
-      {s && (
+      {tab === "site" && site && <SiteSection data={site} />}
+      {tab === "orders" && s && (
         <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Kpi title="Выручка" value={rub(s.revenue)} hint={<Delta now={s.revenue} prev={s.prev_revenue} />} />
