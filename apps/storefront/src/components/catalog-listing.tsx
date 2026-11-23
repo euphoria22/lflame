@@ -25,8 +25,6 @@ export type CatalogListingProps = {
   seoText?: string | null
   /** Логотип бренда картинкой — вместо крупного названия в шапке страницы */
   logo?: string | null
-  /** Как бренд пишут по-русски — мелкой строкой под названием */
-  alias?: string | null
   /** Быстрые ссылки над сеткой: посадочные «категория + бренд» и т.п. (ТЗ, п. 7.12) */
   chips?: { label: string; href: string; active?: boolean }[]
   genderLinks?: { label: string; href: string; active?: boolean }[]
@@ -42,7 +40,7 @@ export type CatalogListingProps = {
  * в исходном HTML, без заготовок и дублей. Данные каталога берутся из кэша.
  */
 export async function CatalogListing(props: CatalogListingProps) {
-  const { crumbs, h1, intro, chips, logo, seoText, alias } = props
+  const { crumbs, h1, intro, chips, logo, seoText } = props
   const filters = parseFilters(await props.searchParams)
   // Текст о бренде/категории — вверху, только на первой странице (ТЗ, п. 7.4, 7.11): первый абзац сразу,
   // остальное — под «Читать полностью» (текст всё равно есть в HTML для поисковиков)
@@ -60,7 +58,6 @@ export async function CatalogListing(props: CatalogListingProps) {
         ) : (
           <h1 className="mt-6 text-[28px] font-normal leading-tight tracking-tight md:text-[40px]">{h1}</h1>
         )}
-        {alias && <p className="mt-2 text-[13px] text-muted">{alias}</p>}
         {intro && <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-muted">{intro}</p>}
         {paras.length > 0 && (
           <div className="prose-lf mt-3 max-w-3xl text-[14px] text-muted">
