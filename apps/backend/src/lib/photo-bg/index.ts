@@ -136,7 +136,9 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
 
   // Первое фото: фон. Вырезанное по старым правилам размера — заново из оригинала
   const redo = prev?.url === urls[0] && outdated(prev)
-  if (opts.force || prev?.url !== urls[0] || redo) {
+  // Прошлая попытка с ошибкой (сервис или хранилище были недоступны) — пробуем первое фото снова
+  const retry = prev?.url === urls[0] && prev.action === "error"
+  if (opts.force || prev?.url !== urls[0] || redo || retry) {
     const source = redo ? prev!.original! : urls[0]
     try {
       const out = await callService(source, `?kind=${kindOf(p)}${opts.force ? "&force=1" : ""}`)
