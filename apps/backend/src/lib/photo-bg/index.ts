@@ -58,7 +58,8 @@ export const needsCheck = (p: Row) => {
   const urls = sorted(p)
   if (!urls.length) return false
   const m = bgMeta(p)
-  return m?.url !== urls[0] || outdated(m) || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
+  // Ошибка (сервис или хранилище фото были недоступны) — пробуем снова
+  return m?.url !== urls[0] || m?.action === "error" || outdated(m) || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
 }
 
 async function saveMeta(container: MedusaContainer, p: Row, meta: PhotoBgMeta, images?: string[]) {
@@ -73,13 +74,40 @@ async function saveMeta(container: MedusaContainer, p: Row, meta: PhotoBgMeta, i
   })
 }
 
+/** Понятная причина сетевой ошибки: «fetch failed» сам по себе ничего не говорит */
+const why = (e: unknown) => {
+  const c = (e as { cause?: { code?: string; message?: string } }).cause
+  return c?.code || c?.message || (e as Error).message
+}
+
+/** Отвечает ли сервис фото (infra/photobg) */
+export async function serviceOk(): Promise<string | null> {
+  if (!photoBgEnabled()) return "не подключён (PHOTO_BG_URL)"
+  try {
+    const r = await fetch(`${serviceUrl()}/health`, { signal: AbortSignal.timeout(5000) })
+    return r.ok ? null : `отвечает ${r.status}`
+  } catch (e) {
+    return `не отвечает (${why(e)})`
+  }
+}
+
 async function callService(url: string, query: string): Promise<{ action: PhotoBgAction; image?: string; reason?: string }> {
-  const img = await fetch(url, { signal: AbortSignal.timeout(60_000) })
-  if (!img.ok) throw new Error(`фото не скачалось (${img.status})`)
-  const res = await fetch(`${serviceUrl()}/process${query}`, {
-    method: "POST", body: Buffer.from(await img.arrayBuffer()), headers: { "content-type": "application/octet-stream" },
-    signal: AbortSignal.timeout(180_000),
-  })
+  let body: ArrayBuffer
+  try {
+    const img = await fetch(url, { signal: AbortSignal.timeout(60_000) })
+    if (!img.ok) throw new Error(`ответ ${img.status}`)
+    body = await img.arrayBuffer()
+  } catch (e) {
+    throw new Error(`фото не скачалось с ${new URL(url).host}: ${why(e)}`)
+  }
+  let res: Response
+  try {
+    res = await fetch(`${serviceUrl()}/process${query}`, {
+      method: "POST", body, headers: { "content-type": "application/octet-stream" }, signal: AbortSignal.timeout(180_000),
+    })
+  } catch (e) {
+    throw new Error(`сервис фото не отвечает: ${why(e)}`)
+  }
   if (!res.ok) throw new Error(`сервис фото ответил ${res.status}`)
   return (await res.json()) as { action: PhotoBgAction; image?: string; reason?: string }
 }
@@ -144,8 +172,8 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
         changed = true
       } else rest[urls[i]] = null
     } catch (e) {
+      // Не отмечаем проверенным — попробуем в следующий раз
       logger.warn(`Фон фото: ${p.handle}, фото ${i + 1}: ${(e as Error).message}`)
-      rest[urls[i]] = null
     }
   }
   // В rest — только фото, которые сейчас у товара
@@ -182,6 +210,12 @@ let running = false
 /** Все непроверенные первые фото (новые товары, заменённые фото). Один запуск за раз */
 export async function processPending(container: MedusaContainer, limit = 400): Promise<{ done: number; changed: number } | null> {
   if (running || !photoBgEnabled()) return null
+  // Сервис недоступен — не трогаем товары (иначе весь каталог уйдёт в ошибки), попробуем через час
+  const down = await serviceOk()
+  if (down) {
+    container.resolve(ContainerRegistrationKeys.LOGGER).warn(`Фон фото: сервис ${down} — проверка отложена`)
+    return null
+  }
   running = true
   try {
     const pending = (await loadAll(container)).filter(needsCheck).slice(0, limit)

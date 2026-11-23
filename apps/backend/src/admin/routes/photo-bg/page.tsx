@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react"
 
 /** Фон первого фото товаров: что заменено (с возможностью вернуть оригинал) и что нужно проверить руками */
 type Row = { id: string; handle: string; title: string; image: string | null; original: string | null; action: string; reason: string | null; at: string }
-type Data = { enabled: boolean; running: boolean; total: number; pending: number; ratio_fixed: number; counts: Record<string, number>; review: Row[]; changed: Row[] }
+type Data = { enabled: boolean; service: string | null; errors: Row[]; errors_total: number; running: boolean; total: number; pending: number; ratio_fixed: number; counts: Record<string, number>; review: Row[]; changed: Row[] }
 
 const ACTION: Record<string, string> = {
   skip: "уже как у фотографа", pad: "дополнено фоном до 3:4", cut: "фон заменён", crop: "обрезано до 3:4",
@@ -59,9 +59,9 @@ const PhotoBgPage = () => {
               Остальные фото — только пропорция 3:4 (ровная сетка на сайте, в ВК и Telegram): однотонный фон дополняется, фото на модели обрезается по центру. Новые товары и заменённые руками первые фото проверяются раз в час.
             </Text>
           </div>
-          <Button size="small" disabled={!d.enabled || d.running || !d.pending} onClick={runAll}>{d.running ? "Идёт проверка…" : `Проверить сейчас${d.pending ? ` (${d.pending})` : ""}`}</Button>
+          <Button size="small" disabled={!!d.service || d.running || !(d.pending + d.errors_total)} onClick={runAll}>{d.running ? "Идёт проверка…" : `Проверить сейчас${d.pending + d.errors_total ? ` (${d.pending + d.errors_total})` : ""}`}</Button>
         </div>
-        {!d.enabled && <div className="px-6 py-3"><Text size="small" className="text-ui-fg-error">Сервис обработки фото не подключён на сервере (PHOTO_BG_URL).</Text></div>}
+        {d.service && <div className="px-6 py-3"><Text size="small" className="text-ui-fg-error">Сервис обработки фото {d.service}. Пока он не отвечает, товары не трогаем — проверка продолжится сама, когда сервис заработает.</Text></div>}
         <div className="flex flex-wrap gap-6 px-6 py-4 text-sm">
           <span>Товаров: <b>{d.total}</b></span>
           <span>Ждут проверки: <b>{d.pending}</b></span>
@@ -89,6 +89,18 @@ const PhotoBgPage = () => {
           </div>
         ))}
       </Container>
+
+      {d.errors_total > 0 && (
+        <Container className="p-0">
+          <div className="px-6 py-4"><Heading level="h2">Не обработались · {d.errors_total}</Heading><Text size="small" className="text-ui-fg-subtle">Сбой связи или хранилища фото — повторим автоматически при следующей проверке. Фото не менялись.</Text></div>
+          {d.errors.slice(0, 10).map((r) => (
+            <div key={r.id} className="flex items-center gap-4 border-t border-ui-border-base px-6 py-2">
+              <a className="min-w-0 flex-1 truncate text-sm text-ui-fg-interactive" href={`/app/products/${r.id}`}>{r.title}</a>
+              <Text size="small" className="text-ui-fg-subtle">{r.reason}</Text>
+            </div>
+          ))}
+        </Container>
+      )}
 
       <Container className="p-0">
         <div className="px-6 py-4"><Heading level="h2">Изменённые фото · {d.changed.length}</Heading><Text size="small" className="text-ui-fg-subtle">Слева было, справа стало. Не понравилось — «Вернуть оригинал»: вернутся все фото товара, больше его трогать не будем.</Text></div>
