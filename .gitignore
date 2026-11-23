@@ -67,3 +67,6 @@ infra/certs/
 # Снимок Redis при локальном запуске
 dump.rdb
 **/dump.rdb
+
+# Нейросеть сервиса фото — 180 МБ, скачивается при сборке
+infra/photobg/models/*.onnx
