@@ -124,6 +124,8 @@ services:
       IMAGES_CDN_URL: ${IMAGES_CDN_URL}
       REVALIDATE_SECRET: ${REVALIDATE_SECRET}
       INDEXING: ${INDEXING}
+    # Готовые копии фото товаров: без тома после каждой выкладки сайт пережимал бы все фото заново
+    volumes: [sfimages:/repo/apps/storefront/.next/cache/images]
     logging: *logging
 
   caddy:
@@ -146,6 +148,7 @@ services:
 
 volumes:
   pgdata:
+  sfimages:
   redisdata:
   cmsmedia:
   caddydata:
