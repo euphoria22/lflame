@@ -36,8 +36,9 @@ const nextConfig: NextConfig = {
     staticGenerationRetryCount: 2,
   },
   images: {
-    // Только WebP: AVIF чуть легче, но сжимается в разы дольше — после выкладки сервер был бы занят пережатием фото
-    formats: ["image/webp"],
+    // AVIF (WebP — для старых браузеров). AVIF сжимается долго, поэтому готовые копии хранятся в отдельном томе
+    // и переживают выкладки (infra/docker-compose.prod.yml, sfimages): пережатие каждого фото — один раз
+    formats: ["image/avif", "image/webp"],
     // Фото товаров не меняются (у нового фото — новое имя файла): готовую копию храним 30 дней
     minimumCacheTTL: 60 * 60 * 24 * 30,
     // Фото товаров: бэкенд Medusa (локально) и S3/CDN (production) — адреса из переменных
