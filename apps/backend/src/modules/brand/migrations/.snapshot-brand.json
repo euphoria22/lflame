@@ -38,6 +38,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "name_ru": {
+          "name": "name_ru",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
         "handle": {
           "name": "handle",
           "type": "text",

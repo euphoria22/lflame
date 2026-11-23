@@ -8,6 +8,7 @@ type Brand = {
   short_description: string | null; description: string | null
   seo_title: string | null; seo_description: string | null; seo_text: string | null
   logo_url: string | null
+  name_ru: string | null
   products: number
 }
 type Form = Omit<Brand, "id" | "handle" | "products" | "aliases"> & { aliases: string }
@@ -18,6 +19,7 @@ const toForm = (b: Brand): Form => ({
   short_description: b.short_description ?? "", description: b.description ?? "",
   seo_title: b.seo_title ?? "", seo_description: b.seo_description ?? "", seo_text: b.seo_text ?? "",
   logo_url: b.logo_url ?? "",
+  name_ru: b.name_ru ?? "",
 })
 
 /** Логотип: SVG или PNG с прозрачным фоном, до 1 МБ → ссылка на файл */
@@ -167,6 +169,11 @@ const BrandsPage = () => {
                     {form.logo_url && <Button size="small" variant="transparent" onClick={() => setForm({ ...form, logo_url: "" })}>Убрать</Button>}
                   </div>
                   <Text size="xsmall" className="mt-1 text-ui-fg-muted">SVG или PNG с прозрачным фоном, чёрный логотип, до 1 МБ. Без логотипа на странице будет название текстом.</Text>
+                </div>
+                <div>
+                  <Label htmlFor="b-ru">Как пишут по-русски — через запятую</Label>
+                  <Input id="b-ru" className="mt-1" placeholder="Стон Айленд, Стоун Айленд" value={form.name_ru ?? ""} onChange={set("name_ru")} />
+                  <Text size="xsmall" className="mt-1 text-ui-fg-muted">Первое написание видно на странице бренда, все — находятся поиском по сайту и помогают Яндексу и Google.</Text>
                 </div>
                 <div>
                   <Label htmlFor="b-short">Короткое описание — вверху страницы бренда</Label>

@@ -31,14 +31,18 @@ type Ctx = {
   seoText?: string | null
   /** Логотип бренда картинкой (загружается в админке, раздел «Бренды») */
   logo?: string | null
+  alias?: string | null
   showBrandFilter?: boolean
   related?: { title: string; links: { label: string; href: string }[] }
 }
 
-function describe(h1: string, items: CatalogItem[]): string {
+/** Первое русское написание бренда: «Стон Айленд, Стоун Айленд» → «Стон Айленд» */
+const ruName = (b: { name_ru?: string | null }) => b.name_ru?.split(",")[0]?.trim() || null
+
+function describe(h1: string, items: CatalogItem[], ru?: string | null): string {
   const min = items.length ? Math.min(...items.map((i) => i.price)) : 0
   const count = items.length
-  return `${h1} в интернет-магазине ${SITE_NAME}: ${count} ${plural(count, ["модель", "модели", "моделей"])}${min ? ` по цене от ${formatPrice(min)}` : ""}. Оригинал, доставка по России, оплата частями.`
+  return `${h1}${ru ? ` (${ru})` : ""} — оригинал в ${SITE_NAME}: магазин в Омске и доставка по России. ${count} ${plural(count, ["модель", "модели", "моделей"])}${min ? ` по цене от ${formatPrice(min)}` : ""}, оплата частями.`
 }
 
 function brandChips(items: CatalogItem[], href: (brand: string) => string, activeBrand?: string) {
@@ -195,13 +199,13 @@ async function resolve(kind: string, p: Record<string, string>): Promise<Ctx | n
       return {
         scope, basePath: routes.brand(brand!.handle), h1: brand!.name,
         title: brand!.seo_title ?? `${brand!.name} — одежда и обувь, купить`,
-        description: brand!.seo_description ?? describe(brand!.name, scoped),
+        description: brand!.seo_description ?? describe(brand!.name, scoped, ruName(brand!)),
         crumbs: [{ name: "Бренды", href: routes.brands() }, { name: brand!.name, href: routes.brand(brand!.handle) }],
         genderLinks: [
           { label: "Все", href: routes.brand(brand!.handle), active: true },
           ...GENDERS.filter((x) => scopeItems(scoped, { gender: x.slug }).length).map((x) => ({ label: x.name, href: routes.brandGender(brand!.handle, x.slug) })),
         ],
-        intro: brand!.short_description, seoText: brand!.seo_text ?? brand!.description, logo: brand!.logo_url,
+        intro: brand!.short_description, seoText: brand!.seo_text ?? brand!.description, logo: brand!.logo_url, alias: ruName(brand!),
         showBrandFilter: false,
       }
     }

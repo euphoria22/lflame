@@ -11,7 +11,8 @@ import { salesByMoyskladId, salesUnitsByMoyskladId } from "../moysklad/sales"
  * отдельного поискового движка, а кэш сбрасывается по событию (п. 7.1).
  */
 
-export type CatalogBrandRef = { handle: string; name: string }
+/** name_ru — как бренд пишут по-русски («Стон Айленд, Стоун Айленд»): для поиска по сайту и текстов страниц */
+export type CatalogBrandRef = { handle: string; name: string; name_ru?: string | null }
 export type CatalogCategoryRef = { handle: string; name: string }
 
 export type CatalogItem = {
@@ -112,7 +113,7 @@ type Row = {
   discountable?: boolean | null
   images?: { url: string; rank?: number }[]
   categories?: { handle: string; name: string }[]
-  brand?: { handle: string; name: string; description?: string | null; is_active?: boolean } | null
+  brand?: { handle: string; name: string; name_ru?: string | null; description?: string | null; is_active?: boolean } | null
   sales_channels?: { id: string }[]
   variants?: {
     id: string
@@ -128,7 +129,7 @@ const FIELDS = [
   "id", "handle", "title", "description", "status", "thumbnail", "created_at", "updated_at", "metadata", "external_id", "discountable",
   "images.url", "images.rank",
   "categories.handle", "categories.name",
-  "brand.handle", "brand.name", "brand.is_active",
+  "brand.handle", "brand.name", "brand.name_ru", "brand.is_active",
   "sales_channels.id",
   "variants.id", "variants.title", "variants.sku", "variants.variant_rank", "variants.metadata",
   "variants.prices.amount", "variants.prices.currency_code",
@@ -188,7 +189,7 @@ function toItem(row: Row, variants: CatalogVariant[], start: number, sales = 0, 
     handle: row.handle,
     title: row.title,
     // Скрытый в админке бренд не показывается на сайте (товары остаются)
-    brand: row.brand && row.brand.is_active !== false ? { handle: row.brand.handle, name: row.brand.name } : null,
+    brand: row.brand && row.brand.is_active !== false ? { handle: row.brand.handle, name: row.brand.name, name_ru: row.brand.name_ru ?? null } : null,
     category: row.categories?.[0] ? { handle: row.categories[0].handle, name: row.categories[0].name } : null,
     subtype: subtypeOf(row.categories?.[0]?.handle, row.title),
     gender: (meta.gender as string) ?? "men",
@@ -335,6 +336,7 @@ export type TaxonomyBrand = {
   name: string
   country: string | null
   logo_url: string | null
+  name_ru: string | null
   short_description: string | null
   description: string | null
   seo_title: string | null
@@ -358,7 +360,7 @@ export async function loadTaxonomy(container: MedusaContainer): Promise<{ brands
   const query = resolveQuery(container)
   const { data: brands } = await query.graph({
     entity: "brand",
-    fields: ["handle", "name", "country", "logo_url", "short_description", "description", "seo_title", "seo_description", "seo_text", "is_active"],
+    fields: ["handle", "name", "name_ru", "country", "logo_url", "short_description", "description", "seo_title", "seo_description", "seo_text", "is_active"],
     pagination: { take: 10000 },
   })
   const { data: categories } = await query.graph({
@@ -372,7 +374,7 @@ export async function loadTaxonomy(container: MedusaContainer): Promise<{ brands
     parent_category?: { handle: string } | null
   }
   return {
-    brands: (brands as (TaxonomyBrand & { is_active: boolean })[])
+    brands: (brands as unknown as (TaxonomyBrand & { is_active: boolean })[])
       .filter((b) => b.is_active)
       .map(({ is_active: _a, ...b }) => b),
     categories: (categories as Cat[])
