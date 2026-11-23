@@ -10,6 +10,26 @@ export function clip(text: string, max: number): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max * 0.6)).replace(/[,.;:—-]+$/, "")}…`
 }
 
+/**
+ * Заголовок ≤ max: если не помещается, выпадает середина, а начало (тип и бренд) и конец (модель и цвет) остаются.
+ * Иначе «… Half Zip Black» и «… Half Zip Green» обрезаются одинаково — поисковики видят дубли заголовков.
+ */
+export function clipTitle(text: string, max: number): string {
+  const t = text.replace(/\s+/g, " ").trim()
+  if (t.length <= max) return t
+  const words = t.split(" ")
+  if (words.length < 7) return clip(t, max)
+  // Четыре слова с конца — обычно модель и цвет: этого хватает, чтобы заголовки похожих товаров не совпадали
+  const tail = words.slice(-4).join(" ")
+  if (tail.length > max * 0.6) return clip(t, max)
+  const head: string[] = []
+  for (const w of words.slice(0, -4)) {
+    if ([...head, w].join(" ").length + tail.length + 3 > max) break
+    head.push(w)
+  }
+  return head.length >= 2 ? `${head.join(" ")} … ${tail}` : clip(t, max)
+}
+
 export type PageMetaInput = {
   title: string
   description: string
@@ -29,8 +49,10 @@ export type PageMetaInput = {
  */
 export function pageMeta({ title, description, path, page = 1, index = true, image, type = "website", suffix = true }: PageMetaInput): Metadata {
   // «Название | Laflamme»: обрезается само название, суффикс остаётся (title ≤ 70)
-  const core = title.endsWith(TITLE_SUFFIX) ? title.slice(0, -TITLE_SUFFIX.length) : title
-  const fullTitle = suffix ? `${clip(page > 1 ? `${core} — страница ${page}` : core, 70 - TITLE_SUFFIX.length)}${TITLE_SUFFIX}` : clip(core, 70)
+  const core0 = title.endsWith(TITLE_SUFFIX) ? title.slice(0, -TITLE_SUFFIX.length) : title
+  const core = page > 1 ? `${core0} — страница ${page}` : core0
+  // Длинное название — без « | Laflamme»: место нужнее для модели и цвета (бренд магазина поисковики показывают рядом)
+  const fullTitle = suffix && core.length <= 70 - TITLE_SUFFIX.length ? `${core}${TITLE_SUFFIX}` : clipTitle(core, 70)
   const canonical = `${SITE_URL}${path === "/" ? "" : path}${page > 1 ? `?page=${page}` : ""}` || SITE_URL
   const desc = clip(page > 1 ? `Страница ${page}. ${description}` : description, 160)
   const allowIndex = INDEXING_ENABLED && index

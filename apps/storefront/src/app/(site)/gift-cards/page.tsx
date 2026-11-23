@@ -4,14 +4,14 @@ import { connection } from "next/server"
 import { GiftCardBalance } from "@/components/gift-card-balance"
 import { GiftCardForm, type GiftConfig } from "@/components/gift-card-form"
 import { InfoPage } from "@/components/info-page"
-import { pageTitle } from "@/lib/site"
+import { pageMeta } from "@/lib/seo"
 import { storeFetch } from "@/lib/store-api"
 
-export const metadata: Metadata = {
-  title: pageTitle("Подарочная карта Laflamme — электронный сертификат"),
+export const metadata: Metadata = pageMeta({
+  title: "Подарочная карта Laflamme — электронный сертификат",
   description: "Электронная подарочная карта Laflamme от 1 000 ₽: придёт на email с поздравлением в нужный день. Тратится частями на сайте и в шоуруме в Омске, действует 1 год.",
-  alternates: { canonical: "/gift-cards" },
-}
+  path: "/gift-cards",
+})
 export const instant = false
 
 const FAQ: [string, string][] = [

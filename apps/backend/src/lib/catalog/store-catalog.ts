@@ -36,6 +36,8 @@ export type CatalogItem = {
   in_stock: boolean
   /** Предзаказ: товар в пути, остаток внесён в МС (пометка на витрине, флажок в админке) */
   preorder: boolean
+  /** Последнее изменение карточки (lastmod в карте сайта) */
+  updated_at?: string
   /** Ожидаемая дата поступления предзаказа, ГГГГ-ММ-ДД */
   preorder_date: string | null
   /** Для сортировки «Популярные»: продажи за 60 дней (магазин + сайт), фото, описание, закрепление */
@@ -216,6 +218,7 @@ function toItem(row: Row, variants: CatalogVariant[], start: number, sales = 0, 
     // «Без скидок вообще» (поле Medusa «Скидки» выключено) — Club тоже не действует
     no_loyalty: Boolean(meta.no_loyalty) || row.discountable === false,
     created_at: new Date(row.created_at).toISOString(),
+    updated_at: new Date(row.updated_at).toISOString(),
     old_path: oldPath(meta.old_site_url),
   }
 }

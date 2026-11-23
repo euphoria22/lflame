@@ -28,6 +28,8 @@ export type CatalogItem = {
   /** Скидка программы лояльности не действует */
   no_loyalty?: boolean
   created_at: string
+  /** Последнее изменение карточки (lastmod в карте сайта) */
+  updated_at?: string
   /** Путь на старом сайте (для 301) */
   old_path?: string | null
   /** Вычисляется витриной при загрузке каталога */

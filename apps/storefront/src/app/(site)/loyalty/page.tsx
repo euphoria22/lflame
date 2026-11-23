@@ -4,14 +4,14 @@ import { connection } from "next/server"
 
 import { InfoPage } from "@/components/info-page"
 import { formatPrice } from "@/lib/format"
-import { pageTitle } from "@/lib/site"
+import { pageMeta } from "@/lib/seo"
 import { storeFetch } from "@/lib/store-api"
 
-export const metadata: Metadata = {
-  title: pageTitle("Программа лояльности Laflamme Club — скидка до 15%"),
+export const metadata: Metadata = pageMeta({
+  title: "Программа лояльности Laflamme Club — скидка до 15%",
   description: "Laflamme Club: скидка от 5 до 15% на сайте и в магазине в Омске. Уровень зависит от суммы покупок за 12 месяцев, покупки с сайта и из магазина складываются.",
-  alternates: { canonical: "/loyalty" },
-}
+  path: "/loyalty",
+})
 export const instant = false
 
 type Program = { enabled: boolean; tiers: { code: string; name: string; threshold: number; discount: number }[]; period_days: number; online_delay_days: number; excluded_brands: string[] }

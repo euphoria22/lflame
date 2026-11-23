@@ -30,6 +30,17 @@ async function load(slug: string) {
 }
 
 /** Описания для поиска, если в CMS не заполнены ни SEO-описание, ни вступление */
+/** Заголовки для поиска, если в CMS не задан свой (вкладка SEO страницы) */
+const PAGE_TITLE: Record<string, string> = {
+  delivery: "Доставка по России и Омску — СДЭК, Почта, курьер",
+  payment: "Оплата онлайн, частями и при получении",
+  returns: "Обмен и возврат одежды — условия и сроки",
+  contacts: "Контакты шоурума в Омске — адрес, телефон, часы работы",
+  faq: "Частые вопросы — оригинальность, размеры, доставка",
+  about: "О магазине оригинальной брендовой одежды в Омске",
+  offer: "Публичная оферта интернет-магазина",
+}
+
 const PAGE_DESCRIPTION: Record<string, string> = {
   about: "Laflamme — магазин оригинальной одежды в Омске: Stone Island, C.P. Company, Carhartt WIP, Calvin Klein, Tommy Hilfiger. Шоурум на Партизанской, 5а/8, доставка по России.",
   contacts: "Магазин Laflamme в Омске: ул. Партизанская, 5а/8, ежедневно с 12:00 до 21:00. Телефон +7 913 144-64-82, Telegram и ВКонтакте.",
@@ -39,7 +50,7 @@ const PAGE_DESCRIPTION: Record<string, string> = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = await load((await params).page)
   if (!p) return { title: "Страница не найдена" }
-  return pageMeta({ title: p.seo.title || p.title, description: p.seo.description || p.intro || PAGE_DESCRIPTION[p.slug] || `${p.title} — ${SITE_NAME}, магазин оригинальной одежды в Омске с доставкой по России`, path: routes.page(p.slug) })
+  return pageMeta({ title: p.seo.title || PAGE_TITLE[p.slug] || p.title, description: p.seo.description || p.intro || PAGE_DESCRIPTION[p.slug] || `${p.title} — ${SITE_NAME}, магазин оригинальной одежды в Омске с доставкой по России`, path: routes.page(p.slug) })
 }
 
 type Section = { title: string; nodes: LexicalNode[] }

@@ -12,7 +12,7 @@ export type SitemapEntry = { loc: string; lastmod?: string }
 
 export async function sitemapFiles(): Promise<Record<string, SitemapEntry[]>> {
   const items = await getCatalog()
-  const products = items.map((i) => ({ loc: `${SITE_URL}${routes.product(i.handle)}`, lastmod: i.created_at }))
+  const products = items.map((i) => ({ loc: `${SITE_URL}${routes.product(i.handle)}`, lastmod: i.updated_at ?? i.created_at }))
   const landings = (await listingPaths())
     .filter((p) => p.count >= LANDING_MIN_ITEMS)
     .map((p) => ({ loc: `${SITE_URL}${p.path}` }))
