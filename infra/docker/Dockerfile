@@ -74,6 +74,8 @@ FROM node:22-alpine AS storefront
 WORKDIR /repo
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PAYLOAD_TELEMETRY_DISABLED=1
 COPY --from=storefront-build --chown=node:node /repo /repo
+# Папка готовых копий фото (WebP разных размеров) — отдельный том, переживает выкладки (docker-compose.prod.yml)
+RUN mkdir -p apps/storefront/.next/cache/images && chown -R node:node apps/storefront/.next/cache
 USER node
 EXPOSE 8000
 CMD ["npm", "run", "start", "-w", "@lflame/storefront"]
