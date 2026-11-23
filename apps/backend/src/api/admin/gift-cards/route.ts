@@ -32,7 +32,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
 
 type IssueBody = { amount?: number; email?: string | null; name?: string | null; message?: string | null; note?: string | null }
 
-/** Выпустить карту вручную (продали в шоуруме, подарок клиенту). С email — письмо с картой уйдёт сразу. */
+/** Выпустить карту вручную (продали в магазине, подарок клиенту). С email — письмо с картой уйдёт сразу. */
 export async function POST(req: AuthenticatedMedusaRequest<IssueBody>, res: MedusaResponse) {
   const b = req.body ?? {}
   try {

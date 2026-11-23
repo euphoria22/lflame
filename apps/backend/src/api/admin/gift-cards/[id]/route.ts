@@ -17,7 +17,7 @@ type Body = { action?: "redeem" | "credit" | "disable" | "enable" | "extend" | "
 
 /**
  * Действия с картой:
- * redeem — списать (покупка в шоуруме), credit — вернуть/пополнить, disable/enable — отключить/включить,
+ * redeem — списать (покупка в магазине), credit — вернуть/пополнить, disable/enable — отключить/включить,
  * extend — новый срок действия, resend — отправить письмо с картой ещё раз (можно на другой email).
  */
 export async function POST(req: AuthenticatedMedusaRequest<Body>, res: MedusaResponse) {
@@ -38,7 +38,7 @@ export async function POST(req: AuthenticatedMedusaRequest<Body>, res: MedusaRes
           if (card.status !== "active") throw new Error("Карта не действует")
           if (card.expires_at && new Date(card.expires_at).getTime() < Date.now()) throw new Error("Срок действия карты истёк")
         }
-        await move(req.scope, card.id, b.action === "redeem" ? -amount : amount, { kind: b.action === "redeem" ? "redeem_store" : "refund", note: note ?? (b.action === "redeem" ? "Покупка в шоуруме" : "Возврат на карту"), by })
+        await move(req.scope, card.id, b.action === "redeem" ? -amount : amount, { kind: b.action === "redeem" ? "redeem_store" : "refund", note: note ?? (b.action === "redeem" ? "Покупка в магазине" : "Возврат на карту"), by })
         break
       }
       case "disable":

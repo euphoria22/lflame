@@ -1,8 +1,8 @@
 import { model } from "@medusajs/framework/utils"
 
 /**
- * Операция по карте: + пополнение (выпуск, возврат), − списание (заказ на сайте, покупка в шоуруме).
- * reference — откуда: order:<id> (заказ сайта), store (шоурум), admin, issue (выпуск).
+ * Операция по карте: + пополнение (выпуск, возврат), − списание (заказ на сайте, покупка в магазине).
+ * reference — откуда: order:<id> (заказ сайта), store (магазин), admin, issue (выпуск).
  */
 const GiftCardTransaction = model.define("gift_card_transaction", {
   id: model.id({ prefix: "gctx" }).primaryKey(),

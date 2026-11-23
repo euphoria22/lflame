@@ -62,7 +62,7 @@ export function GiftCardPage({ code: raw }: { code: string }) {
         {/* eslint-disable-next-line @next/next/no-img-element -- PNG с сервера, оптимизация не нужна */}
         <img src={`/api/gift-cards/qr?code=${code}`} alt="QR-код карты" width={132} height={132} className="size-[132px] shrink-0 rounded-xl bg-white p-1.5" />
         <p className="text-[14px] leading-relaxed">
-          <b className="font-medium">В шоуруме</b> — покажите этот QR-код на кассе, продавец его отсканирует.
+          <b className="font-medium">В магазине</b> — покажите этот QR-код на кассе, продавец его отсканирует.
           <span className="mt-2 block text-[13px] text-muted">На сайте — введите код при оформлении заказа в поле «Подарочная карта». Сохраните страницу в закладки или сделайте скриншот.</span>
         </p>
       </div>
