@@ -73,3 +73,6 @@ infra/photobg/models/*.onnx
 
 # Python
 __pycache__/
+
+# Отпечатки собранных частей сайта (infra/scripts/deploy.sh)
+infra/.deploy-state/
