@@ -1,0 +1,201 @@
+import type { Metadata } from "next"
+import Link from "next/link"
+
+import { Breadcrumbs } from "@/components/breadcrumbs"
+import { FadeImage } from "@/components/fade-image"
+import { ArrowIcon } from "@/components/icons"
+import { JsonLd } from "@/components/json-ld"
+import { safeAbout, type AboutStep } from "@/lib/blog"
+import { getCatalog } from "@/lib/catalog"
+import { plural } from "@/lib/format"
+import { scopeItems } from "@/lib/listing"
+import { routes } from "@/lib/routes"
+import { pageMeta } from "@/lib/seo"
+import { SITE_NAME, SITE_URL, SOCIAL } from "@/lib/site"
+
+export const metadata: Metadata = pageMeta({
+  title: "О магазине оригинальной брендовой одежды в Омске",
+  description: "Laflamme — оригинальная одежда мировых брендов с 2017 года. Поставки напрямую от брендов и со складов партнёров. Флагшип-магазин 300 м² в Омске, доставка по России.",
+  path: routes.page("about"),
+})
+
+const ADDRESS = "Омск, ул. Партизанская, 5а/8"
+const HOURS = "Ежедневно с 12:00 до 21:00"
+const PHONE = { label: "+7 913 144-64-82", href: "tel:+79131446482" }
+const MAP = "https://yandex.ru/maps/?text=" + encodeURIComponent("Омск, Партизанская улица, 5А/8")
+const REQUISITES = ["ИП Парфенов Алексей Дмитриевич", "ИНН 550117485296", "ОГРНИП 320554300044865"]
+
+/** История по умолчанию — пока в CMS («Страница „О магазине“») не заполнена своя */
+const HISTORY: AboutStep[] = [
+  { year: "2017", title: "Начало", text: "Начали возить оригинальные вещи мировых брендов — напрямую и через проверенных партнёров.", image: null },
+  { year: "2021", title: "Первый магазин в Омске", text: "Открыли первую точку, где вещи можно посмотреть и примерить вживую.", image: null },
+  { year: "2023", title: "ТЦ «Миллениум»", text: "Переехали в торговый центр «Миллениум»: больше места и больше вещей в наличии.", image: null },
+  { year: "2025", title: "Флагшип-магазин", text: "Открыли основной магазин — больше 300 м² на Партизанской, 5а/8.", image: null },
+]
+
+const ORIGIN = [
+  ["Напрямую от брендов", "С частью брендов работаем по прямым контрактам."],
+  ["Склады партнёров", "Остальное — со складов партнёров, которым доверяем и с которыми работаем годами."],
+  ["Легальные поставки", "Все поставки официальные. Подделок и «реплик» у нас нет и не будет."],
+]
+
+/** «О магазине»: история, откуда вещи, фото магазина, бренды, адрес и реквизиты. Фото и история — из CMS */
+export default async function AboutPage() {
+  const [about, items] = await Promise.all([safeAbout(), getCatalog()])
+  const all = scopeItems(items, {})
+  const brands = new Map<string, { name: string; count: number }>()
+  for (const i of all) {
+    if (!i.brand) continue
+    const b = brands.get(i.brand.handle) ?? { name: i.brand.name, count: 0 }
+    b.count++
+    brands.set(i.brand.handle, b)
+  }
+  const brandList = [...brands.entries()].sort((a, b) => b[1].count - a[1].count)
+  const history = about.timeline.length ? about.timeline : HISTORY
+  const facts: [string, string][] = [
+    ["2017", "работаем с этого года"],
+    ["300+ м²", "флагшип-магазин в Омске"],
+    [String(brandList.length), `${plural(brandList.length, ["бренд", "бренда", "брендов"])} в наличии`],
+    [all.length.toLocaleString("ru-RU"), `${plural(all.length, ["модель", "модели", "моделей"])} на сайте и в магазине`],
+  ]
+
+  return (
+    <div className="pb-24">
+      <div className="mx-auto max-w-[1680px] px-4 pt-6 md:px-8">
+        <Breadcrumbs items={[{ name: "О магазине", href: routes.page("about") }]} />
+        <p className="eyebrow mt-10 text-muted">О магазине</p>
+        <h1 className="mt-4 max-w-5xl text-[34px] leading-[1.05] tracking-tight md:text-[64px]">Оригинальная одежда мировых брендов. В Омске и с доставкой по России</h1>
+        <p className="mt-6 max-w-2xl text-[16px] leading-relaxed text-muted md:text-[18px]">
+          {about.lead ?? `${SITE_NAME} — мультибрендовый магазин одежды, обуви и аксессуаров. С 2017 года мы привозим вещи, которые сами носим и любим: Stone Island, C.P. Company, Carhartt WIP, Calvin Klein и ещё десятки брендов. Только оригинал.`}
+        </p>
+      </div>
+
+      {about.hero && (
+        <div className="mt-10 px-2 md:px-4">
+          <div className="relative aspect-[4/3] overflow-hidden rounded-[28px] bg-surface md:aspect-[21/9]">
+            <FadeImage src={about.hero.url} alt={about.hero.alt || `Магазин ${SITE_NAME} в Омске`} fill priority sizes="100vw" className="object-cover" />
+          </div>
+        </div>
+      )}
+
+      {/* Цифры */}
+      <section className="mx-auto mt-16 max-w-[1680px] px-4 md:px-8">
+        <dl className="grid grid-cols-2 border-t border-line md:grid-cols-4">
+          {facts.map(([n, label], i) => (
+            <div key={label} className={`border-b border-line py-8 md:border-b-0 md:pr-6 ${i % 2 ? "pl-4 md:pl-6" : "pr-4"} ${i ? "md:border-l md:pl-6" : ""}`}>
+              <dt className="text-[40px] leading-none tracking-tighter md:text-[64px]">{n}</dt>
+              <dd className="eyebrow mt-4 text-muted">{label}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {/* Откуда вещи */}
+      <section className="mx-auto mt-20 grid max-w-[1680px] gap-10 px-4 md:mt-28 md:grid-cols-[1fr_2fr] md:px-8">
+        <div>
+          <p className="eyebrow text-muted">Только оригинал</p>
+          <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">Откуда вещи</h2>
+        </div>
+        <ol className="divide-y divide-line border-y border-line">
+          {ORIGIN.map(([title, text], i) => (
+            <li key={title} className="grid gap-2 py-7 md:grid-cols-[80px_1fr_1.4fr] md:gap-6">
+              <span className="eyebrow text-muted">0{i + 1}</span>
+              <h3 className="text-[20px] tracking-tight md:text-[22px]">{title}</h3>
+              <p className="text-[15px] leading-relaxed text-muted">{text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* История */}
+      <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
+        <p className="eyebrow text-muted">История</p>
+        <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первых поставок до флагшипа</h2>
+        <ol className="mt-10 grid gap-x-6 md:grid-cols-4">
+          {history.map((s, i) => (
+            <li key={`${s.year}-${i}`} className="relative border-l border-line pb-10 pl-6 md:border-l-0 md:border-t md:pb-0 md:pl-0 md:pt-8">
+              <span aria-hidden className={`absolute -left-[5px] top-1.5 size-[9px] rounded-full md:-top-[5px] md:left-0 ${i === history.length - 1 ? "bg-foreground" : "border border-foreground bg-background"}`} />
+              <p className="font-mono text-[13px] text-muted">{s.year}</p>
+              <h3 className="mt-2 text-[22px] leading-tight tracking-tight md:text-[26px]">{s.title}</h3>
+              {s.text && <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-muted">{s.text}</p>}
+              {s.image && (
+                <div className="relative mt-6 aspect-[4/3] overflow-hidden rounded-[22px] md:aspect-[4/5] bg-surface">
+                  <FadeImage src={s.image.url} alt={s.image.alt || s.title} fill sizes="(min-width: 768px) 25vw, 100vw" className="object-cover" />
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* Фото магазина */}
+      {about.gallery.length > 0 && (
+        <section className="mt-20 px-2 md:mt-28 md:px-4">
+          <h2 className="mx-2 mb-8 text-[28px] leading-tight tracking-tight md:mx-4 md:text-[40px]">Магазин</h2>
+          <div className="grid grid-cols-2 gap-2 md:auto-rows-[340px] md:grid-cols-4">
+            {about.gallery.map((g, i) => (
+              <figure key={g.image.url} className={`relative overflow-hidden rounded-[22px] bg-surface ${i === 0 ? "col-span-2 aspect-[4/3] md:row-span-2 md:aspect-auto" : "aspect-[4/5] md:aspect-auto"}`}>
+                <FadeImage src={g.image.url} alt={g.image.alt || g.caption || `Магазин ${SITE_NAME}`} fill sizes={i === 0 ? "(min-width: 768px) 50vw, 100vw" : "(min-width: 768px) 25vw, 50vw"} className="object-cover" />
+                {g.caption && <figcaption className="glass absolute bottom-3 left-3 rounded-full px-3 py-1.5 text-[12px]">{g.caption}</figcaption>}
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Бренды */}
+      {brandList.length > 0 && (
+        <section className="mt-20 border-y border-line px-4 py-12 md:mt-28 md:px-8 md:py-16">
+          <p className="eyebrow mb-6 text-muted">Бренды в наличии</p>
+          <ul className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-[26px] leading-tight tracking-tight md:text-[40px]">
+            {brandList.map(([handle, b]) => (
+              <li key={handle}><Link href={routes.brand(handle)} className="transition-opacity hover:opacity-40">{b.name}</Link></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Приходите */}
+      <section className="mt-20 px-2 md:mt-28 md:px-4">
+        <div className="grid gap-10 rounded-[28px] bg-foreground p-8 text-background md:grid-cols-2 md:p-14">
+          <div>
+            <p className="eyebrow text-background/60">Флагшип-магазин</p>
+            <h2 className="mt-4 text-[34px] leading-[1.05] tracking-tight md:text-[56px]">Приходите примерить</h2>
+            <p className="mt-6 text-[17px] leading-relaxed text-background/80">{ADDRESS}<br />{HOURS}</p>
+            <p className="mt-2 text-[15px] text-background/60">Поможем с размером и соберём образ. Заказы с сайта можно забрать и примерить здесь же.</p>
+          </div>
+          <div className="flex flex-col justify-end gap-3 md:items-end">
+            <a href={MAP} target="_blank" rel="noopener" className="glass-dark inline-flex w-fit items-center gap-3 rounded-full px-6 py-3 text-[15px]">Построить маршрут <ArrowIcon className="size-4" /></a>
+            <a href={PHONE.href} className="inline-flex w-fit items-center gap-3 rounded-full border border-background/25 px-6 py-3 text-[15px] hover:border-background">{PHONE.label}</a>
+            <div className="flex gap-3">
+              {SOCIAL.map((s) => (
+                <a key={s.id} href={s.url} target="_blank" rel="noopener" className="rounded-full border border-background/25 px-5 py-3 text-[15px] hover:border-background">{s.name}</a>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Реквизиты */}
+      <section className="mx-auto mt-12 max-w-[1680px] px-4 md:px-8">
+        <p className="eyebrow text-muted">Реквизиты</p>
+        <p className="mt-3 text-[14px] leading-relaxed text-muted">
+          {REQUISITES.join(" · ")} · <Link href={routes.page("offer")} className="underline underline-offset-4 hover:text-foreground">Публичная оферта</Link>
+        </p>
+      </section>
+
+      <JsonLd data={{
+        "@context": "https://schema.org",
+        "@type": "ClothingStore",
+        name: SITE_NAME,
+        url: SITE_URL,
+        foundingDate: "2017",
+        telephone: "+79131446482",
+        openingHours: "Mo-Su 12:00-21:00",
+        address: { "@type": "PostalAddress", addressLocality: "Омск", streetAddress: "ул. Партизанская, 5а/8", addressCountry: "RU" },
+        ...(about.hero ? { image: about.hero.url } : {}),
+        sameAs: SOCIAL.map((s) => s.url),
+      }} />
+    </div>
+  )
+}

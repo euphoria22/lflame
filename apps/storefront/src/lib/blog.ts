@@ -282,3 +282,41 @@ export async function sizeChartFor(p: { gender: string; category: string | null;
   const brand = p.brand?.toLowerCase() ?? ""
   return fit.find((c) => brand && c.brands.includes(brand)) ?? fit.find((c) => !c.brands.length) ?? null
 }
+
+/* ---------- Страница «О магазине» ---------- */
+
+export type AboutStep = { year: string; title: string; text: string | null; image: Media | null }
+export type AboutPage = { hero: Media | null; lead: string | null; timeline: AboutStep[]; gallery: { image: Media; caption: string | null }[] }
+
+type RawAbout = {
+  hero?: RawMedia | null; lead?: string | null
+  timeline?: { year?: string; title?: string; text?: string | null; image?: RawMedia | null }[] | null
+  gallery?: { image?: RawMedia | null; caption?: string | null }[] | null
+}
+
+/** Фото и история из CMS (глобальный раздел «Страница „О магазине“»). Пустые поля — стартовые тексты на странице */
+export async function getAbout(): Promise<AboutPage> {
+  "use cache"
+  cacheTag("about")
+  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  const g = await cms<RawAbout>("/globals/about?depth=1")
+  return {
+    hero: media(g.hero, "large"),
+    lead: g.lead?.trim() || null,
+    timeline: (g.timeline ?? []).filter((s) => s.year && s.title).map((s) => ({
+      year: String(s.year), title: String(s.title), text: s.text?.trim() || null, image: media(s.image, "card"),
+    })),
+    gallery: (g.gallery ?? []).flatMap((x) => {
+      const image = media(x.image, "large")
+      return image ? [{ image, caption: x.caption?.trim() || null }] : []
+    }),
+  }
+}
+
+export async function safeAbout(): Promise<AboutPage> {
+  try {
+    return await getAbout()
+  } catch {
+    return { hero: null, lead: null, timeline: [], gallery: [] }
+  }
+}
