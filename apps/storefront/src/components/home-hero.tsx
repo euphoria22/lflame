@@ -63,7 +63,7 @@ export function HomeHeroBlock({ hero, picks }: { hero: HomeHero | null; picks: R
         ))}
         {/* Затемнение снизу для читаемости белого текста */}
         {light && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/35 to-transparent" aria-hidden />}
-        <div className="absolute inset-x-5 bottom-5 flex flex-col gap-4 md:inset-x-10 md:bottom-10 md:flex-row md:items-end md:justify-between">
+        <div className="absolute inset-x-5 bottom-5 flex flex-col gap-4 md:inset-x-4 md:bottom-8 md:flex-row md:items-end md:justify-between">
           {(hero.eyebrow || hero.title) && (
             <div className={light ? "text-white" : "text-foreground"}>
               {hero.eyebrow && <p className="eyebrow opacity-80">{hero.eyebrow}</p>}

@@ -30,7 +30,7 @@ export function ProductCard({ item, priority = false, compact = false, sizes = "
 
   return (
     <article className="group relative flex flex-col bg-background">
-      <div className="relative aspect-[3/4] overflow-hidden bg-photo">
+      <div className={`relative aspect-[3/4] overflow-hidden bg-photo ${compact ? "rounded-2xl" : ""}`}>
         <Link href={routes.product(item.handle)} className="absolute inset-0" tabIndex={-1} aria-hidden="true">
           {item.thumbnail && (
             <FadeImage src={item.thumbnail} alt={alt} fill priority={priority} sizes={sizes}
@@ -52,7 +52,7 @@ export function ProductCard({ item, priority = false, compact = false, sizes = "
         {/* Размеры при наведении: нажатие сразу добавляет размер в корзину */}
         {showSizes && <QuickSizes sizes={inStock} />}
       </div>
-      <div className={`relative flex flex-1 flex-col gap-1 px-3 pt-3 ${compact ? "pb-4" : "pb-5 md:px-4"}`}>
+      <div className={`relative flex flex-1 flex-col gap-1 pt-3 ${compact ? "px-1 pb-4" : "px-3 pb-5 md:px-4"}`}>
         {item.brand && <p className="eyebrow">{item.brand.name}</p>}
         <h3 className="line-clamp-2 text-[13px] leading-snug text-muted">
           <Link href={routes.product(item.handle)} className="after:absolute after:inset-0 after:content-['']">

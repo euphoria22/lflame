@@ -129,7 +129,7 @@ async function ListingBody({ scope, basePath, showBrandFilter = true, filters, h
 
       {/* Перелинковка: посадочные по цвету — для покупателя и поисковиков */}
       {!!related?.links.length && result.page === 1 && (
-        <nav className="mx-auto mt-16 max-w-[1680px] px-4 md:px-8" aria-label={related.title}>
+        <nav className="mt-16 px-4 md:px-8" aria-label={related.title}>
           <p className="eyebrow mb-3 text-muted">{related.title}</p>
           <ul className="flex flex-wrap gap-2">
             {related.links.map((l) => (

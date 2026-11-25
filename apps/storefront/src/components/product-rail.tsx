@@ -16,10 +16,11 @@ export function ProductRail({ title, items, href, linkLabel = "Смотреть 
         <h2 className="text-[20px] tracking-tight md:text-[24px]">{title}</h2>
         {href && <a href={href} className="pill">{linkLabel} <ArrowIcon className="size-3.5" /></a>}
       </div>
-      {/* Компактный ряд: 6 карточек на десктопе (4 на планшете), лента на телефоне */}
-      <ul className="rail grid-lines grid auto-cols-[42%] grid-flow-col overflow-x-auto md:auto-cols-auto md:grid-flow-row md:grid-cols-4 md:overflow-visible xl:grid-cols-6">
+      {/* Компактный ряд: 6 карточек на десктопе (4 на планшете), лента на телефоне.
+          Карточки отдельными скруглёнными фото с промежутками — по краям тот же отступ, что у заголовка */}
+      <ul className="rail grid auto-cols-[42%] grid-flow-col gap-2 overflow-x-auto px-4 md:auto-cols-auto md:grid-flow-row md:grid-cols-4 md:overflow-visible md:px-8 xl:grid-cols-6">
         {items.slice(0, 6).map((item, i) => (
-          <li key={item.id} className={`md:[&:nth-child(4n)]:border-r-0 xl:[&:nth-child(4n)]:border-r xl:[&:nth-child(6n)]:border-r-0 ${i >= 4 ? "md:hidden xl:block" : ""}`}>
+          <li key={item.id} className={i >= 4 ? "md:hidden xl:block" : ""}>
             <ProductCard item={item} compact sizes="(min-width: 1280px) 16vw, (min-width: 768px) 25vw, 42vw" />
           </li>
         ))}

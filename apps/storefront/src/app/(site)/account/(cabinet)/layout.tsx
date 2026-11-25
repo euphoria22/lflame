@@ -10,7 +10,7 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   await connection()
   await getAccount()
   return (
-    <div className="mx-auto max-w-[1680px] px-4 pb-24 pt-6 md:px-8">
+    <div className="px-4 pb-24 pt-6 md:px-8">
       <div className="grid gap-6 md:grid-cols-[220px_minmax(0,1fr)] md:gap-10">
         <aside className="md:sticky md:top-[110px] md:h-fit md:pt-[88px]"><AccountNav /></aside>
         <div className="min-w-0">{children}</div>

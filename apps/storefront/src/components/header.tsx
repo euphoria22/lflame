@@ -36,11 +36,11 @@ export async function Header() {
 
 /** Сама шапка по данным меню (отдельно от загрузки — для превью без бэкенда). */
 export function HeaderView({ nav }: { nav: Awaited<ReturnType<typeof getNav>> }) {
-  const link = "px-3 py-2 text-[13px] hover:opacity-60 group-data-[open=true]:opacity-60 transition-opacity"
+  const link = "px-3 py-2 text-[15px] hover:opacity-60 group-data-[open=true]:opacity-60 transition-opacity"
 
   return (
     <header className="fixed inset-x-0 top-[var(--bar-offset,var(--bar,0px))] z-50 px-3 pt-3 transition-[top] duration-300 md:px-4">
-      <div className="relative mx-auto flex h-14 max-w-[1680px] items-center justify-between px-3 md:px-5">
+      <div className="relative flex h-14 items-center justify-between px-3 md:h-16 md:px-1">
         {/* Стекло — отдельным слоем: иначе у вложенных панелей не работает размытие фона */}
         <div aria-hidden className="glass pointer-events-none absolute inset-0 -z-10 rounded-full" />
         <div className="flex items-center md:hidden">

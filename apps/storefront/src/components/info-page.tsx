@@ -37,7 +37,7 @@ function HelpTabs({ active }: { active: string }) {
  */
 export function InfoPage({ crumbs, title, intro, tab, children }: { crumbs: Crumb[]; title: string; intro?: ReactNode; tab?: string; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-[1680px] px-4 pb-24 pt-6 md:px-8">
+    <div className="px-4 pb-24 pt-6 md:px-8">
       <Breadcrumbs items={crumbs} />
       {tab && <HelpTabs active={tab} />}
       <h1 className={`${tab ? "mt-10" : "mt-6"} text-[28px] tracking-tight md:text-[40px]`}>{title}</h1>

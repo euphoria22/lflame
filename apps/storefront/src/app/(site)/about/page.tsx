@@ -88,7 +88,7 @@ export default async function AboutPage() {
 
   return (
     <div className="pb-12 md:pb-20">
-      <div className="mx-auto max-w-[1680px] px-4 pt-6 md:px-8">
+      <div className="px-4 pt-6 md:px-8">
         <Breadcrumbs items={[{ name: "О магазине", href: routes.page("about") }]} />
         <p className="eyebrow mt-10 text-muted">О магазине</p>
         <h1 className="mt-4 max-w-5xl text-[34px] leading-[1.05] tracking-tight md:text-[64px]">Оригинальная одежда мировых брендов. В Омске и с доставкой по России</h1>
@@ -106,7 +106,7 @@ export default async function AboutPage() {
       )}
 
       {/* Цифры */}
-      <section className="mx-auto mt-16 max-w-[1680px] px-4 md:px-8">
+      <section className="mt-16 px-4 md:px-8">
         <dl className="grid grid-cols-2 border-t border-line md:grid-cols-4">
           {facts.map(([n, label], i) => (
             <div key={label} className={`border-b border-line py-8 md:border-b-0 md:pr-6 ${i % 2 ? "pl-4 md:pl-6" : "pr-4"} ${i ? "md:border-l md:pl-6" : ""}`}>
@@ -118,7 +118,7 @@ export default async function AboutPage() {
       </section>
 
       {/* Откуда вещи */}
-      <section className="mx-auto mt-20 grid max-w-[1680px] gap-10 px-4 md:mt-28 md:grid-cols-[1fr_2fr] md:px-8">
+      <section className="mt-20 grid gap-10 px-4 md:mt-28 md:grid-cols-[1fr_2fr] md:px-8">
         <div>
           <p className="eyebrow text-muted">Только оригинал</p>
           <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">Откуда вещи</h2>
@@ -135,7 +135,7 @@ export default async function AboutPage() {
       </section>
 
       {/* История: годы крупными цифрами над полосой-прогрессом; планы — контуром и пунктиром */}
-      <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
+      <section className="mt-20 px-4 md:mt-28 md:px-8">
         <p className="eyebrow text-muted">История</p>
         <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первой поставки до магазина 300+ м² в центре города</h2>
         <ol className="mt-10 grid gap-x-2 md:mt-14" style={{ gridTemplateColumns: `repeat(${history.length}, minmax(0, 1fr))` }}>
@@ -177,7 +177,7 @@ export default async function AboutPage() {
       )}
 
       {/* Отзывы: оценки на картах и отзывы из ВКонтакте */}
-      <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
+      <section className="mt-20 px-4 md:mt-28 md:px-8">
         <p className="eyebrow text-muted">Отзывы</p>
         <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">Что говорят покупатели</h2>
         <div className="mt-10 grid gap-2 sm:grid-cols-3">

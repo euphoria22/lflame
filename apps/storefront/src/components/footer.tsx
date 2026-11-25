@@ -19,10 +19,10 @@ export async function Footer() {
   const col = "text-[13px] leading-8 text-muted"
   return (
     <footer className="mt-24 border-t border-line">
-      <div className="mx-auto max-w-[1680px] px-4 pt-12 md:px-8">
+      <div className="px-4 pt-12 md:px-8">
         <NewsletterForm />
       </div>
-      <div className="mx-auto grid max-w-[1680px] grid-cols-2 gap-10 px-4 py-14 md:grid-cols-5 md:px-8">
+      <div className="grid grid-cols-2 gap-10 px-4 py-14 md:grid-cols-5 md:px-8">
         <div className="col-span-2 md:col-span-1">
           <LogoWordmark className="h-5 w-auto" aria-label={SITE_NAME} />
           <p className="mt-4 max-w-xs text-[13px] leading-6 text-muted">Мультибрендовый магазин оригинальной одежды, обуви и аксессуаров.</p>
@@ -81,7 +81,7 @@ export async function Footer() {
           </ul>
         </div>
       </div>
-      <div className="mx-auto flex max-w-[1680px] flex-col gap-2 border-t border-line px-4 py-6 text-[12px] text-subtle md:flex-row md:justify-between md:px-8">
+      <div className="flex flex-col gap-2 border-t border-line px-4 py-6 text-[12px] text-subtle md:flex-row md:justify-between md:px-8">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
           <p>© {year} {SITE_NAME}</p>
           {/* Способы оплаты: логотипы из админки («Доставка и оплата»), без картинки — название */}
