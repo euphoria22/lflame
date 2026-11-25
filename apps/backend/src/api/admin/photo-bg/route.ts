@@ -2,10 +2,11 @@ import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { bgMeta, firstImage, isRunning, loadAll, needsCheck, photoBgEnabled, processPending, serviceOk } from "../../../lib/photo-bg"
+import { loadSettings } from "../../../lib/photo-bg/settings"
 
 /** Фон первого фото: сколько проверено, что заменено, что ждёт человека */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const all = await loadAll(req.scope)
+  const [all, st] = await Promise.all([loadAll(req.scope), loadSettings(req.scope)])
   const counts: Record<string, number> = {}
   const review: unknown[] = []
   const errors: unknown[] = []
@@ -15,7 +16,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   for (const p of all) {
     if (!firstImage(p)) continue
     const m0 = bgMeta(p)
-    if (needsCheck(p) && m0?.action !== "error") { pending++; continue }
+    if (needsCheck(p, st) && m0?.action !== "error") { pending++; continue }
     const m = m0!
     ratioFixed += Object.values(m.rest ?? {}).filter(Boolean).length
     counts[m.action] = (counts[m.action] ?? 0) + 1
