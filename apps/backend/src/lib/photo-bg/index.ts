@@ -44,6 +44,19 @@ const FIELDS = ["id", "handle", "title", "status", "thumbnail", "metadata", "ima
 /** Аксессуары в кадре мельче одежды — как у фотографа (шапка не размером с куртку) */
 const SMALL = new Set(["golovnye-ubory", "sumki-i-ryukzaki", "aksessuary", "obuv", "nizhnee-bele-i-noski"])
 const SMALL_TITLE = /^(шапк|бейсболк|кепк|панам|балаклав|сумк|рюкзак|кошел|бумажник|ремень|шарф|перчат|носк|трусы|боксер|кроссовк|кеды|ботинк)/i
+// Обувь проверка по кнопке не трогает: фото остаются оригиналами (ручная замена в админке — можно)
+const SHOES_TITLE = /^(кроссовк|кеды|ботинк|туфл|сапог|сандал|слипон|лофер|мокасин|шлепанц|сланц|угги|мюли|сабо|челси|дерби|оксфорд)/i
+export const isShoes = (p: Row) => Boolean(p.categories?.some((c) => c.handle === "obuv") || SHOES_TITLE.test(p.title))
+
+/** Изменённые автоматически фото обуви — вернуть оригиналы (кроме изменённых вручную) */
+function shoesToRestore(p: Row): string[] | null {
+  const m = bgMeta(p)
+  if (!m) return null
+  const urls = sorted(p)
+  const next = urls.map((u, i) => (m.manual?.[u] ? u : i === 0 ? (m.url === u ? m.original ?? u : u) : m.rest?.[u] ?? u))
+  return next.some((u, i) => u !== urls[i]) ? next : null
+}
+
 const kindOf = (p: Row) => (p.categories?.some((c) => SMALL.has(c.handle)) || SMALL_TITLE.test(p.title) ? "small" : "clothes")
 
 export async function loadProduct(container: MedusaContainer, id: string): Promise<Row | null> {
@@ -68,6 +81,8 @@ const sorted = (p: Row) => [...(p.images ?? [])].sort((a, b) => (a.rank ?? 0) - 
 export const needsCheck = (p: Row) => {
   const urls = sorted(p)
   if (!urls.length) return false
+  // Обувь: только если надо вернуть оригиналы, изменённые раньше
+  if (isShoes(p)) return Boolean(shoesToRestore(p))
   const m = bgMeta(p)
   // Ошибка (сервис или хранилище фото были недоступны) — пробуем снова
   return m?.url !== urls[0] || m?.action === "error" || outdated(m) || restOutdated(m) || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
@@ -137,6 +152,20 @@ async function upload(container: MedusaContainer, name: string, base64: string):
 export async function processProduct(container: MedusaContainer, p: Row, opts: { force?: boolean; revalidate?: boolean } = {}): Promise<PhotoBgAction> {
   const urls = sorted(p)
   if (!urls.length || !photoBgEnabled()) return "skip"
+  // Обувь не обрабатываем: изменённое раньше автоматически возвращаем к оригиналу
+  if (isShoes(p)) {
+    const next = shoesToRestore(p)
+    if (next) {
+      const m = bgMeta(p)!
+      const first = m.manual?.[urls[0]]
+      await saveMeta(container, p, {
+        url: next[0], action: first ? m.action : "kept", original: first ? m.original ?? null : null, at: new Date().toISOString(),
+        rest: Object.fromEntries(next.slice(1).map((u) => [u, m.manual?.[u] ? m.rest?.[u] ?? null : null])), manual: m.manual, v: SIZE_VERSION,
+      }, next)
+      if (opts.revalidate !== false) await revalidateCatalog(["catalog", `product:${p.handle}`]).catch(() => null)
+    }
+    return "skip"
+  }
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const now = new Date().toISOString()
   const prev = bgMeta(p)
