@@ -66,6 +66,7 @@ function toRestore(p: Row): string[] | null {
   return next.some((u, i) => u !== urls[i]) ? next : null
 }
 
+const catsOf = (p: Row) => (p.categories ?? []).map((c) => c.handle)
 const kindOf = (p: Row) => (p.categories?.some((c) => SMALL.has(c.handle)) || SMALL_TITLE.test(p.title) ? "small" : "clothes")
 
 export async function loadProduct(container: MedusaContainer, id: string): Promise<Row | null> {
@@ -192,7 +193,7 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
     // Переделка и повтор — из оригинала, если первое фото уже наше (иначе обработали бы обработанное)
     const source = (redo || retry) && prev?.original ? prev.original : urls[0]
     try {
-      const out = await callService(source, `?kind=${kindOf(p)}${opts.force ? "&force=1" : ""}${serviceQuery(st)}`)
+      const out = await callService(source, `?kind=${kindOf(p)}${opts.force ? "&force=1" : ""}${serviceQuery(st, catsOf(p))}`)
       action = out.action
       if (out.image) {
         next[0] = await upload(container, `${p.handle}-1-fon.jpg`, out.image)
@@ -228,7 +229,7 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
     if (urls[i] in rest && !redoRest) continue
     const source = rest[urls[i]] ?? urls[i]
     try {
-      const out = await callService(source, `?kind=${kindOf(p)}&rest=1${serviceQuery(st)}`)
+      const out = await callService(source, `?kind=${kindOf(p)}&rest=1${serviceQuery(st, catsOf(p))}`)
       if (out.image) {
         next[i] = await upload(container, `${p.handle}-${i + 1}-3x4.jpg`, out.image)
         delete rest[urls[i]]
@@ -276,7 +277,7 @@ export async function forcePhoto(container: MedusaContainer, p: Row, index: numb
   const urls = photos.map((x) => x.url)
   const source = ph.original ?? ph.url
   const st = await loadSettings(container)
-  const out = await callService(source, `?kind=${kindOf(p)}&force=1${serviceQuery(st)}`)
+  const out = await callService(source, `?kind=${kindOf(p)}&force=1${serviceQuery(st, catsOf(p))}`)
   if (!out.image) return out.action
   const next = [...urls]
   next[index] = await upload(container, `${p.handle}-${index + 1}-fon.jpg`, out.image)

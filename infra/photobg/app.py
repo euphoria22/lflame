@@ -192,8 +192,8 @@ def apply_settings(q: dict) -> None:
     bg = q.get("bg", ["eaeaea"])[0]
     BG = tuple(int(bg[i:i + 2], 16) for i in (0, 2, 4)) if len(bg) == 6 and all(c in "0123456789abcdefABCDEF" for c in bg) else DEFAULT_BG
     try:
-        w = min(0.95, max(0.4, float(q.get("w", [DEFAULT_SIZE[0]])[0])))
-        h = min(0.95, max(0.4, float(q.get("h", [DEFAULT_SIZE[1]])[0])))
+        w = min(0.95, max(0.3, float(q.get("w", [DEFAULT_SIZE[0]])[0])))
+        h = min(0.95, max(0.3, float(q.get("h", [DEFAULT_SIZE[1]])[0])))
     except ValueError:
         w, h = DEFAULT_SIZE
     SIZE = {"clothes": (w, h), "small": (w, h)}
