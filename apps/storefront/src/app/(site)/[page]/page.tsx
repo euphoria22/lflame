@@ -19,7 +19,8 @@ export const instant = false
  * отвечает настоящим кодом 404, а не 200 с текстом «не найдена». Новые страницы CMS открываются и без пересборки.
  */
 export async function generateStaticParams() {
-  const slugs = await listInfoPages().catch(() => [] as string[])
+  // «О магазине» — отдельная страница (app/(site)/about), не из этого шаблона
+  const slugs = (await listInfoPages().catch(() => [] as string[])).filter((s) => s !== "about")
   // Next.js требует хотя бы один адрес — заглушка отдаёт 404
   return (slugs.length ? slugs : ["_"]).map((page) => ({ page }))
 }

@@ -109,3 +109,18 @@ export async function getShopOptions(): Promise<ShopOptions> {
     return { split_payment: false, split_merchant_id: null, payment_logos: [] }
   }
 }
+
+export type VkReview = { id: number; name: string; text: string; date: string }
+export type VkReviews = { total: number; items: VkReview[]; url: string }
+
+/** Отзывы покупателей из обсуждения ВКонтакте (бэкенд забирает их сам раз в 6 часов) */
+export async function getVkReviews(): Promise<VkReviews | null> {
+  "use cache"
+  cacheTag("reviews")
+  cacheLife({ stale: 300, revalidate: 3600, expire: 86400 })
+  try {
+    return await store<VkReviews>("/store/reviews")
+  } catch {
+    return null
+  }
+}

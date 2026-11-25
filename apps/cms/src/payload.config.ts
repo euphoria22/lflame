@@ -13,6 +13,7 @@ import { Posts } from "./collections/posts"
 import { SizeCharts } from "./collections/size-charts"
 import { Users } from "./collections/users"
 import { Announcement } from "./globals/announcement"
+import { About } from "./globals/about"
 import { Home } from "./globals/home"
 import { Menu } from "./globals/menu"
 import { seedPages } from "./seed/pages"
@@ -49,7 +50,7 @@ export default buildConfig({
     fallbackLanguage: "ru",
   },
   collections: [Pages, Posts, BlogCategories, SizeCharts, Media, Users],
-  globals: [Home, Menu, Announcement],
+  globals: [Home, Menu, Announcement, About],
   // Стартовые тексты страниц (доставка, оплата, оферта…) — только если их ещё нет
   onInit: async (payload) => {
     await seedPages(payload).catch((e) => payload.logger.error(`Стартовые страницы не созданы: ${(e as Error).message}`))

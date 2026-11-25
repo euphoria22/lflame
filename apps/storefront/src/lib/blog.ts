@@ -282,3 +282,56 @@ export async function sizeChartFor(p: { gender: string; category: string | null;
   const brand = p.brand?.toLowerCase() ?? ""
   return fit.find((c) => brand && c.brands.includes(brand)) ?? fit.find((c) => !c.brands.length) ?? null
 }
+
+/* ---------- Страница «О магазине» ---------- */
+
+export type AboutStep = { year: string; title: string; text: string | null }
+export type AboutReview = { id: string; text: string; name: string | null; source: "vk" | "yandex" | "2gis"; date: string | null }
+export type MapRating = { rating: number | null; count: number | null; url: string | null }
+export type AboutPage = { hero: Media | null; lead: string | null; timeline: AboutStep[]; gallery: { image: Media; caption: string | null }[]; reviews: AboutReview[]; yandex: MapRating; gis: MapRating }
+
+type RawAbout = {
+  hero?: RawMedia | null; lead?: string | null
+  timeline?: { year?: string; title?: string; text?: string | null }[] | null
+  reviews?: { id?: string; text?: string; name?: string | null; source?: string | null; date?: string | null }[] | null
+  gallery?: { image?: RawMedia | null; caption?: string | null }[] | null
+  yandexRating?: number | null; yandexCount?: number | null; yandexUrl?: string | null
+  gisRating?: number | null; gisCount?: number | null; gisUrl?: string | null
+}
+
+const YANDEX_URL = "https://yandex.ru/maps/66/omsk/house/partizanskaya_ulitsa_5a_8/Y0oYdQFjTEIAQFtufXV5dXtnbQ==/"
+const GIS_URL = "https://2gis.ru/omsk/firm/70000001092470721"
+const num = (n: unknown) => (typeof n === "number" && n > 0 ? n : null)
+
+/** Фото и история из CMS (глобальный раздел «Страница „О магазине“»). Пустые поля — стартовые тексты на странице */
+export async function getAbout(): Promise<AboutPage> {
+  "use cache"
+  cacheTag("about")
+  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  const g = await cms<RawAbout>("/globals/about?depth=1")
+  return {
+    hero: media(g.hero, "large"),
+    lead: g.lead?.trim() || null,
+    timeline: (g.timeline ?? []).filter((s) => s.year && s.title).map((s) => ({
+      year: String(s.year), title: String(s.title), text: s.text?.trim() || null,
+    })),
+    reviews: (g.reviews ?? []).filter((r) => r.text?.trim()).map((r, i) => ({
+      id: r.id ?? String(i), text: r.text!.trim(), name: r.name?.trim() || null,
+      source: r.source === "yandex" || r.source === "2gis" ? r.source : "vk", date: r.date ?? null,
+    })),
+    gallery: (g.gallery ?? []).flatMap((x) => {
+      const image = media(x.image, "large")
+      return image ? [{ image, caption: x.caption?.trim() || null }] : []
+    }),
+    yandex: { rating: num(g.yandexRating), count: num(g.yandexCount), url: g.yandexUrl?.trim() || YANDEX_URL },
+    gis: { rating: num(g.gisRating), count: num(g.gisCount), url: g.gisUrl?.trim() || GIS_URL },
+  }
+}
+
+export async function safeAbout(): Promise<AboutPage> {
+  try {
+    return await getAbout()
+  } catch {
+    return { hero: null, lead: null, timeline: [], gallery: [], reviews: [], yandex: { rating: null, count: null, url: YANDEX_URL }, gis: { rating: null, count: null, url: GIS_URL } }
+  }
+}

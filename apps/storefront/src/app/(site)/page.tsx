@@ -20,7 +20,7 @@ export const metadata: Metadata = pageMeta({
   // Коротко, чтобы поисковик не обрезал и не переписывал заголовок; описание — 140–160 символов,
   // иначе Google собирает сниппет из подвала (телефон, почта)
   title: "Laflamme — оригинальная брендовая одежда и обувь в Омске",
-  description: "Stone Island, C.P. Company, Carhartt WIP, Calvin Klein, MISBHV и ещё 40 брендов. Только оригинал. Шоурум в Омске, доставка по России, оплата частями.",
+  description: "Stone Island, C.P. Company, Carhartt WIP, Calvin Klein, MISBHV и ещё 40 брендов. Только оригинал. Магазин в Омске, доставка по России, оплата частями.",
   suffix: false,
   path: "/",
 })

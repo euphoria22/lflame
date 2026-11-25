@@ -475,3 +475,9 @@ html {
     pointer-events: auto;
   }
 }
+
+/* Годы «в планах» на странице «О магазине» — контурными цифрами */
+.year-outline {
+  color: transparent;
+  -webkit-text-stroke: 1px var(--color-muted);
+}
