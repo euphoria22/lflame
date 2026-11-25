@@ -23,7 +23,6 @@ export const metadata: Metadata = pageMeta({
 
 const ADDRESS = "Омск, ул. Партизанская, 5а/8"
 const HOURS = "Ежедневно с 12:00 до 21:00"
-const PHONE = { label: "+7 913 144-64-82", href: "tel:+79131446482" }
 const MAP = "https://yandex.ru/maps/?text=" + encodeURIComponent("Омск, Партизанская улица, 5А/8")
 // Магазин на карте (Партизанская, 5а/8)
 const STORE = { lat: 54.98475, lon: 73.363576 }
@@ -88,7 +87,7 @@ export default async function AboutPage() {
   ]
 
   return (
-    <div className="pb-24">
+    <div className="pb-12 md:pb-20">
       <div className="mx-auto max-w-[1680px] px-4 pt-6 md:px-8">
         <Breadcrumbs items={[{ name: "О магазине", href: routes.page("about") }]} />
         <p className="eyebrow mt-10 text-muted">О магазине</p>
@@ -238,12 +237,9 @@ export default async function AboutPage() {
             <h2 className="mt-3 text-[30px] leading-[1.05] tracking-tight md:text-[40px]">Приходите примерить</h2>
             <p className="mt-5 text-[16px] leading-relaxed">{ADDRESS}<br />{HOURS}</p>
             <p className="mt-2 text-[14px] leading-relaxed text-muted">Поможем с размером и соберём образ. Заказ с сайта можно бесплатно забрать здесь и сразу примерить.</p>
-            <div className="mt-6 flex flex-wrap gap-2">
+            {/* Только маршрут: телефон и соцсети — в подвале сайта */}
+            <div className="mt-6">
               <a href={MAP} target="_blank" rel="noopener" className="inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-2.5 text-[14px] text-background">Построить маршрут <ArrowIcon className="size-3.5" /></a>
-              <a href={PHONE.href} className="rounded-full border border-line px-5 py-2.5 text-[14px] hover:border-foreground">{PHONE.label}</a>
-              {SOCIAL.map((x) => (
-                <a key={x.id} href={x.url} target="_blank" rel="noopener" className="rounded-full border border-line px-5 py-2.5 text-[14px] hover:border-foreground">{x.name}</a>
-              ))}
             </div>
           </div>
         </div>
