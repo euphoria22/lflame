@@ -157,7 +157,8 @@ export default async function AboutPage() {
           <h2 className="mx-2 mb-8 text-[28px] leading-tight tracking-tight md:mx-4 md:text-[40px]">Магазин</h2>
           <div className="grid grid-cols-2 gap-2 md:auto-rows-[340px] md:grid-cols-4">
             {about.gallery.map((g, i) => (
-              <figure key={g.image.url} className={`relative overflow-hidden rounded-[22px] bg-surface ${i === 0 ? "col-span-2 aspect-[4/3] md:row-span-2 md:aspect-auto" : "aspect-[4/5] md:aspect-auto"}`}>
+              // Первое фото — большое; если справа остаётся одно фото без пары, оно растягивается на две колонки
+              <figure key={g.image.url} className={`relative overflow-hidden rounded-[22px] bg-surface ${i === 0 ? "col-span-2 aspect-[4/3] md:row-span-2 md:aspect-auto" : i === about.gallery.length - 1 && i % 2 === 1 ? "col-span-2 aspect-[16/9] md:aspect-auto" : "aspect-[4/5] md:aspect-auto"}`}>
                 <FadeImage src={g.image.url} alt={g.image.alt || g.caption || `Магазин ${SITE_NAME}`} fill sizes={i === 0 ? "(min-width: 768px) 50vw, 100vw" : "(min-width: 768px) 25vw, 50vw"} className="object-cover" />
                 {g.caption && <figcaption className="glass absolute bottom-3 left-3 rounded-full px-3 py-1.5 text-[12px]">{g.caption}</figcaption>}
               </figure>
