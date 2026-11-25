@@ -5,8 +5,8 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { FadeImage } from "@/components/fade-image"
 import { ArrowIcon } from "@/components/icons"
 import { JsonLd } from "@/components/json-ld"
-import { safeAbout, type AboutStep } from "@/lib/blog"
-import { getCatalog } from "@/lib/catalog"
+import { safeAbout, type AboutStep, type MapRating } from "@/lib/blog"
+import { getCatalog, getVkReviews } from "@/lib/catalog"
 import { plural } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { routes } from "@/lib/routes"
@@ -28,9 +28,11 @@ const REQUISITES = ["ИП Парфенов Алексей Дмитриевич",
 /** История по умолчанию — пока в CMS («Страница „О магазине“») не заполнена своя */
 const HISTORY: AboutStep[] = [
   { year: "2017", title: "Начало", text: "Начали возить оригинальные вещи мировых брендов — напрямую и через проверенных партнёров.", image: null },
-  { year: "2021", title: "Первый магазин в Омске", text: "Открыли первую точку, где вещи можно посмотреть и примерить вживую.", image: null },
+  { year: "2021", title: "Первый магазин и сайт", text: "Открыли первую точку в Омске и запустили сайт магазина.", image: null },
   { year: "2023", title: "ТЦ «Миллениум»", text: "Переехали в торговый центр «Миллениум»: больше места и больше вещей в наличии.", image: null },
   { year: "2025", title: "Флагшип-магазин", text: "Открыли основной магазин — больше 300 м² на Партизанской, 5а/8.", image: null },
+  { year: "2026", title: "Новый сайт", text: "Полностью обновили сайт и бренд-лист.", image: null },
+  { year: "2027", title: "Барселона", text: "Новый магазин в Барселоне, больше брендов и шире ассортимент.", image: null },
 ]
 
 const ORIGIN = [
@@ -41,7 +43,7 @@ const ORIGIN = [
 
 /** «О магазине»: история, откуда вещи, фото магазина, бренды, адрес и реквизиты. Фото и история — из CMS */
 export default async function AboutPage() {
-  const [about, items] = await Promise.all([safeAbout(), getCatalog()])
+  const [about, items, vk] = await Promise.all([safeAbout(), getCatalog(), getVkReviews()])
   const all = scopeItems(items, {})
   const brands = new Map<string, { name: string; count: number }>()
   for (const i of all) {
@@ -52,6 +54,15 @@ export default async function AboutPage() {
   }
   const brandList = [...brands.entries()].sort((a, b) => b[1].count - a[1].count)
   const history = about.timeline.length ? about.timeline : HISTORY
+  // Годы позже текущего — планы: показываем светлее, с пометкой «в планах»
+  const thisYear = new Date().getFullYear()
+  const planned = (s: AboutStep) => Number.parseInt(s.year, 10) > thisYear
+  const cols = history.length >= 6 ? "md:grid-cols-3 xl:grid-cols-6" : history.length === 5 ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-4"
+  const reviews = vk?.items.slice(0, 6) ?? []
+  const maps: { name: string; r: MapRating; hint: string }[] = [
+    { name: "Яндекс Карты", r: about.yandex, hint: "Отзывы на Яндекс Картах" },
+    { name: "2ГИС", r: about.gis, hint: "Отзывы в 2ГИС" },
+  ]
   const facts: [string, string][] = [
     ["2017", "работаем с этого года"],
     ["300+ м²", "флагшип-магазин в Омске"],
@@ -110,21 +121,25 @@ export default async function AboutPage() {
       {/* История */}
       <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
         <p className="eyebrow text-muted">История</p>
-        <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первых поставок до флагшипа</h2>
-        <ol className="mt-10 grid gap-x-6 md:grid-cols-4">
-          {history.map((s, i) => (
-            <li key={`${s.year}-${i}`} className="relative border-l border-line pb-10 pl-6 md:border-l-0 md:border-t md:pb-0 md:pl-0 md:pt-8">
-              <span aria-hidden className={`absolute -left-[5px] top-1.5 size-[9px] rounded-full md:-top-[5px] md:left-0 ${i === history.length - 1 ? "bg-foreground" : "border border-foreground bg-background"}`} />
-              <p className="font-mono text-[13px] text-muted">{s.year}</p>
-              <h3 className="mt-2 text-[22px] leading-tight tracking-tight md:text-[26px]">{s.title}</h3>
+        <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первых поставок до Барселоны</h2>
+        <ol className={`mt-10 grid gap-x-6 md:gap-y-12 ${cols}`}>
+          {history.map((s, i) => {
+            const plan = planned(s)
+            const now = !plan && !history.slice(i + 1).some((x) => !planned(x))
+            return (
+            <li key={`${s.year}-${i}`} className={`relative border-l pb-10 pl-6 md:border-l-0 md:border-t md:pb-0 md:pl-0 md:pt-8 ${plan ? "border-dashed border-muted/50" : "border-line"}`}>
+              <span aria-hidden className={`absolute -left-[5px] top-1.5 size-[9px] rounded-full md:-top-[5px] md:left-0 ${now ? "bg-foreground" : plan ? "border border-dashed border-muted bg-background" : "border border-foreground bg-background"}`} />
+              <p className="font-mono text-[13px] text-muted">{s.year}{plan && <span className="ml-2 rounded-full border border-line px-2 py-0.5 text-[10px] uppercase tracking-wide">в планах</span>}</p>
+              <h3 className={`mt-2 text-[22px] leading-tight tracking-tight md:text-[24px] ${plan ? "text-muted" : ""}`}>{s.title}</h3>
               {s.text && <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-muted">{s.text}</p>}
               {s.image && (
                 <div className="relative mt-6 aspect-[4/3] overflow-hidden rounded-[22px] md:aspect-[4/5] bg-surface">
-                  <FadeImage src={s.image.url} alt={s.image.alt || s.title} fill sizes="(min-width: 768px) 25vw, 100vw" className="object-cover" />
+                  <FadeImage src={s.image.url} alt={s.image.alt || s.title} fill sizes="(min-width: 1280px) 16vw, (min-width: 768px) 33vw, 100vw" className="object-cover" />
                 </div>
               )}
             </li>
-          ))}
+            )
+          })}
         </ol>
       </section>
 
@@ -142,6 +157,44 @@ export default async function AboutPage() {
           </div>
         </section>
       )}
+
+      {/* Отзывы: оценки на картах и отзывы из ВКонтакте */}
+      <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
+        <p className="eyebrow text-muted">Отзывы</p>
+        <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">Что говорят покупатели</h2>
+        <div className="mt-10 grid gap-2 sm:grid-cols-3">
+          {maps.map(({ name, r, hint }) => r.url && (
+            <a key={name} href={r.url} target="_blank" rel="noopener" className="group flex flex-col justify-between gap-6 rounded-[22px] bg-surface p-6 transition-colors hover:bg-surface-2 md:p-8">
+              <p className="eyebrow text-muted">{name}</p>
+              {r.rating ? (
+                <p className="text-[44px] leading-none tracking-tighter md:text-[56px]">{r.rating.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}<span className="ml-2 align-middle text-[18px] text-muted">из 5</span></p>
+              ) : <p className="text-[22px] leading-tight tracking-tight">{hint}</p>}
+              <p className="flex items-center gap-2 text-[14px] text-muted group-hover:text-foreground">
+                {r.count ? `${r.count.toLocaleString("ru-RU")} ${plural(r.count, ["отзыв", "отзыва", "отзывов"])}` : "Читать отзывы"} <ArrowIcon className="size-3.5" />
+              </p>
+            </a>
+          ))}
+          {vk && (
+            <a href={vk.url} target="_blank" rel="noopener" className="group flex flex-col justify-between gap-6 rounded-[22px] bg-surface p-6 transition-colors hover:bg-surface-2 md:p-8">
+              <p className="eyebrow text-muted">ВКонтакте</p>
+              {vk.total ? <p className="text-[44px] leading-none tracking-tighter md:text-[56px]">{vk.total.toLocaleString("ru-RU")}</p> : <p className="text-[22px] leading-tight tracking-tight">Обсуждение «Отзывы»</p>}
+              <p className="flex items-center gap-2 text-[14px] text-muted group-hover:text-foreground">
+                {vk.total ? `${plural(vk.total, ["отзыв", "отзыва", "отзывов"])} в сообществе` : "Читать отзывы"} <ArrowIcon className="size-3.5" />
+              </p>
+            </a>
+          )}
+        </div>
+        {reviews.length > 0 && (
+          <ul className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            {reviews.map((r) => (
+              <li key={r.id} className="flex flex-col justify-between gap-6 rounded-[22px] border border-line p-6 md:p-8">
+                <p className="line-clamp-[8] whitespace-pre-line text-[15px] leading-relaxed">{r.text}</p>
+                <p className="eyebrow text-muted">{r.name} · {new Date(r.date).toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(/\s*г\.$/, "")}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Бренды */}
       {brandList.length > 0 && (

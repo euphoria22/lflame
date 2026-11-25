@@ -3,7 +3,8 @@ import type { GlobalConfig } from "payload"
 import { revalidateStorefront } from "../lib/revalidate"
 
 /**
- * Страница «О магазине»: фото магазина, история по годам, галерея интерьера.
+ * Страница «О магазине»: фото магазина, история по годам, оценки на картах, галерея интерьера.
+ * Отзывы из ВКонтакте сайт забирает сам (бэкенд, lib/vk/reviews.ts).
  * Пустые поля — на сайте стартовые тексты (история 2017 → 2025), без фото блоки просто не показываются.
  */
 export const About: GlobalConfig = {
@@ -22,12 +23,28 @@ export const About: GlobalConfig = {
     },
     {
       name: "timeline", type: "array", label: "История", labels: { singular: "Год", plural: "Годы" },
-      admin: { description: "Пусто — стандартная история: 2017, 2021, 2023, 2025. Фото у года необязательно" },
+      admin: { description: "Пусто — стандартная история 2017–2027. Фото у года необязательно. Год позже текущего показывается как «в планах»" },
       fields: [
         { name: "year", type: "text", label: "Год", required: true, maxLength: 12 },
         { name: "title", type: "text", label: "Заголовок", required: true, maxLength: 60 },
         { name: "text", type: "textarea", label: "Текст", maxLength: 300 },
         { name: "image", type: "upload", relationTo: "media", label: "Фото (необязательно)" },
+      ],
+    },
+    {
+      type: "row",
+      fields: [
+        { name: "yandexRating", type: "number", label: "Оценка на Яндекс Картах", min: 1, max: 5, admin: { step: 0.1, width: "33%", description: "Например 4.9" } },
+        { name: "yandexCount", type: "number", label: "Отзывов на Яндекс Картах", min: 0, admin: { width: "33%" } },
+        { name: "yandexUrl", type: "text", label: "Ссылка на Яндекс Карты", defaultValue: "https://yandex.ru/maps/66/omsk/house/partizanskaya_ulitsa_5a_8/Y0oYdQFjTEIAQFtufXV5dXtnbQ==/", admin: { width: "34%" } },
+      ],
+    },
+    {
+      type: "row",
+      fields: [
+        { name: "gisRating", type: "number", label: "Оценка в 2ГИС", min: 1, max: 5, admin: { step: 0.1, width: "33%" } },
+        { name: "gisCount", type: "number", label: "Отзывов в 2ГИС", min: 0, admin: { width: "33%" } },
+        { name: "gisUrl", type: "text", label: "Ссылка на 2ГИС", defaultValue: "https://2gis.ru/omsk/firm/70000001092470721", admin: { width: "34%" } },
       ],
     },
     {

@@ -1,6 +1,6 @@
 import { MigrateUpArgs, MigrateDownArgs, sql } from '@payloadcms/db-postgres'
 
-// Страница «О магазине» (globals/about.ts): главное фото, вступление, история по годам, фото интерьера
+// Страница «О магазине» (globals/about.ts): главное фото, вступление, история по годам, оценки на картах, фото интерьера
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
   CREATE TABLE IF NOT EXISTS "about_timeline" (
@@ -25,6 +25,12 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
   	"id" serial PRIMARY KEY NOT NULL,
   	"hero_id" integer,
   	"lead" varchar,
+  	"yandex_rating" numeric,
+  	"yandex_count" numeric,
+  	"yandex_url" varchar DEFAULT 'https://yandex.ru/maps/66/omsk/house/partizanskaya_ulitsa_5a_8/Y0oYdQFjTEIAQFtufXV5dXtnbQ==/',
+  	"gis_rating" numeric,
+  	"gis_count" numeric,
+  	"gis_url" varchar DEFAULT 'https://2gis.ru/omsk/firm/70000001092470721',
   	"updated_at" timestamp(3) with time zone,
   	"created_at" timestamp(3) with time zone
   );
