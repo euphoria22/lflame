@@ -22,16 +22,30 @@ export type PhotoBgSettings = {
   /** Не трогать товары этих категорий и брендов (фото остаются оригиналами) */
   skipCategories: string[]
   skipBrands: string[]
+  /** Свой размер вещи для категорий: handle категории → доли ширины и высоты (что не задано — общий размер) */
+  sizes: Record<string, { width?: number; height?: number }>
   rev: number
 }
 
 export const DEFAULT_SETTINGS: PhotoBgSettings = {
   bg: "eaeaea", width: 0.8, height: 0.72, align: true, cut: true, crop: true, allPhotos: true,
-  skipCategories: ["obuv"], skipBrands: [], rev: 0,
+  skipCategories: ["obuv"], skipBrands: [], sizes: {}, rev: 0,
 }
 
 const clamp = (n: unknown, lo: number, hi: number, d: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d)
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : [])
+
+function sizesOf(raw: unknown): PhotoBgSettings["sizes"] {
+  if (!raw || typeof raw !== "object") return {}
+  const out: PhotoBgSettings["sizes"] = {}
+  for (const [k, v] of Object.entries(raw as Record<string, { width?: unknown; height?: unknown }>).slice(0, 200)) {
+    if (!/^[a-z0-9-]{1,80}$/.test(k) || !v || typeof v !== "object") continue
+    const width = typeof v.width === "number" && Number.isFinite(v.width) ? Math.min(0.95, Math.max(0.3, v.width)) : undefined
+    const height = typeof v.height === "number" && Number.isFinite(v.height) ? Math.min(0.95, Math.max(0.3, v.height)) : undefined
+    if (width !== undefined || height !== undefined) out[k] = { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }
+  }
+  return out
+}
 
 export function normalize(raw: Partial<PhotoBgSettings> | null | undefined): PhotoBgSettings {
   const r = raw ?? {}
@@ -46,6 +60,7 @@ export function normalize(raw: Partial<PhotoBgSettings> | null | undefined): Pho
     allPhotos: r.allPhotos ?? DEFAULT_SETTINGS.allPhotos,
     skipCategories: r.skipCategories ? list(r.skipCategories) : DEFAULT_SETTINGS.skipCategories,
     skipBrands: list(r.skipBrands),
+    sizes: sizesOf(r.sizes),
     rev: clamp(r.rev, 0, 1e6, 0),
   }
 }
@@ -68,6 +83,17 @@ export async function saveSettings(container: MedusaContainer, patch: Partial<Ph
   return next
 }
 
-/** Параметры для сервиса обработки фото */
-export const serviceQuery = (s: PhotoBgSettings) =>
-  `&bg=${s.bg}&w=${s.width}&h=${s.height}&align=${s.align ? 1 : 0}&cut=${s.cut ? 1 : 0}&crop=${s.crop ? 1 : 0}`
+/** Размер вещи для товара: первая из его категорий со своим размером, иначе общий */
+export function sizeFor(s: PhotoBgSettings, categories: string[] = []): { width: number; height: number } {
+  for (const c of categories) {
+    const o = s.sizes[c]
+    if (o) return { width: o.width ?? s.width, height: o.height ?? s.height }
+  }
+  return { width: s.width, height: s.height }
+}
+
+/** Параметры для сервиса обработки фото (размер — с учётом категорий товара) */
+export const serviceQuery = (s: PhotoBgSettings, categories: string[] = []) => {
+  const { width, height } = sizeFor(s, categories)
+  return `&bg=${s.bg}&w=${width}&h=${height}&align=${s.align ? 1 : 0}&cut=${s.cut ? 1 : 0}&crop=${s.crop ? 1 : 0}`
+}

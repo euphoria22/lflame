@@ -26,7 +26,7 @@ const Thumb = ({ src, label }: { src: string | null; label?: string }) => (
   </div>
 )
 
-type Settings = { bg: string; width: number; height: number; align: boolean; cut: boolean; crop: boolean; allPhotos: boolean; skipCategories: string[]; skipBrands: string[]; rev: number }
+type Settings = { bg: string; width: number; height: number; align: boolean; cut: boolean; crop: boolean; allPhotos: boolean; skipCategories: string[]; skipBrands: string[]; sizes: Record<string, { width?: number; height?: number }>; rev: number }
 type Ref = { handle: string; name: string }
 
 /** Настройки: размер вещи, фон, что делать и что не трогать */
@@ -77,12 +77,42 @@ function SettingsBlock({ onChange }: { onChange: () => void }) {
             <div><Label htmlFor="s-h">Высота вещи, % кадра</Label><Input id="s-h" type="number" min={40} max={95} value={pct(s.height)} onChange={(e) => set({ height: Number(e.target.value) / 100 })} /></div>
             <div><Label htmlFor="s-bg">Цвет фона</Label><Input id="s-bg" value={`#${s.bg}`} onChange={(e) => set({ bg: e.target.value.replace("#", "") })} /></div>
           </div>
-          <Text size="xsmall" className="-mt-4 text-ui-fg-subtle">Вещь вписывается в эти доли кадра 3:4 — одинаково для одежды и аксессуаров. Сейчас у фотографа: 80% ширины и 72% высоты.</Text>
+          <Text size="xsmall" className="-mt-4 text-ui-fg-subtle">Вещь вписывается в эти доли кадра 3:4 — для всех категорий, кроме тех, где ниже задан свой размер. Сейчас у фотографа: 80% ширины и 72% высоты.</Text>
           <div className="grid gap-4 md:grid-cols-2">
             {sw("align", "Фото фотографа — к общей сетке", "Фон не вырезается: всё фото целиком масштабируется, вещь — в размер выше и по центру")}
             {sw("cut", "Заменять фон другого цвета", "Однотонный белый, бежевый и т. п. фон заменяет нейросеть на цвет выше")}
             {sw("crop", "Фото на модели — обрезать до 3:4", "Фон не трогается, только обрезка по центру")}
             {sw("allPhotos", "Обрабатывать все фото товара", "Выключено — только первое фото, остальные остаются оригиналами")}
+          </div>
+          <div>
+            <Label>Свой размер вещи для категорий</Label>
+            <Text size="xsmall" className="text-ui-fg-subtle">Пусто — общий размер ({pct(s.width)}% × {pct(s.height)}%). Например, шапкам и сумкам можно сделать меньше, курткам — больше. Если у товара несколько категорий, берётся первая со своим размером.</Text>
+            <div className="mt-2 max-h-72 overflow-y-auto rounded-md border border-ui-border-base">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-ui-bg-base text-left text-ui-fg-subtle">
+                  <tr><th className="px-3 py-2 font-normal">Категория</th><th className="w-28 px-3 py-2 font-normal">Ширина, %</th><th className="w-28 px-3 py-2 font-normal">Высота, %</th></tr>
+                </thead>
+                <tbody>
+                  {cats.map((c) => {
+                    const v = s.sizes[c.handle] ?? {}
+                    const setSize = (k: "width" | "height", raw: string) => {
+                      const next = { ...v, [k]: raw === "" ? undefined : Number(raw) / 100 }
+                      const sizes = { ...s.sizes }
+                      if (next.width === undefined && next.height === undefined) delete sizes[c.handle]
+                      else sizes[c.handle] = next
+                      set({ sizes })
+                    }
+                    return (
+                      <tr key={c.handle} className="border-t border-ui-border-base">
+                        <td className="px-3 py-1.5">{c.name}{s.skipCategories.includes(c.handle) && <span className="text-ui-fg-muted"> — не трогаем</span>}</td>
+                        <td className="px-3 py-1.5"><Input size="small" type="number" min={30} max={95} placeholder={String(pct(s.width))} value={v.width !== undefined ? pct(v.width) : ""} onChange={(e) => setSize("width", e.target.value)} /></td>
+                        <td className="px-3 py-1.5"><Input size="small" type="number" min={30} max={95} placeholder={String(pct(s.height))} value={v.height !== undefined ? pct(v.height) : ""} onChange={(e) => setSize("height", e.target.value)} /></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
           <div>
             <Label>Не трогать категории</Label>
