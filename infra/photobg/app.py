@@ -1,14 +1,14 @@
 """
-Фото товаров как у фотографа (сервис внутри сервера, наружу не открыт): фон #eaeaea, пропорция 3:4,
-вещь по центру и стандартного размера (одежда крупнее, аксессуары мельче). Всё нужное делается за один раз.
+Фото товаров как у фотографа (сервис внутри сервера, наружу не открыт): фон #eaeaea, пропорция 3:4, вещь по центру.
+Запускается только из админки (кнопка «Проверить сейчас»), сам по расписанию не работает.
 POST /process?kind=clothes|small[&rest=1][&force=1] — тело: картинка (jpg/png/webp). Ответ — JSON:
-  action: skip    — фото уже как у фотографа, ничего не меняем
-          fit     — фон почти наш: подгоняем его ровно под #eaeaea, вещь — по центру и в стандартный размер, 3:4
-          cut     — однотонный фон другого цвета: вырезаем вещь и ставим на наш фон, размер как у фотографа
-          crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4 (без полос)
-          pad     — (rest=1) вещь сливается с фоном: фон не меняем, только продолжаем его по краям до 3:4
+  action: skip    — фото уже на фоне фотографа (или на модели и уже 3:4): ничего не меняем
+          pad     — фон фотографа, но пропорция другая: только продолжаем фон по краям до 3:4, вещь не трогаем
+          cut     — однотонный фон другого цвета: нейросеть вырезает вещь и ставит на наш фон в стандартном размере
+          crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4
           review  — (первое фото) вещь сливается с фоном (белое на белом): не трогаем, нужен человек
   image: новая картинка в base64 (JPEG), если фото изменено.
+Фон заменяет только нейросеть — никаких самодельных вырезаний прямоугольником и перекрашиваний.
 """
 import base64, io, json, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -67,14 +67,6 @@ def extend(im: Image.Image) -> Image.Image:
     return out
 
 
-def match_bg(im: Image.Image, bgc) -> Image.Image:
-    """Фон почти наш (#ececec, #e8e8e8): сдвигаем цвета, чтобы фон стал ровно #eaeaea, как на остальных фото.
-    Разница в 1–3%, на вещи не заметна, зато в сетке каталога нет вещей «чуть светлее» соседних"""
-    k = np.array(BG, dtype=float) / np.maximum(bgc, 1)
-    a = np.clip(np.asarray(im, dtype=float) * k, 0, 255).astype(np.uint8)
-    return Image.fromarray(a)
-
-
 def crop(im: Image.Image) -> Image.Image:
     w, h = im.size
     if w / h > RATIO:
@@ -84,9 +76,9 @@ def crop(im: Image.Image) -> Image.Image:
     return im.crop((0, y, w, y + H))
 
 
-# Размер вещи в кадре — как у фотографа: одежда до 76% ширины и 68% высоты,
-# аксессуары (шапки, сумки, обувь, бельё) — до 62% ширины и 50% высоты, чтобы шапка не была размером с куртку
-SIZE = {"clothes": (0.76, 0.68), "small": (0.62, 0.50)}
+# Размер вещи в кадре — одинаковый для одежды и аксессуаров (обувь, шапки и сумки не уменьшаем):
+# до 80% ширины и 72% высоты кадра
+SIZE = {"clothes": (0.80, 0.72), "small": (0.80, 0.72)}
 
 
 def place(item: Image.Image, im: Image.Image, kind: str) -> Image.Image:
@@ -115,40 +107,6 @@ def cut(im: Image.Image, bgc, spread: float = 0, kind: str = "clothes"):
     return canvas, None
 
 
-def fit(im: Image.Image, bgc, spread: float, kind: str):
-    """Фон почти наш: без нейросети. Фон подгоняем ровно под #eaeaea, вещь (с тенью) вырезаем прямоугольником
-    и ставим по центру в стандартном размере; края прямоугольника растушёваны, стыка не видно — фон по обе стороны одинаковый.
-    Возвращает None, если фото уже как у фотографа"""
-    im = match_bg(im, bgc)
-    a = np.asarray(im, dtype=float)
-    obj = np.abs(a - np.array(BG)).max(axis=2) > max(14, spread + 6)
-    # Одиночные шумные пиксели не считаем вещью
-    rows, cols = np.where(obj.sum(axis=1) > 2)[0], np.where(obj.sum(axis=0) > 2)[0]
-    if len(rows) < 10 or len(cols) < 10:
-        return None, "вещь не найдена на фото"
-    y0, y1, x0, x1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
-    H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
-    wmax, hmax = SIZE.get(kind, SIZE["clothes"])
-    k = min(W * wmax / (x1 - x0), H * hmax / (y1 - y0))
-    # Уже как у фотографа: 3:4, фон наш, размер и положение почти стандартные
-    k0 = min(im.width * wmax / (x1 - x0), im.height * hmax / (y1 - y0))
-    cx, cy = (x0 + x1) / 2 / im.width, (y0 + y1) / 2 / im.height
-    if abs(im.width / im.height - RATIO) < 0.004 and 0.93 <= k0 <= 1.07 and abs(cx - 0.5) < 0.03 and abs(cy - 0.5) < 0.04 \
-            and float(np.abs(bgc - np.array(BG)).max()) <= 2:
-        return None, None
-    m = round(0.03 * max(x1 - x0, y1 - y0))  # запас вокруг вещи — мягкая тень
-    box = (max(0, x0 - m), max(0, y0 - m), min(im.width, x1 + m), min(im.height, y1 + m))
-    part = im.crop(box)
-    part = part.resize((max(1, round(part.width * k)), max(1, round(part.height * k))), Image.LANCZOS)
-    canvas = Image.new("RGB", (W, H), BG)
-    pos = (round(W / 2 - ((x0 + x1) / 2 - box[0]) * k), round(H / 2 - ((y0 + y1) / 2 - box[1]) * k))
-    mask = Image.new("L", part.size, 0)
-    f = max(2, round(m * k * 0.6))
-    mask.paste(255, (f, f, max(f + 1, part.width - f), max(f + 1, part.height - f)))
-    canvas.paste(part, pos, mask.filter(ImageFilter.GaussianBlur(f / 2)))
-    return canvas, None
-
-
 def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "clothes") -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     bgc, sd, far, spread = border_stats(im)
@@ -161,32 +119,21 @@ def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "c
             return {"action": "review", "reason": "вещь не найдена на фото"}
         item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
         return {"action": "cut", "image": to_jpeg(place(item, im, kind))}
-    # Студийное фото: край кадра — один фон (допускаются тень и градиент), вещь в край не упирается.
-    # У фото на модели или в интерьере край заметно отличается от фона
+    # Фото фотографа: ровный фон почти #eaeaea — вещь и фон не трогаем, максимум дополняем фоном до 3:4
+    photographer = sd < 6 and float(np.abs(bgc - np.array(BG)).max()) <= 8 and far < 0.5
+    if photographer:
+        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
+    # Студийное фото на другом однотонном фоне (край кадра — один фон, вещь в край не упирается) — нейросеть
     studio = far < 0.02 and bgc.mean() > 140
-    if not studio:
-        # Крупный план на почти нашем фоне (вещь упирается в край) — подгоняем только цвет фона
-        near = far < 0.5 and float(np.abs(bgc - np.array(BG)).max()) <= 12
-        shifted = near and float(np.abs(bgc - np.array(BG)).max()) > 2
-        if shifted:
-            im = match_bg(im, bgc)
-        if ratio_ok:
-            return {"action": "fit", "image": to_jpeg(im)} if shifted else {"action": "skip"}
-        return {"action": "crop", "image": to_jpeg(crop(im))}
-    # Фон почти наш (#e6e6e6–#f0f0f0, ровный) — подгоняем без нейросети
-    if sd < 4 and float(np.abs(bgc - np.array(BG)).max()) <= 12:
-        res, why = fit(im, bgc, spread, kind)
+    if studio:
+        res, why = cut(im, bgc, spread, kind)
         if res is not None:
-            return {"action": "fit", "image": to_jpeg(res)}
-        if why is None:
-            return {"action": "skip"}
-    res, why = cut(im, bgc, spread, kind)
-    if res is not None:
-        return {"action": "cut", "image": to_jpeg(res)}
-    # Вещь сливается с фоном: первое фото — человеку, остальные — только 3:4, фон по краям продолжаем
-    if not rest:
-        return {"action": "review", "reason": why}
-    return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
+            return {"action": "cut", "image": to_jpeg(res)}
+        if not rest:
+            return {"action": "review", "reason": why}
+        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
+    # Модель, интерьер, улица: фон не трогаем, только 3:4
+    return {"action": "skip"} if ratio_ok else {"action": "crop", "image": to_jpeg(crop(im))}
 
 
 class Handler(BaseHTTPRequestHandler):

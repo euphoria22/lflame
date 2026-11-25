@@ -11,6 +11,7 @@ import { revalidateCatalog } from "../brands/admin"
  * Результат и исходник — в metadata.photo_bg: url — первое фото, которое уже проверено (повторно не обрабатываем),
  * original — исходное фото, если его заменили (можно вернуть).
  */
+// fit — старое правило (вырезание прямоугольником без нейросети), больше не используется: такие фото переделываются
 export type PhotoBgAction = "skip" | "fit" | "pad" | "cut" | "crop" | "review" | "kept" | "reverted" | "error"
 /**
  * rest — остальные фото (те же правила, без «проверить вручную»): текущий адрес → исходный (null — фото и так было 3:4 или его оставили).
@@ -19,16 +20,14 @@ export type PhotoBgAction = "skip" | "fit" | "pad" | "cut" | "crop" | "review" |
 export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null>; v?: number }
 
 /**
- * Версия правил обработки: сделанные по старым правилам фото переделываются из оригинала.
- * 2 — размер вещи в кадре как у фотографа (вырезанные фото);
- * 3 — все исправления за раз: фон ровно #eaeaea, размер вещи и 3:4 — и для первого фото, и для остальных
+ * Версия правил обработки: сделанные по старым правилам фото переделываются из оригинала (по кнопке в админке).
+ * 2 — размер вещи как у фотографа; 3 — фон, размер и 3:4 за раз (с вырезанием прямоугольником без нейросети);
+ * 4 — фон меняет только нейросеть, фото фотографа не трогаем, один размер для одежды и аксессуаров
  */
-export const SIZE_VERSION = 3
+export const SIZE_VERSION = 4
 const version = (m: PhotoBgMeta) => m.v ?? 1
-// Первое фото: вырезанные до v2 и всё, кроме вырезанного нейросетью, до v3 (без нейросети — быстро)
-const outdated = (m: PhotoBgMeta | null) => Boolean(m && (
-  (m.action === "cut" && m.original && version(m) < 2) || (["skip", "pad", "crop"].includes(m.action) && version(m) < 3)
-))
+// Первое фото, изменённое по старым правилам, — заново из оригинала
+const outdated = (m: PhotoBgMeta | null) => Boolean(m && m.original && version(m) < SIZE_VERSION && ["fit", "cut", "pad"].includes(m.action))
 // Остальные фото: по новым правилам (кроме товаров, где менеджер вернул оригинал или оставил как есть)
 const restOutdated = (m: PhotoBgMeta | null) => Boolean(m && version(m) < SIZE_VERSION && !["kept", "reverted", "error"].includes(m.action))
 type Row = { id: string; handle: string; title: string; status: string; thumbnail: string | null; metadata: Record<string, unknown> | null; images?: { url: string; rank?: number | null }[]; categories?: { handle: string }[] }

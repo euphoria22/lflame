@@ -8,7 +8,7 @@ type Row = { id: string; handle: string; title: string; image: string | null; or
 type Data = { enabled: boolean; service: string | null; errors: Row[]; errors_total: number; running: boolean; total: number; pending: number; ratio_fixed: number; counts: Record<string, number>; review: Row[]; changed: Row[] }
 
 const ACTION: Record<string, string> = {
-  skip: "уже как у фотографа", fit: "фон, размер и 3:4 как у фотографа", pad: "дополнено фоном до 3:4", cut: "фон заменён, размер как у фотографа", crop: "обрезано до 3:4",
+  skip: "уже как у фотографа", fit: "старое правило — будет переделано", pad: "дополнено фоном до 3:4", cut: "фон заменён нейросетью", crop: "обрезано до 3:4",
   review: "проверить вручную", kept: "оставлено как есть", reverted: "возвращён оригинал", error: "ошибка",
 }
 
@@ -55,8 +55,8 @@ const PhotoBgPage = () => {
           <div>
             <Heading level="h1">Фон фото</Heading>
             <Text size="small" className="text-ui-fg-subtle">
-              Все фото товаров — как у фотографа: фон #eaeaea, пропорция 3:4, вещь по центру и стандартного размера (аксессуары мельче одежды). Всё нужное делается за один раз.
-              Фото на модели и в интерьере только обрезаются до 3:4. Новые товары и заменённые руками фото проверяются раз в час.
+              Все фото товаров — как у фотографа: фон #eaeaea, пропорция 3:4. Фото фотографа не трогаем (только дополняем фоном до 3:4),
+              однотонный фон другого цвета заменяет нейросеть, фото на модели только обрезаются до 3:4. Работает только по кнопке «Проверить сейчас» — сам сервис сайт не нагружает.
             </Text>
           </div>
           <Button size="small" disabled={!!d.service || d.running || !(d.pending + d.errors_total)} onClick={runAll}>{d.running ? "Идёт проверка…" : `Проверить сейчас${d.pending + d.errors_total ? ` (${d.pending + d.errors_total})` : ""}`}</Button>
