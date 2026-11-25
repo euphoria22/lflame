@@ -44,6 +44,15 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
               </div>
               <button type="button" aria-label="Закрыть" onClick={close} className="rounded-full p-2 hover:bg-black/5"><CloseIcon className="size-6" /></button>
             </div>
+            {/* Кабинет и избранное — плитками сверху, под разделами: сразу видно, не надо листать */}
+            <div className="mb-6 grid grid-cols-2 gap-2">
+              <Link onClick={close} href={routes.account()} className="flex items-center gap-3 rounded-2xl bg-black/5 px-4 py-4 text-[15px] active:bg-black/10">
+                <UserIcon className="size-5 shrink-0" /> Кабинет
+              </Link>
+              <Link onClick={close} href={routes.favorites()} className="flex items-center gap-3 rounded-2xl bg-black/5 px-4 py-4 text-[15px] active:bg-black/10">
+                <HeartIcon className="size-5 shrink-0" /> Избранное
+              </Link>
+            </div>
             {g && (
               <ul className="space-y-1 text-[22px] leading-tight">
                 <li><Link onClick={close} href={routes.newIn(g.slug)} className="block py-1.5">Новинки</Link></li>
@@ -61,15 +70,6 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
               ))}
             </ul>
             <Link onClick={close} href={routes.brands()} className="pill mt-4 self-start">Все бренды</Link>
-            {/* Кабинет и избранное — двумя плитками внизу меню, с иконками, как кнопки */}
-            <div className="mt-auto grid grid-cols-2 gap-2 pt-8">
-              <Link onClick={close} href={routes.account()} className="flex items-center gap-3 rounded-2xl bg-black/5 px-4 py-4 text-[15px] active:bg-black/10">
-                <UserIcon className="size-5 shrink-0" /> Кабинет
-              </Link>
-              <Link onClick={close} href={routes.favorites()} className="flex items-center gap-3 rounded-2xl bg-black/5 px-4 py-4 text-[15px] active:bg-black/10">
-                <HeartIcon className="size-5 shrink-0" /> Избранное
-              </Link>
-            </div>
           </div>
         </div>,
         document.body
