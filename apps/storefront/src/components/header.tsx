@@ -42,8 +42,8 @@ export function HeaderView({ nav }: { nav: Awaited<ReturnType<typeof getNav>> })
   return (
     <HeaderShell>
       <div className="relative mx-auto flex h-14 max-w-[1680px] items-center justify-between px-3 md:px-5">
-        {/* Стекло — отдельным слоем: иначе у вложенных панелей не работает размытие фона. Над баннером главной — скрыто */}
-        <div aria-hidden className="glass pointer-events-none absolute inset-0 -z-10 rounded-full transition-opacity duration-300 group-data-[over=true]/hdr:opacity-0" />
+        {/* Стекло — отдельным слоем: иначе у вложенных панелей не работает размытие фона. Над баннером главной — скрыто, пока не открыто меню (globals.css, .hdr-glass) */}
+        <div aria-hidden className="hdr-glass glass pointer-events-none absolute inset-0 -z-10 rounded-full transition-opacity duration-300" />
         <div className="flex items-center md:hidden">
           <MobileMenu nav={nav} />
         </div>
@@ -52,7 +52,7 @@ export function HeaderView({ nav }: { nav: Awaited<ReturnType<typeof getNav>> })
           <MegaMenu>
             <MegaLink><Link href={routes.newIn()} className={link}>Новинки</Link></MegaLink>
             <MegaItem id="brands" trigger={<Link href={routes.brands()} className={link}>Бренды</Link>}>
-                <div className="glass-strong grid grid-cols-[1fr_auto] gap-10 rounded-[28px] p-8">
+                <div className="glass-strong grid grid-cols-[1fr_auto] gap-10 rounded-[28px] p-8 text-foreground">
                   <div>
                     <Link href={routes.brands()} className="eyebrow mb-5 inline-block text-muted hover:text-foreground">Все бренды</Link>
                     <ul className="columns-4 gap-8 text-[14px] leading-8">
@@ -66,7 +66,7 @@ export function HeaderView({ nav }: { nav: Awaited<ReturnType<typeof getNav>> })
             </MegaItem>
             {nav.genders.map((g) => (
               <MegaItem key={g.slug} id={g.slug} trigger={<Link href={routes.gender(g.slug)} className={link}>{g.name}</Link>}>
-                  <div className="glass-strong grid grid-cols-[auto_auto_minmax(0,752px)] justify-between gap-12 rounded-[28px] p-8">
+                  <div className="glass-strong grid grid-cols-[auto_auto_minmax(0,752px)] justify-between gap-12 rounded-[28px] p-8 text-foreground">
                     <div>
                       <Link href={routes.brands()} className="eyebrow mb-5 inline-block text-muted hover:text-foreground">Все бренды</Link>
                       <ul className="columns-2 gap-12 text-[15px] leading-9">
