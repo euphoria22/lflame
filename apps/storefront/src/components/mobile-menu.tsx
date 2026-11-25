@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { routes } from "@/lib/routes"
-import { CloseIcon, MenuIcon } from "./icons"
+import { CloseIcon, HeartIcon, MenuIcon, UserIcon } from "./icons"
 import type { NavBrand, NavGender } from "./nav-data"
 import { usePresence } from "./use-presence"
 
@@ -61,9 +61,14 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
               ))}
             </ul>
             <Link onClick={close} href={routes.brands()} className="pill mt-4 self-start">Все бренды</Link>
-            <div className="mt-auto flex gap-4 pt-8 text-[14px]">
-              <Link onClick={close} href={routes.account()}>Личный кабинет</Link>
-              <Link onClick={close} href={routes.favorites()}>Избранное</Link>
+            {/* Кабинет и избранное — двумя плитками внизу меню, с иконками, как кнопки */}
+            <div className="mt-auto grid grid-cols-2 gap-2 pt-8">
+              <Link onClick={close} href={routes.account()} className="flex items-center gap-3 rounded-2xl bg-black/5 px-4 py-4 text-[15px] active:bg-black/10">
+                <UserIcon className="size-5 shrink-0" /> Кабинет
+              </Link>
+              <Link onClick={close} href={routes.favorites()} className="flex items-center gap-3 rounded-2xl bg-black/5 px-4 py-4 text-[15px] active:bg-black/10">
+                <HeartIcon className="size-5 shrink-0" /> Избранное
+              </Link>
             </div>
           </div>
         </div>,

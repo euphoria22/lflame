@@ -6,6 +6,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { FadeImage } from "@/components/fade-image"
 import { ArrowIcon } from "@/components/icons"
 import { JsonLd } from "@/components/json-ld"
+import { StoreMap } from "@/components/store-map"
 import { safeAbout, type AboutStep, type MapRating } from "@/lib/blog"
 import { getCatalog, getVkReviews } from "@/lib/catalog"
 import { plural } from "@/lib/format"
@@ -16,7 +17,7 @@ import { SITE_NAME, SITE_URL, SOCIAL } from "@/lib/site"
 
 export const metadata: Metadata = pageMeta({
   title: "О магазине оригинальной брендовой одежды в Омске",
-  description: "Laflamme — оригинальная одежда мировых брендов с 2017 года. Поставки напрямую от брендов и со складов партнёров. Флагшип-магазин 300 м² в Омске, доставка по России.",
+  description: "Laflamme — оригинальная одежда мировых брендов с 2017 года. Поставки напрямую от брендов и со складов партнёров. Флагманский магазин 300 м² в Омске, доставка по России.",
   path: routes.page("about"),
 })
 
@@ -24,16 +25,17 @@ const ADDRESS = "Омск, ул. Партизанская, 5а/8"
 const HOURS = "Ежедневно с 12:00 до 21:00"
 const PHONE = { label: "+7 913 144-64-82", href: "tel:+79131446482" }
 const MAP = "https://yandex.ru/maps/?text=" + encodeURIComponent("Омск, Партизанская улица, 5А/8")
-const REQUISITES = ["ИП Парфенов Алексей Дмитриевич", "ИНН 550117485296", "ОГРНИП 320554300044865"]
+// Магазин на карте (Партизанская, 5а/8)
+const STORE = { lat: 54.98475, lon: 73.363576 }
 
 /** История по умолчанию — пока в CMS («Страница „О магазине“») не заполнена своя */
 const HISTORY: AboutStep[] = [
   { year: "2017", title: "Начало", text: "Начали возить оригинальные вещи мировых брендов — напрямую и через проверенных партнёров." },
   { year: "2021", title: "Первый магазин и сайт", text: "Открыли первую точку в Омске и запустили сайт магазина." },
   { year: "2023", title: "ТЦ «Миллениум»", text: "Переехали в торговый центр «Миллениум»: больше места и больше вещей в наличии." },
-  { year: "2025", title: "Флагшип-магазин", text: "Открыли основной магазин — больше 300 м² на Партизанской, 5а/8." },
+  { year: "2025", title: "Флагманский магазин", text: "Открыли основной магазин — больше 300 м² в центре города, на Партизанской, 5а/8." },
   { year: "2026", title: "Новый сайт", text: "Полностью обновили сайт и бренд-лист." },
-  { year: "2027", title: "Барселона", text: "Новый магазин в Барселоне, больше брендов и шире ассортимент." },
+  { year: "2027", title: "Второй магазин", text: "Откроем магазин в Барселоне, добавим бренды и расширим ассортимент." },
 ]
 
 const ORIGIN = [
@@ -79,8 +81,8 @@ export default async function AboutPage() {
     { name: "2ГИС", r: about.gis, hint: "Отзывы в 2ГИС" },
   ]
   const facts: [string, string][] = [
-    ["2017", "работаем с этого года"],
-    ["300+ м²", "флагшип-магазин в Омске"],
+    ["1000+", "отзывов покупателей"],
+    ["300+ м²", "флагманский магазин в Омске"],
     [String(brandList.length), `${plural(brandList.length, ["бренд", "бренда", "брендов"])} в наличии`],
     [all.length.toLocaleString("ru-RU"), `${plural(all.length, ["модель", "модели", "моделей"])} на сайте и в магазине`],
   ]
@@ -136,7 +138,7 @@ export default async function AboutPage() {
       {/* История: годы крупными цифрами над полосой-прогрессом; планы — контуром и пунктиром */}
       <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
         <p className="eyebrow text-muted">История</p>
-        <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первых поставок до Барселоны</h2>
+        <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первой поставки до магазина 300+ м² в центре города</h2>
         <ol className="mt-10 grid gap-x-2 md:mt-14" style={{ gridTemplateColumns: `repeat(${history.length}, minmax(0, 1fr))` }}>
           {history.map((s, i) => {
             const plan = planned(s)
@@ -225,33 +227,26 @@ export default async function AboutPage() {
         </section>
       )}
 
-      {/* Приходите */}
+      {/* Где магазин: карта и карточка с адресом (на телефоне карточка под картой) */}
       <section className="mt-20 px-2 md:mt-28 md:px-4">
-        <div className="grid gap-10 rounded-[28px] bg-foreground p-8 text-background md:grid-cols-2 md:p-14">
-          <div>
-            <p className="eyebrow text-background/60">Флагшип-магазин</p>
-            <h2 className="mt-4 text-[34px] leading-[1.05] tracking-tight md:text-[56px]">Приходите примерить</h2>
-            <p className="mt-6 text-[17px] leading-relaxed text-background/80">{ADDRESS}<br />{HOURS}</p>
-            <p className="mt-2 text-[15px] text-background/60">Поможем с размером и соберём образ. Заказы с сайта можно забрать и примерить здесь же.</p>
+        <div className="relative overflow-hidden rounded-[28px] border border-line bg-surface">
+          <div className="relative h-[340px] md:h-[560px]">
+            <StoreMap lat={STORE.lat} lon={STORE.lon} label={SITE_NAME} />
           </div>
-          <div className="flex flex-col justify-end gap-3 md:items-end">
-            <a href={MAP} target="_blank" rel="noopener" className="glass-dark inline-flex w-fit items-center gap-3 rounded-full px-6 py-3 text-[15px]">Построить маршрут <ArrowIcon className="size-4" /></a>
-            <a href={PHONE.href} className="inline-flex w-fit items-center gap-3 rounded-full border border-background/25 px-6 py-3 text-[15px] hover:border-background">{PHONE.label}</a>
-            <div className="flex gap-3">
-              {SOCIAL.map((s) => (
-                <a key={s.id} href={s.url} target="_blank" rel="noopener" className="rounded-full border border-background/25 px-5 py-3 text-[15px] hover:border-background">{s.name}</a>
+          <div className="relative z-[1000] bg-background p-6 md:absolute md:left-5 md:top-5 md:w-[420px] md:rounded-[22px] md:p-8 md:shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+            <p className="eyebrow text-muted">Флагманский магазин</p>
+            <h2 className="mt-3 text-[30px] leading-[1.05] tracking-tight md:text-[40px]">Приходите примерить</h2>
+            <p className="mt-5 text-[16px] leading-relaxed">{ADDRESS}<br />{HOURS}</p>
+            <p className="mt-2 text-[14px] leading-relaxed text-muted">Поможем с размером и соберём образ. Заказ с сайта можно бесплатно забрать здесь и сразу примерить.</p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <a href={MAP} target="_blank" rel="noopener" className="inline-flex items-center gap-2 rounded-full bg-foreground px-5 py-2.5 text-[14px] text-background">Построить маршрут <ArrowIcon className="size-3.5" /></a>
+              <a href={PHONE.href} className="rounded-full border border-line px-5 py-2.5 text-[14px] hover:border-foreground">{PHONE.label}</a>
+              {SOCIAL.map((x) => (
+                <a key={x.id} href={x.url} target="_blank" rel="noopener" className="rounded-full border border-line px-5 py-2.5 text-[14px] hover:border-foreground">{x.name}</a>
               ))}
             </div>
           </div>
         </div>
-      </section>
-
-      {/* Реквизиты */}
-      <section className="mx-auto mt-12 max-w-[1680px] px-4 md:px-8">
-        <p className="eyebrow text-muted">Реквизиты</p>
-        <p className="mt-3 text-[14px] leading-relaxed text-muted">
-          {REQUISITES.join(" · ")} · <Link href={routes.page("offer")} className="underline underline-offset-4 hover:text-foreground">Публичная оферта</Link>
-        </p>
       </section>
 
       <JsonLd data={{
@@ -263,6 +258,7 @@ export default async function AboutPage() {
         telephone: "+79131446482",
         openingHours: "Mo-Su 12:00-21:00",
         address: { "@type": "PostalAddress", addressLocality: "Омск", streetAddress: "ул. Партизанская, 5а/8", addressCountry: "RU" },
+        geo: { "@type": "GeoCoordinates", latitude: STORE.lat, longitude: STORE.lon },
         ...(about.hero ? { image: about.hero.url } : {}),
         sameAs: SOCIAL.map((s) => s.url),
       }} />
