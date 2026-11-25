@@ -34,7 +34,7 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
       {mounted && createPortal(
         <div className="fixed inset-0 z-[60] p-3" role="dialog" aria-modal="true" aria-label="Меню">
           <div data-state={state} className="overlay absolute inset-0 bg-black/20" onClick={close} />
-          <div data-state={state} className="pop relative flex h-full flex-col overflow-y-auto rounded-[28px] bg-background p-5 shadow-[0_10px_40px_rgba(0,0,0,0.15)]">
+          <div data-state={state} className="pop glass-strong relative flex h-full flex-col overflow-y-auto rounded-[28px] p-5">
             <div className="mb-6 flex items-center justify-between">
               <div className="flex gap-2">
                 {nav.genders.map((x) => (
