@@ -110,7 +110,7 @@ export default async function HomePage() {
           <p className="eyebrow relative text-white/70">О магазине</p>
           <div className="relative">
             <p className="text-[36px] leading-[1.02] tracking-tight md:text-[60px]">Флагманский магазин в Омске</p>
-            <p className="mt-3 text-[15px] text-white/75">300+ м² в центре города · Партизанская, 5а/8 · оригинал с 2017 года</p>
+            <p className="mt-3 text-[15px] text-white/75">300+ м² в центре города · Партизанская, 5а/8 · работаем с 2017 года</p>
             <span className="glass-dark mt-6 inline-flex w-fit items-center gap-3 rounded-full px-6 py-3 text-[15px]">
               Подробнее <ArrowIcon className="size-5 transition-transform group-hover:translate-x-1" />
             </span>
