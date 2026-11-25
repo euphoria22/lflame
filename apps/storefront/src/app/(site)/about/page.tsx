@@ -43,19 +43,6 @@ const ORIGIN = [
 
 const month = (d: string | null) => (d ? new Date(d).toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(/\s*г\.$/, "") : null)
 
-/** Год на шкале истории */
-function Step({ s, plan }: { s: AboutStep; plan: boolean }) {
-  return (
-    <>
-      <p className={`text-[20px] leading-none tracking-tight ${plan ? "text-muted" : ""}`}>
-        {s.year}{plan && <span className="eyebrow ml-2 align-middle text-muted">в планах</span>}
-      </p>
-      <p className={`mt-3 text-[14px] leading-snug ${plan ? "text-muted" : ""}`}>{s.title}</p>
-      {s.text && <p className="mt-1 text-[13px] leading-snug text-muted">{s.text}</p>}
-    </>
-  )
-}
-
 /** «О магазине»: история, откуда вещи, фото магазина, бренды, адрес и реквизиты. Фото и история — из CMS */
 export default async function AboutPage() {
   const [about, items, vk] = await Promise.all([safeAbout(), getCatalog(), getVkReviews()])
@@ -138,29 +125,30 @@ export default async function AboutPage() {
         </ol>
       </section>
 
-      {/* История: шкала, годы по очереди сверху и снизу (на телефоне — списком) */}
+      {/* История: годы крупными цифрами над полосой-прогрессом; планы — контуром и пунктиром */}
       <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
         <p className="eyebrow text-muted">История</p>
         <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первых поставок до Барселоны</h2>
-        <ol className="mt-10 md:hidden">
-          {history.map((s, i) => (
-            <li key={`${s.year}-${i}`} className={`relative border-l pb-8 pl-6 last:pb-0 ${planned(s) ? "border-dashed border-muted/60" : "border-foreground"}`}>
-              <span aria-hidden className="absolute -left-px top-2 h-px w-3 bg-foreground" />
-              <Step s={s} plan={planned(s)} />
-            </li>
-          ))}
+        <ol className="mt-10 grid gap-x-2 md:mt-14" style={{ gridTemplateColumns: `repeat(${history.length}, minmax(0, 1fr))` }}>
+          {history.map((s, i) => {
+            const plan = planned(s)
+            const now = i === firstPlan - 1
+            return (
+              <li key={`${s.year}-${i}`} className="col-span-full border-t border-line py-6 first:border-t-0 md:col-span-1 md:border-t-0 md:py-0">
+                <div className="grid grid-cols-[92px_1fr] gap-4 md:block">
+                  <p className={`text-[40px] leading-none tracking-tighter md:text-[44px] xl:text-[60px] ${plan ? "year-outline" : ""}`}>{s.year}</p>
+                  <div className="md:mt-5">
+                    <div aria-hidden className={`hidden h-[3px] rounded-full md:block ${plan ? "border-t-2 border-dashed border-muted/50" : "bg-foreground"}`} />
+                    {/* «Сейчас» и «В планах»; у прошедших лет — пустая строка, чтобы заголовки стояли ровно */}
+                    <p className={`eyebrow text-muted md:mt-4 ${now || plan ? "" : "hidden md:block"}`}>{now ? "Сейчас" : plan ? "В планах" : "\u00a0"}</p>
+                    <p className={`mt-1 text-[16px] leading-snug tracking-tight md:text-[17px] ${plan ? "text-muted" : ""}`}>{s.title}</p>
+                    {s.text && <p className="mt-1.5 text-[13px] leading-snug text-muted md:pr-4">{s.text}</p>}
+                  </div>
+                </div>
+              </li>
+            )
+          })}
         </ol>
-        <div className="mt-14 hidden md:grid" style={{ gridTemplateColumns: `repeat(${history.length}, minmax(0, 1fr))` }}>
-          {history.map((s, i) => (
-            <div key={`${s.year}-${i}`} className={`relative ${i % 2 ? "pt-7" : "self-end pb-7"}`} style={{ gridColumn: i + 1, gridRow: i % 2 ? 3 : 1 }}>
-              <span aria-hidden className={`absolute left-0 h-3 w-px ${planned(s) ? "bg-muted" : "bg-foreground"} ${i % 2 ? "top-0" : "bottom-0"}`} />
-              {/* Текст шире своей колонки: соседний год в этом ряду — через одну */}
-              <div className={i < history.length - 2 ? "w-[185%] pr-8" : "pr-4"}><Step s={s} plan={planned(s)} /></div>
-            </div>
-          ))}
-          <div aria-hidden className="h-px bg-foreground" style={{ gridColumn: `1 / ${firstPlan + 1}`, gridRow: 2 }} />
-          {firstPlan < history.length && <div aria-hidden className="border-t border-dashed border-muted" style={{ gridColumn: `${firstPlan + 1} / -1`, gridRow: 2 }} />}
-        </div>
       </section>
 
       {/* Фото магазина */}
