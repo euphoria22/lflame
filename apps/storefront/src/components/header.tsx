@@ -9,10 +9,11 @@ import { SearchIcon, UserIcon } from "./icons"
 import { Logo } from "./logo"
 import { MegaItem, MegaLink, MegaMenu } from "./mega-menu"
 import { MobileMenu } from "./mobile-menu"
+import { HeaderShell } from "./header-shell"
 import { getNav, type NavTile } from "./nav-data"
 
 /**
- * Шапка: плавающая «стеклянная» капсула. Меню — серверный HTML со ссылками,
+ * Шапка: плавающая «стеклянная» капсула (на главной вверху — прозрачная поверх видео, см. HeaderShell). Меню — серверный HTML со ссылками,
  * доступно без JavaScript (ТЗ, п. 7.12); выпадающие панели открываются по наведению и фокусу.
  */
 /** Плитка с фото в меню (как у Brandshop): фото 3:4 и подпись капслоком. */
@@ -39,10 +40,10 @@ export function HeaderView({ nav }: { nav: Awaited<ReturnType<typeof getNav>> })
   const link = "px-3 py-2 text-[13px] hover:opacity-60 group-data-[open=true]:opacity-60 transition-opacity"
 
   return (
-    <header className="fixed inset-x-0 top-[var(--bar-offset,var(--bar,0px))] z-50 px-3 pt-3 transition-[top] duration-300 md:px-4">
+    <HeaderShell>
       <div className="relative mx-auto flex h-14 max-w-[1680px] items-center justify-between px-3 md:px-5">
-        {/* Стекло — отдельным слоем: иначе у вложенных панелей не работает размытие фона */}
-        <div aria-hidden className="glass pointer-events-none absolute inset-0 -z-10 rounded-full" />
+        {/* Стекло — отдельным слоем: иначе у вложенных панелей не работает размытие фона. Над баннером главной — скрыто */}
+        <div aria-hidden className="glass pointer-events-none absolute inset-0 -z-10 rounded-full transition-opacity duration-300 group-data-[over=true]/hdr:opacity-0" />
         <div className="flex items-center md:hidden">
           <MobileMenu nav={nav} />
         </div>
@@ -99,6 +100,6 @@ export function HeaderView({ nav }: { nav: Awaited<ReturnType<typeof getNav>> })
           <CartButton />
         </div>
       </div>
-    </header>
+    </HeaderShell>
   )
 }

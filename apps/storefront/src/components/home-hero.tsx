@@ -41,8 +41,9 @@ export function HomeHeroBlock({ hero, picks }: { hero: HomeHero | null; picks: R
   // Видео: сначала показываем фото-обложку (лёгкое, это и есть «первая отрисовка»), видео подгружается после
   const video = hero.video && hero.video.type !== "image/gif" ? hero.video : null
   return (
-    <section className="px-2 md:px-4">
-      <div className="relative h-[min(78vh,640px)] min-h-[440px] overflow-hidden rounded-[28px] bg-surface md:h-[min(64vh,640px)] xl:h-[min(72vh,760px)] 2xl:h-[min(78vh,880px)]">
+    // На весь экран: от края до края и во всю высоту окна, под прозрачной шапкой (её место в отступе страницы — 84px)
+    <section className="-mt-[84px]" data-fullscreen-hero>
+      <div className="relative h-[calc(100svh-var(--bar,0px))] min-h-[520px] overflow-hidden bg-surface">
         {/* Отдельное фото для телефона, если загружено */}
         {video ? (
           <Image src={hero.image.url} alt={hero.image.alt || hero.title || ""} fill priority sizes="100vw" className={`object-cover ${pos}`} />
@@ -63,7 +64,9 @@ export function HomeHeroBlock({ hero, picks }: { hero: HomeHero | null; picks: R
         ))}
         {/* Затемнение снизу для читаемости белого текста */}
         {light && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/35 to-transparent" aria-hidden />}
-        <div className="absolute inset-x-5 bottom-5 flex flex-col gap-4 md:inset-x-10 md:bottom-10 md:flex-row md:items-end md:justify-between">
+        {/* Затемнение сверху — белые логотип и меню читаются на любом видео */}
+        <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/35 to-transparent" aria-hidden />
+        <div className="absolute inset-x-5 bottom-8 flex flex-col gap-4 md:inset-x-8 md:bottom-12 md:flex-row md:items-end md:justify-between">
           {(hero.eyebrow || hero.title) && (
             <div className={light ? "text-white" : "text-foreground"}>
               {hero.eyebrow && <p className="eyebrow opacity-80">{hero.eyebrow}</p>}
