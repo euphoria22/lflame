@@ -285,13 +285,15 @@ export async function sizeChartFor(p: { gender: string; category: string | null;
 
 /* ---------- Страница «О магазине» ---------- */
 
-export type AboutStep = { year: string; title: string; text: string | null; image: Media | null }
+export type AboutStep = { year: string; title: string; text: string | null }
+export type AboutReview = { id: string; text: string; name: string | null; source: "vk" | "yandex" | "2gis"; date: string | null }
 export type MapRating = { rating: number | null; count: number | null; url: string | null }
-export type AboutPage = { hero: Media | null; lead: string | null; timeline: AboutStep[]; gallery: { image: Media; caption: string | null }[]; yandex: MapRating; gis: MapRating }
+export type AboutPage = { hero: Media | null; lead: string | null; timeline: AboutStep[]; gallery: { image: Media; caption: string | null }[]; reviews: AboutReview[]; yandex: MapRating; gis: MapRating }
 
 type RawAbout = {
   hero?: RawMedia | null; lead?: string | null
-  timeline?: { year?: string; title?: string; text?: string | null; image?: RawMedia | null }[] | null
+  timeline?: { year?: string; title?: string; text?: string | null }[] | null
+  reviews?: { id?: string; text?: string; name?: string | null; source?: string | null; date?: string | null }[] | null
   gallery?: { image?: RawMedia | null; caption?: string | null }[] | null
   yandexRating?: number | null; yandexCount?: number | null; yandexUrl?: string | null
   gisRating?: number | null; gisCount?: number | null; gisUrl?: string | null
@@ -311,7 +313,11 @@ export async function getAbout(): Promise<AboutPage> {
     hero: media(g.hero, "large"),
     lead: g.lead?.trim() || null,
     timeline: (g.timeline ?? []).filter((s) => s.year && s.title).map((s) => ({
-      year: String(s.year), title: String(s.title), text: s.text?.trim() || null, image: media(s.image, "card"),
+      year: String(s.year), title: String(s.title), text: s.text?.trim() || null,
+    })),
+    reviews: (g.reviews ?? []).filter((r) => r.text?.trim()).map((r, i) => ({
+      id: r.id ?? String(i), text: r.text!.trim(), name: r.name?.trim() || null,
+      source: r.source === "yandex" || r.source === "2gis" ? r.source : "vk", date: r.date ?? null,
     })),
     gallery: (g.gallery ?? []).flatMap((x) => {
       const image = media(x.image, "large")
@@ -326,6 +332,6 @@ export async function safeAbout(): Promise<AboutPage> {
   try {
     return await getAbout()
   } catch {
-    return { hero: null, lead: null, timeline: [], gallery: [], yandex: { rating: null, count: null, url: YANDEX_URL }, gis: { rating: null, count: null, url: GIS_URL } }
+    return { hero: null, lead: null, timeline: [], gallery: [], reviews: [], yandex: { rating: null, count: null, url: YANDEX_URL }, gis: { rating: null, count: null, url: GIS_URL } }
   }
 }

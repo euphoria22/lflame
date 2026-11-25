@@ -4,7 +4,7 @@ import { revalidateStorefront } from "../lib/revalidate"
 
 /**
  * Страница «О магазине»: фото магазина, история по годам, оценки на картах, галерея интерьера.
- * Отзывы из ВКонтакте сайт забирает сам (бэкенд, lib/vk/reviews.ts).
+ * Отзывы — вписанные здесь; если пусто — последние из обсуждения ВКонтакте (бэкенд, lib/vk/reviews.ts).
  * Пустые поля — на сайте стартовые тексты (история 2017 → 2025), без фото блоки просто не показываются.
  */
 export const About: GlobalConfig = {
@@ -23,12 +23,11 @@ export const About: GlobalConfig = {
     },
     {
       name: "timeline", type: "array", label: "История", labels: { singular: "Год", plural: "Годы" },
-      admin: { description: "Пусто — стандартная история 2017–2027. Фото у года необязательно. Год позже текущего показывается как «в планах»" },
+      admin: { description: "Пусто — стандартная история 2017–2027. Год позже текущего показывается как «в планах»" },
       fields: [
         { name: "year", type: "text", label: "Год", required: true, maxLength: 12 },
         { name: "title", type: "text", label: "Заголовок", required: true, maxLength: 60 },
         { name: "text", type: "textarea", label: "Текст", maxLength: 300 },
-        { name: "image", type: "upload", relationTo: "media", label: "Фото (необязательно)" },
       ],
     },
     {
@@ -45,6 +44,24 @@ export const About: GlobalConfig = {
         { name: "gisRating", type: "number", label: "Оценка в 2ГИС", min: 1, max: 5, admin: { step: 0.1, width: "33%" } },
         { name: "gisCount", type: "number", label: "Отзывов в 2ГИС", min: 0, admin: { width: "33%" } },
         { name: "gisUrl", type: "text", label: "Ссылка на 2ГИС", defaultValue: "https://2gis.ru/omsk/firm/70000001092470721", admin: { width: "34%" } },
+      ],
+    },
+    {
+      name: "reviews", type: "array", label: "Отзывы покупателей", labels: { singular: "Отзыв", plural: "Отзывы" }, maxRows: 12,
+      admin: { description: "Скопируйте 3–6 лучших отзывов из ВКонтакте, Яндекс Карт или 2ГИС. Пусто — последние отзывы из обсуждения ВКонтакте (если ВКонтакте подключён в админке магазина)" },
+      fields: [
+        { name: "text", type: "textarea", label: "Текст отзыва", required: true, maxLength: 1200 },
+        {
+          type: "row",
+          fields: [
+            { name: "name", type: "text", label: "Имя", maxLength: 40, admin: { width: "34%", description: "Например «Анна С.»" } },
+            {
+              name: "source", type: "select", label: "Откуда", defaultValue: "vk", admin: { width: "33%" },
+              options: [{ label: "ВКонтакте", value: "vk" }, { label: "Яндекс Карты", value: "yandex" }, { label: "2ГИС", value: "2gis" }],
+            },
+            { name: "date", type: "date", label: "Дата", admin: { width: "33%", date: { pickerAppearance: "monthOnly", displayFormat: "MM.yyyy" } } },
+          ],
+        },
       ],
     },
     {

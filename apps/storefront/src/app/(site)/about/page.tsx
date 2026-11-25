@@ -27,12 +27,12 @@ const REQUISITES = ["ИП Парфенов Алексей Дмитриевич",
 
 /** История по умолчанию — пока в CMS («Страница „О магазине“») не заполнена своя */
 const HISTORY: AboutStep[] = [
-  { year: "2017", title: "Начало", text: "Начали возить оригинальные вещи мировых брендов — напрямую и через проверенных партнёров.", image: null },
-  { year: "2021", title: "Первый магазин и сайт", text: "Открыли первую точку в Омске и запустили сайт магазина.", image: null },
-  { year: "2023", title: "ТЦ «Миллениум»", text: "Переехали в торговый центр «Миллениум»: больше места и больше вещей в наличии.", image: null },
-  { year: "2025", title: "Флагшип-магазин", text: "Открыли основной магазин — больше 300 м² на Партизанской, 5а/8.", image: null },
-  { year: "2026", title: "Новый сайт", text: "Полностью обновили сайт и бренд-лист.", image: null },
-  { year: "2027", title: "Барселона", text: "Новый магазин в Барселоне, больше брендов и шире ассортимент.", image: null },
+  { year: "2017", title: "Начало", text: "Начали возить оригинальные вещи мировых брендов — напрямую и через проверенных партнёров." },
+  { year: "2021", title: "Первый магазин и сайт", text: "Открыли первую точку в Омске и запустили сайт магазина." },
+  { year: "2023", title: "ТЦ «Миллениум»", text: "Переехали в торговый центр «Миллениум»: больше места и больше вещей в наличии." },
+  { year: "2025", title: "Флагшип-магазин", text: "Открыли основной магазин — больше 300 м² на Партизанской, 5а/8." },
+  { year: "2026", title: "Новый сайт", text: "Полностью обновили сайт и бренд-лист." },
+  { year: "2027", title: "Барселона", text: "Новый магазин в Барселоне, больше брендов и шире ассортимент." },
 ]
 
 const ORIGIN = [
@@ -40,6 +40,21 @@ const ORIGIN = [
   ["Склады партнёров", "Остальное — со складов партнёров, которым доверяем и с которыми работаем годами."],
   ["Легальные поставки", "Все поставки официальные. Подделок и «реплик» у нас нет и не будет."],
 ]
+
+const month = (d: string | null) => (d ? new Date(d).toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(/\s*г\.$/, "") : null)
+
+/** Год на шкале истории */
+function Step({ s, plan }: { s: AboutStep; plan: boolean }) {
+  return (
+    <>
+      <p className={`text-[20px] leading-none tracking-tight ${plan ? "text-muted" : ""}`}>
+        {s.year}{plan && <span className="eyebrow ml-2 align-middle text-muted">в планах</span>}
+      </p>
+      <p className={`mt-3 text-[14px] leading-snug ${plan ? "text-muted" : ""}`}>{s.title}</p>
+      {s.text && <p className="mt-1 text-[13px] leading-snug text-muted">{s.text}</p>}
+    </>
+  )
+}
 
 /** «О магазине»: история, откуда вещи, фото магазина, бренды, адрес и реквизиты. Фото и история — из CMS */
 export default async function AboutPage() {
@@ -57,8 +72,13 @@ export default async function AboutPage() {
   // Годы позже текущего — планы: показываем светлее, с пометкой «в планах»
   const thisYear = new Date().getFullYear()
   const planned = (s: AboutStep) => Number.parseInt(s.year, 10) > thisYear
-  const cols = history.length >= 6 ? "md:grid-cols-3 xl:grid-cols-6" : history.length === 5 ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-4"
-  const reviews = vk?.items.slice(0, 6) ?? []
+  // Шкала сплошная до последнего прошедшего года, дальше — пунктир
+  const firstPlan = history.findIndex(planned) < 0 ? history.length : history.findIndex(planned)
+  // Отзывы, вписанные в CMS; если их нет — последние из обсуждения ВКонтакте
+  const SOURCE = { vk: "ВКонтакте", yandex: "Яндекс Карты", "2gis": "2ГИС" } as const
+  const reviews = about.reviews.length
+    ? about.reviews.slice(0, 6).map((r) => ({ id: r.id, text: r.text, sign: [r.name, SOURCE[r.source], month(r.date)].filter(Boolean).join(" · ") }))
+    : (vk?.items ?? []).slice(0, 6).map((r) => ({ id: String(r.id), text: r.text, sign: [r.name, "ВКонтакте", month(r.date)].filter(Boolean).join(" · ") }))
   const maps: { name: string; r: MapRating; hint: string }[] = [
     { name: "Яндекс Карты", r: about.yandex, hint: "Отзывы на Яндекс Картах" },
     { name: "2ГИС", r: about.gis, hint: "Отзывы в 2ГИС" },
@@ -118,29 +138,29 @@ export default async function AboutPage() {
         </ol>
       </section>
 
-      {/* История */}
+      {/* История: шкала, годы по очереди сверху и снизу (на телефоне — списком) */}
       <section className="mx-auto mt-20 max-w-[1680px] px-4 md:mt-28 md:px-8">
         <p className="eyebrow text-muted">История</p>
         <h2 className="mt-4 text-[28px] leading-tight tracking-tight md:text-[40px]">От первых поставок до Барселоны</h2>
-        <ol className={`mt-10 grid gap-x-6 md:gap-y-12 ${cols}`}>
-          {history.map((s, i) => {
-            const plan = planned(s)
-            const now = !plan && !history.slice(i + 1).some((x) => !planned(x))
-            return (
-            <li key={`${s.year}-${i}`} className={`relative border-l pb-10 pl-6 md:border-l-0 md:border-t md:pb-0 md:pl-0 md:pt-8 ${plan ? "border-dashed border-muted/50" : "border-line"}`}>
-              <span aria-hidden className={`absolute -left-[5px] top-1.5 size-[9px] rounded-full md:-top-[5px] md:left-0 ${now ? "bg-foreground" : plan ? "border border-dashed border-muted bg-background" : "border border-foreground bg-background"}`} />
-              <p className="font-mono text-[13px] text-muted">{s.year}{plan && <span className="ml-2 rounded-full border border-line px-2 py-0.5 text-[10px] uppercase tracking-wide">в планах</span>}</p>
-              <h3 className={`mt-2 text-[22px] leading-tight tracking-tight md:text-[24px] ${plan ? "text-muted" : ""}`}>{s.title}</h3>
-              {s.text && <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-muted">{s.text}</p>}
-              {s.image && (
-                <div className="relative mt-6 aspect-[4/3] overflow-hidden rounded-[22px] md:aspect-[4/5] bg-surface">
-                  <FadeImage src={s.image.url} alt={s.image.alt || s.title} fill sizes="(min-width: 1280px) 16vw, (min-width: 768px) 33vw, 100vw" className="object-cover" />
-                </div>
-              )}
+        <ol className="mt-10 md:hidden">
+          {history.map((s, i) => (
+            <li key={`${s.year}-${i}`} className={`relative border-l pb-8 pl-6 last:pb-0 ${planned(s) ? "border-dashed border-muted/60" : "border-foreground"}`}>
+              <span aria-hidden className="absolute -left-px top-2 h-px w-3 bg-foreground" />
+              <Step s={s} plan={planned(s)} />
             </li>
-            )
-          })}
+          ))}
         </ol>
+        <div className="mt-14 hidden md:grid" style={{ gridTemplateColumns: `repeat(${history.length}, minmax(0, 1fr))` }}>
+          {history.map((s, i) => (
+            <div key={`${s.year}-${i}`} className={`relative ${i % 2 ? "pt-7" : "self-end pb-7"}`} style={{ gridColumn: i + 1, gridRow: i % 2 ? 3 : 1 }}>
+              <span aria-hidden className={`absolute left-0 h-3 w-px ${planned(s) ? "bg-muted" : "bg-foreground"} ${i % 2 ? "top-0" : "bottom-0"}`} />
+              {/* Текст шире своей колонки: соседний год в этом ряду — через одну */}
+              <div className={i < history.length - 2 ? "w-[185%] pr-8" : "pr-4"}><Step s={s} plan={planned(s)} /></div>
+            </div>
+          ))}
+          <div aria-hidden className="h-px bg-foreground" style={{ gridColumn: `1 / ${firstPlan + 1}`, gridRow: 2 }} />
+          {firstPlan < history.length && <div aria-hidden className="border-t border-dashed border-muted" style={{ gridColumn: `${firstPlan + 1} / -1`, gridRow: 2 }} />}
+        </div>
       </section>
 
       {/* Фото магазина */}
@@ -189,7 +209,7 @@ export default async function AboutPage() {
             {reviews.map((r) => (
               <li key={r.id} className="flex flex-col justify-between gap-6 rounded-[22px] border border-line p-6 md:p-8">
                 <p className="line-clamp-[8] whitespace-pre-line text-[15px] leading-relaxed">{r.text}</p>
-                <p className="eyebrow text-muted">{r.name} · {new Date(r.date).toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(/\s*г\.$/, "")}</p>
+                <p className="eyebrow text-muted">{r.sign}</p>
               </li>
             ))}
           </ul>
