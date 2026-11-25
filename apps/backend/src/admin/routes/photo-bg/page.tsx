@@ -1,6 +1,6 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { Photo } from "@medusajs/icons"
-import { Badge, Button, Container, Heading, Input, Text, toast } from "@medusajs/ui"
+import { Badge, Button, Checkbox, Container, Heading, Input, Label, Switch, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
 
 /** Фон первого фото товаров: что заменено (с возможностью вернуть оригинал) и что нужно проверить руками */
@@ -25,6 +25,84 @@ const Thumb = ({ src, label }: { src: string | null; label?: string }) => (
     {label && <Text size="xsmall" className="text-ui-fg-subtle">{label}</Text>}
   </div>
 )
+
+type Settings = { bg: string; width: number; height: number; align: boolean; cut: boolean; crop: boolean; allPhotos: boolean; skipCategories: string[]; skipBrands: string[]; rev: number }
+type Ref = { handle: string; name: string }
+
+/** Настройки: размер вещи, фон, что делать и что не трогать */
+function SettingsBlock({ onChange }: { onChange: () => void }) {
+  const [s, setS] = useState<Settings | null>(null)
+  const [cats, setCats] = useState<Ref[]>([])
+  const [brands, setBrands] = useState<Ref[]>([])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api<{ settings: Settings; categories: Ref[]; brands: Ref[] }>("/admin/photo-bg/settings")
+      .then((d) => { setS(d.settings); setCats(d.categories); setBrands(d.brands) }).catch((e) => toast.error(e.message))
+  }, [])
+  if (!s) return null
+  const set = (patch: Partial<Settings>) => setS({ ...s, ...patch })
+  const toggle = (key: "skipCategories" | "skipBrands", h: string) => set({ [key]: s[key].includes(h) ? s[key].filter((x) => x !== h) : [...s[key], h] })
+  const save = async (redo: boolean) => {
+    if (redo && !window.confirm("Все фото (кроме изменённых вручную) обработаются заново из оригиналов по этим настройкам, когда вы нажмёте «Проверить сейчас». Это может занять несколько часов. Продолжить?")) return
+    setBusy(true)
+    try {
+      const r = await api<{ settings: Settings }>("/admin/photo-bg/settings", { ...s, redo })
+      setS(r.settings); onChange()
+      toast.success(redo ? "Сохранено — теперь нажмите «Проверить сейчас»" : "Настройки сохранены")
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  const pct = (v: number) => Math.round(v * 100)
+  const sw = (key: "align" | "cut" | "crop" | "allPhotos", label: string, hint: string) => (
+    <div className="flex items-start gap-3">
+      <Switch id={`s-${key}`} checked={s[key]} onCheckedChange={(v) => set({ [key]: v })} />
+      <div><Label htmlFor={`s-${key}`}>{label}</Label><Text size="xsmall" className="text-ui-fg-subtle">{hint}</Text></div>
+    </div>
+  )
+  const box = (key: "skipCategories" | "skipBrands", items: Ref[]) => (
+    <div className="mt-2 grid max-h-56 grid-cols-2 gap-x-4 gap-y-1.5 overflow-y-auto rounded-md border border-ui-border-base p-3 md:grid-cols-3">
+      {items.map((x) => (
+        <label key={x.handle} className="flex items-center gap-2 text-sm">
+          <Checkbox checked={s[key].includes(x.handle)} onCheckedChange={() => toggle(key, x.handle)} /> {x.name}
+        </label>
+      ))}
+    </div>
+  )
+  return (
+    <Container className="p-0">
+      <details>
+        <summary className="cursor-pointer px-6 py-4"><Heading level="h2" className="inline">Настройки</Heading> <Text size="small" className="inline text-ui-fg-subtle">— размер вещи, фон, что обрабатывать</Text></summary>
+        <div className="flex flex-col gap-6 border-t border-ui-border-base px-6 py-5">
+          <div className="grid max-w-2xl grid-cols-3 gap-4">
+            <div><Label htmlFor="s-w">Ширина вещи, % кадра</Label><Input id="s-w" type="number" min={40} max={95} value={pct(s.width)} onChange={(e) => set({ width: Number(e.target.value) / 100 })} /></div>
+            <div><Label htmlFor="s-h">Высота вещи, % кадра</Label><Input id="s-h" type="number" min={40} max={95} value={pct(s.height)} onChange={(e) => set({ height: Number(e.target.value) / 100 })} /></div>
+            <div><Label htmlFor="s-bg">Цвет фона</Label><Input id="s-bg" value={`#${s.bg}`} onChange={(e) => set({ bg: e.target.value.replace("#", "") })} /></div>
+          </div>
+          <Text size="xsmall" className="-mt-4 text-ui-fg-subtle">Вещь вписывается в эти доли кадра 3:4 — одинаково для одежды и аксессуаров. Сейчас у фотографа: 80% ширины и 72% высоты.</Text>
+          <div className="grid gap-4 md:grid-cols-2">
+            {sw("align", "Фото фотографа — к общей сетке", "Фон не вырезается: всё фото целиком масштабируется, вещь — в размер выше и по центру")}
+            {sw("cut", "Заменять фон другого цвета", "Однотонный белый, бежевый и т. п. фон заменяет нейросеть на цвет выше")}
+            {sw("crop", "Фото на модели — обрезать до 3:4", "Фон не трогается, только обрезка по центру")}
+            {sw("allPhotos", "Обрабатывать все фото товара", "Выключено — только первое фото, остальные остаются оригиналами")}
+          </div>
+          <div>
+            <Label>Не трогать категории</Label>
+            <Text size="xsmall" className="text-ui-fg-subtle">Фото товаров этих категорий остаются оригиналами (изменённые раньше — вернутся). Обувь узнаём ещё и по названию.</Text>
+            {box("skipCategories", cats)}
+          </div>
+          <div>
+            <Label>Не трогать бренды</Label>
+            {box("skipBrands", brands)}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="small" isLoading={busy} onClick={() => save(false)}>Сохранить</Button>
+            <Button size="small" variant="secondary" disabled={busy} onClick={() => save(true)}>Сохранить и переделать все фото</Button>
+          </div>
+          <Text size="xsmall" className="-mt-4 text-ui-fg-subtle">«Сохранить» — новые настройки действуют для следующих проверок. «Переделать все» — уже обработанные фото пересчитаются из оригиналов при следующем «Проверить сейчас» (изменённые вручную не трогаем).</Text>
+        </div>
+      </details>
+    </Container>
+  )
+}
 
 type Photo = { index: number; url: string; original: string | null; manual: boolean }
 type Found = { id: string; title: string; handle: string; photos: Photo[] }
@@ -122,6 +200,8 @@ const PhotoBgPage = () => {
           <span>Проверить вручную: <b>{d.review.length}</b></span>
         </div>
       </Container>
+
+      <SettingsBlock onChange={load} />
 
       <ManualReplace />
 

@@ -1,7 +1,7 @@
 """
 Фото товаров как у фотографа (сервис внутри сервера, наружу не открыт): фон #eaeaea, пропорция 3:4, вещь по центру.
 Запускается только из админки (кнопка «Проверить сейчас»), сам по расписанию не работает.
-POST /process?kind=clothes|small[&rest=1][&force=1] — тело: картинка (jpg/png/webp). Ответ — JSON:
+POST /process?kind=clothes|small[&rest=1][&force=1][&bg=eaeaea&w=0.8&h=0.72&align=1&cut=1&crop=1] — настройки из админки; тело: картинка (jpg/png/webp). Ответ — JSON:
   action: skip    — фото уже на фоне фотографа (или на модели и уже 3:4): ничего не меняем
           align   — фон фотографа: фон не вырезаем, всё фото целиком масштабируем и сдвигаем — вещь в стандартный размер
                     и по центру (где вещь, находит нейросеть), недостающий фон продолжаем по краям, 3:4
@@ -14,13 +14,14 @@ POST /process?kind=clothes|small[&rest=1][&force=1] — тело: картинк
 """
 import base64, io, json, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs
 
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageFilter, ImageOps
 from rembg import new_session, remove
 
-BG = tuple(int(os.environ.get("PHOTO_BG", "eaeaea")[i:i + 2], 16) for i in (0, 2, 4))
+BG = DEFAULT_BG = tuple(int(os.environ.get("PHOTO_BG", "eaeaea")[i:i + 2], 16) for i in (0, 2, 4))
 RATIO = 3 / 4
 MAX_H = 2000
 # Сайт важнее: нейросеть берёт не больше PHOTO_THREADS ядер и не держит лишнюю память между фото
@@ -80,7 +81,8 @@ def crop(im: Image.Image) -> Image.Image:
 
 # Размер вещи в кадре — одинаковый для одежды и аксессуаров (обувь, шапки и сумки не уменьшаем):
 # до 80% ширины и 72% высоты кадра
-SIZE = {"clothes": (0.80, 0.72), "small": (0.80, 0.72)}
+DEFAULT_SIZE = (0.80, 0.72)
+SIZE = {"clothes": DEFAULT_SIZE, "small": DEFAULT_SIZE}
 
 
 def place(item: Image.Image, im: Image.Image, kind: str) -> Image.Image:
@@ -144,7 +146,8 @@ def align(im: Image.Image, kind: str):
     return out
 
 
-def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "clothes") -> dict:
+def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "clothes",
+            align_on: bool = True, cut_on: bool = True, crop_on: bool = True) -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     bgc, sd, far, spread = border_stats(im)
     ratio_ok = abs(im.width / im.height - RATIO) < 0.004
@@ -160,22 +163,40 @@ def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "c
     # Крупный план (вещь упирается в край кадра) не уменьшаем — только дополняем фоном до 3:4
     photographer = sd < 6 and float(np.abs(bgc - np.array(BG)).max()) <= 8 and far < 0.5
     if photographer:
-        if far < 0.02:
+        if far < 0.02 and align_on:
             res = align(im, kind)
             if res is not None:
                 return {"action": "align", "image": to_jpeg(res)}
         return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
     # Студийное фото на другом однотонном фоне (край кадра — один фон, вещь в край не упирается) — нейросеть
     studio = far < 0.02 and bgc.mean() > 140
-    if studio:
+    if studio and cut_on:
         res, why = cut(im, bgc, spread, kind)
         if res is not None:
             return {"action": "cut", "image": to_jpeg(res)}
         if not rest:
             return {"action": "review", "reason": why}
         return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
-    # Модель, интерьер, улица: фон не трогаем, только 3:4
-    return {"action": "skip"} if ratio_ok else {"action": "crop", "image": to_jpeg(crop(im))}
+    if studio:
+        # Замена фона выключена в настройках — только 3:4, фон продолжаем по краям
+        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
+    # Модель, интерьер, улица: фон не трогаем, только 3:4 (если обрезка включена)
+    if ratio_ok or not crop_on:
+        return {"action": "skip"}
+    return {"action": "crop", "image": to_jpeg(crop(im))}
+
+
+def apply_settings(q: dict) -> None:
+    """Настройки из админки на этот запрос: цвет фона и размер вещи (сервис обрабатывает фото по одному)"""
+    global BG, SIZE
+    bg = q.get("bg", ["eaeaea"])[0]
+    BG = tuple(int(bg[i:i + 2], 16) for i in (0, 2, 4)) if len(bg) == 6 and all(c in "0123456789abcdefABCDEF" for c in bg) else DEFAULT_BG
+    try:
+        w = min(0.95, max(0.4, float(q.get("w", [DEFAULT_SIZE[0]])[0])))
+        h = min(0.95, max(0.4, float(q.get("h", [DEFAULT_SIZE[1]])[0])))
+    except ValueError:
+        w, h = DEFAULT_SIZE
+    SIZE = {"clothes": (w, h), "small": (w, h)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -190,7 +211,12 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < n <= 30_000_000:
             self.send_response(413); self.end_headers(); return
         try:
-            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, rest="rest=1" in query or "mode=ratio" in query, kind="small" if "kind=small" in query else "clothes")).encode()
+            q = parse_qs(query)
+            apply_settings(q)
+            flag = lambda k: q.get(k, ["1"])[0] != "0"
+            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, rest="rest=1" in query or "mode=ratio" in query,
+                                      kind="small" if "kind=small" in query else "clothes",
+                                      align_on=flag("align"), cut_on=flag("cut"), crop_on=flag("crop"))).encode()
             self.send_response(200)
         except Exception as e:  # битая картинка и т. п.
             body = json.dumps({"action": "review", "reason": f"не удалось открыть фото: {e}"[:200]}).encode()
