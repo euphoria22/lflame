@@ -5,8 +5,9 @@ import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { routes } from "@/lib/routes"
-import { CloseIcon, MenuIcon } from "./icons"
+import { CloseIcon, HeartIcon, MenuIcon, UserIcon } from "./icons"
 import type { NavBrand, NavGender } from "./nav-data"
+import { useFavoritesOptional } from "./favorites-context"
 import { usePresence } from "./use-presence"
 
 /** Мобильное меню: стеклянная панель на весь экран. */
@@ -14,6 +15,7 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState(nav.genders[0]?.slug)
   const { mounted, state } = usePresence(open, 200)
+  const favCount = useFavoritesOptional()?.list.length ?? 0
 
   useEffect(() => {
     document.documentElement.style.overflow = open ? "hidden" : ""
@@ -42,7 +44,15 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
                   </button>
                 ))}
               </div>
-              <button type="button" aria-label="Закрыть" onClick={close} className="rounded-full p-2 hover:bg-black/5"><CloseIcon className="size-6" /></button>
+              {/* Избранное и кабинет — иконками рядом с крестиком; на сердечке — сколько вещей в избранном */}
+              <div className="flex items-center gap-1">
+                <Link onClick={close} href={routes.favorites()} aria-label={favCount ? `Избранное: ${favCount}` : "Избранное"} className="relative rounded-full p-2 hover:bg-black/5">
+                  <HeartIcon className="size-[22px]" />
+                  {favCount > 0 && <span className="absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-foreground px-1 text-[10px] text-background">{favCount}</span>}
+                </Link>
+                <Link onClick={close} href={routes.account()} aria-label="Личный кабинет" className="rounded-full p-2 hover:bg-black/5"><UserIcon className="size-[22px]" /></Link>
+                <button type="button" aria-label="Закрыть" onClick={close} className="rounded-full p-2 hover:bg-black/5"><CloseIcon className="size-6" /></button>
+              </div>
             </div>
             {g && (
               <ul className="space-y-1 text-[22px] leading-tight">
@@ -61,10 +71,6 @@ export function MobileMenu({ nav }: { nav: { genders: NavGender[]; brands: NavBr
               ))}
             </ul>
             <Link onClick={close} href={routes.brands()} className="pill mt-4 self-start">Все бренды</Link>
-            <div className="mt-auto flex gap-4 pt-8 text-[14px]">
-              <Link onClick={close} href={routes.account()}>Личный кабинет</Link>
-              <Link onClick={close} href={routes.favorites()}>Избранное</Link>
-            </div>
           </div>
         </div>,
         document.body

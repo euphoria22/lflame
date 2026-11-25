@@ -6,7 +6,8 @@ import { ArrowIcon } from "@/components/icons"
 import { ProductRail } from "@/components/product-rail"
 import { HomeBlog } from "@/components/home-blog"
 import { HomeHeroBlock } from "@/components/home-hero"
-import { safeHomeHero } from "@/lib/blog"
+import { FadeImage } from "@/components/fade-image"
+import { safeAbout, safeHomeHero } from "@/lib/blog"
 import { getCatalog, getSort } from "@/lib/catalog"
 import { discountPercent, plural } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
@@ -46,7 +47,9 @@ const popular = (items: CatalogItem[], sort: SortData | null) => smartOrder(item
  * Баннеры и блоки будут управляться из CMS (ТЗ, п. 9); пока изображения берутся из каталога.
  */
 export default async function HomePage() {
-  const [items, hero, sort] = await Promise.all([getCatalog(), safeHomeHero(), getSort()])
+  const [items, hero, sort, about] = await Promise.all([getCatalog(), safeHomeHero(), getSort(), safeAbout()])
+  // Фото для блока «О магазине»: главное фото страницы магазина или первое из галереи
+  const storePhoto = about.hero ?? about.gallery[0]?.image ?? null
   const all = scopeItems(items, {})
   const fresh = scopeItems(items, { onlyNew: true }).sort((a, b) => b.created_at.localeCompare(a.created_at))
   // Популярное — первые 6 по умной сортировке; в «Новых поступлениях» ниже их не повторяем
@@ -95,18 +98,34 @@ export default async function HomePage() {
         <HomeBlog />
       </Suspense>
 
-      {/* Outlet: вещи с небольшими дефектами */}
-      {outlet.length > 0 && (
-        <section className="mt-20 px-2 md:px-4">
-          <Link href={routes.outlet()} className="group relative flex min-h-[320px] flex-col justify-between overflow-hidden rounded-[28px] bg-foreground p-8 text-background md:min-h-[420px] md:p-14">
-            <p className="eyebrow text-background/60">{outlet.length} {plural(outlet.length, ["вещь", "вещи", "вещей"])} с небольшими дефектами</p>
-            <p className="text-[64px] font-medium leading-none tracking-tighter md:text-[160px]">Outlet{maxOff ? <span className="text-background/40"> −{maxOff}%</span> : null}</p>
-            <span className="glass-dark inline-flex w-fit items-center gap-3 rounded-full px-6 py-3 text-[15px]">
+      {/* О магазине (фото зала из CMS) и Outlet — рядом, Outlet компактнее */}
+      <section className={`mt-20 grid gap-2 px-2 md:px-4 ${outlet.length ? "md:grid-cols-[1.5fr_1fr]" : ""}`}>
+        <Link href={routes.page("about")} className="group relative flex min-h-[380px] flex-col justify-between overflow-hidden rounded-[28px] bg-foreground p-8 text-white md:min-h-[460px] md:p-12">
+          {storePhoto && (
+            <>
+              <FadeImage src={storePhoto.url} alt={storePhoto.alt || `Магазин ${SITE_NAME} в Омске`} fill sizes="(min-width: 768px) 60vw, 100vw" className="object-cover transition-transform duration-700 group-hover:scale-[1.02]" />
+              <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-black/30" />
+            </>
+          )}
+          <p className="eyebrow relative text-white/70">О магазине</p>
+          <div className="relative">
+            <p className="text-[36px] leading-[1.02] tracking-tight md:text-[60px]">Флагманский магазин в Омске</p>
+            <p className="mt-3 text-[15px] text-white/75">300+ м² в центре города · Партизанская, 5а/8 · оригинал с 2017 года</p>
+            <span className="glass-dark mt-6 inline-flex w-fit items-center gap-3 rounded-full px-6 py-3 text-[15px]">
+              Подробнее <ArrowIcon className="size-5 transition-transform group-hover:translate-x-1" />
+            </span>
+          </div>
+        </Link>
+        {outlet.length > 0 && (
+          <Link href={routes.outlet()} className="group relative flex min-h-[260px] flex-col justify-between overflow-hidden rounded-[28px] bg-surface p-8 md:min-h-[460px] md:p-12">
+            <p className="eyebrow text-muted">{outlet.length} {plural(outlet.length, ["вещь", "вещи", "вещей"])} с небольшими дефектами</p>
+            <p className="text-[64px] font-medium leading-none tracking-tighter md:text-[96px]">Outlet{maxOff ? <span className="block text-sale">−{maxOff}%</span> : null}</p>
+            <span className="inline-flex w-fit items-center gap-3 rounded-full bg-foreground px-6 py-3 text-[15px] text-background">
               Смотреть <ArrowIcon className="size-5 transition-transform group-hover:translate-x-1" />
             </span>
           </Link>
-        </section>
-      )}
+        )}
+      </section>
 
       <ProductRail title="Новые поступления" items={fresh.filter((i) => !topIds.has(i.id))} href={routes.newIn()} />
     </>
