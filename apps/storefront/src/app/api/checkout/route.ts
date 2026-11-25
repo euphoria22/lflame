@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
     if (gift > 0 && payment === "split") {
       return NextResponse.json({ error: "Яндекс Сплит нельзя совместить с подарочной картой — выберите оплату картой" }, { status: 400 })
     }
-    // Остаток — прямо перед оплатой: вещь могли продать в шоуруме, пока покупатель оформлял заказ.
+    // Остаток — прямо перед оплатой: вещь могли продать в магазине, пока покупатель оформлял заказ.
     // Иначе деньги спишутся, а заказ не создастся (Medusa проверяет остаток только после оплаты)
     const stock = await storeFetch<{ ok: boolean; short: { title: string; size: string; available: number }[] }>(`/store/carts/${cart.id}/stock-check`, { method: "POST" }).catch(() => null)
     if (stock && !stock.ok) {

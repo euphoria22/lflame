@@ -16,7 +16,7 @@ type Data = { settings: Settings; online_payment: boolean; totals: { active: num
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "numeric" }) : "—")
 const when = (iso: string) => new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-const KIND: Record<string, string> = { issue: "Выпуск", redeem_online: "Заказ на сайте", redeem_store: "Шоурум", refund: "Возврат", adjust: "Изменение" }
+const KIND: Record<string, string> = { issue: "Выпуск", redeem_online: "Заказ на сайте", redeem_store: "Магазин", refund: "Возврат", adjust: "Изменение" }
 
 const post = async <T,>(url: string, body: unknown): Promise<T> => {
   const r = await fetch(url, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -34,7 +34,7 @@ function StatusBadge({ r }: { r: Pick<Row, "status" | "balance"> & { expired?: b
   return <Badge size="2xsmall" color="green">Действует</Badge>
 }
 
-/** Карта: остаток, списание в шоуруме, возврат, срок, отключение, повторное письмо, журнал операций */
+/** Карта: остаток, списание в магазине, возврат, срок, отключение, повторное письмо, журнал операций */
 function CardDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const [card, setCard] = useState<Card | null>(null)
   const [txs, setTxs] = useState<Tx[]>([])
@@ -92,11 +92,11 @@ function CardDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
                 </div>
                 <div className="flex gap-2">
                   <Button size="small" disabled={!n || !!busy} isLoading={busy === "redeem"}
-                    onClick={() => window.confirm(`Списать ${rub(n)} с карты ${card.code}?`) && act("redeem", { amount: n }, `Списано ${rub(n)}`)}>Списать (покупка в шоуруме)</Button>
+                    onClick={() => window.confirm(`Списать ${rub(n)} с карты ${card.code}?`) && act("redeem", { amount: n }, `Списано ${rub(n)}`)}>Списать (покупка в магазине)</Button>
                   <Button size="small" variant="secondary" disabled={!n || !!busy} isLoading={busy === "credit"}
                     onClick={() => window.confirm(`Вернуть ${rub(n)} на карту ${card.code}?`) && act("credit", { amount: n }, `Возвращено ${rub(n)}`)}>Вернуть на карту</Button>
                 </div>
-                <Text size="xsmall" className="text-ui-fg-subtle">Покупатель в шоуруме называет код — найдите карту поиском, спишите сумму покупки. Остаток останется на карте.</Text>
+                <Text size="xsmall" className="text-ui-fg-subtle">Покупатель в магазине называет код — найдите карту поиском, спишите сумму покупки. Остаток останется на карте.</Text>
               </div>
 
               <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -147,7 +147,7 @@ function CardDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
   )
 }
 
-/** Выпустить карту вручную: продали в шоуруме или дарим клиенту */
+/** Выпустить карту вручную: продали в магазине или дарим клиенту */
 function IssueDrawer({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const [v, setV] = useState({ amount: "", email: "", name: "", message: "", note: "" })
   const [busy, setBusy] = useState(false)
@@ -173,7 +173,7 @@ function IssueDrawer({ onClose, onDone }: { onClose: () => void; onDone: (id: st
           <div><Label size="small">Email (необязательно)</Label><Input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></div>
           <div><Label size="small">Имя (необязательно)</Label><Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
           <div><Label size="small">Поздравление (необязательно)</Label><Textarea rows={3} value={v.message} onChange={(e) => setV({ ...v, message: e.target.value })} /></div>
-          <div><Label size="small">Комментарий для себя: как оплачено</Label><Input placeholder="Оплачено в шоуруме наличными, чек №…" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></div>
+          <div><Label size="small">Комментарий для себя: как оплачено</Label><Input placeholder="Оплачено в магазине наличными, чек №…" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></div>
         </Drawer.Body>
         <Drawer.Footer>
           <Button variant="secondary" onClick={onClose}>Отмена</Button>
@@ -220,7 +220,7 @@ function SettingsBlock({ value, online, onSaved }: { value: Settings; online: bo
 }
 
 /**
- * «Подарочные карты»: найти карту по коду или email, списать покупку в шоуруме, вернуть, продлить,
+ * «Подарочные карты»: найти карту по коду или email, списать покупку в магазине, вернуть, продлить,
  * выпустить карту вручную; настройки продажи на сайте.
  */
 const GiftCardsPage = () => {
@@ -255,9 +255,9 @@ const GiftCardsPage = () => {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <Heading level="h1">Подарочные карты</Heading>
-            <Text size="small" className="text-ui-fg-subtle">Электронные карты: покупают на сайте, тратят частями на сайте и в шоуруме.</Text>
+            <Text size="small" className="text-ui-fg-subtle">Электронные карты: покупают на сайте, тратят частями на сайте и в магазине.</Text>
             <Text size="small" className="mt-1 text-ui-fg-subtle">
-              <b>Покупка в шоуруме:</b> отсканируйте камерой телефона QR-код с карты покупателя → на открывшейся странице <b>нажмите на код карты</b> (строка LF-… на чёрной карте) — карта откроется здесь; или введите код в поиск ниже. Затем «Списать» на сумму покупки.
+              <b>Покупка в магазине:</b> отсканируйте камерой телефона QR-код с карты покупателя → на открывшейся странице <b>нажмите на код карты</b> (строка LF-… на чёрной карте) — карта откроется здесь; или введите код в поиск ниже. Затем «Списать» на сумму покупки.
             </Text>
           </div>
           <Button size="small" onClick={() => setIssuing(true)}>Выпустить карту</Button>

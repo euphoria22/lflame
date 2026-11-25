@@ -1,7 +1,7 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { BrandPatch, updateBrandRow } from "../../../../lib/brands/admin"
 
-const LIMITS: Record<string, number> = { name: 100, short_description: 500, description: 5000, seo_title: 120, seo_description: 300, seo_text: 10000, logo_url: 1000 }
+const LIMITS: Record<string, number> = { name: 100, short_description: 500, description: 5000, seo_title: 120, seo_description: 300, seo_text: 10000, logo_url: 1000, name_ru: 200 }
 
 /** Изменить бренд: название, тексты, видимость на сайте, другие написания. */
 export async function POST(req: MedusaRequest<BrandPatch>, res: MedusaResponse) {

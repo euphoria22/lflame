@@ -7,6 +7,8 @@ import { model } from "@medusajs/framework/utils"
 const Brand = model.define("brand", {
   id: model.id({ prefix: "brand" }).primaryKey(),
   name: model.text().searchable(),
+  /** Как бренд пишут по-русски: «Стон Айленд, Стоун Айленд» — первое показывается на сайте, все — для поиска */
+  name_ru: model.text().nullable(),
   handle: model.text().unique(),
   aliases: model.json().nullable(),
   logo_url: model.text().nullable(),

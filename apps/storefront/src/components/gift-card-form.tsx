@@ -89,7 +89,7 @@ export function GiftCardForm({ config, failed }: { config: GiftConfig; failed?: 
   const tab = (on: boolean) => `h-11 flex-1 rounded-full text-[14px] transition-colors ${on ? "bg-foreground text-background" : "hover:bg-surface"}`
 
   if (!config.enabled || !config.online_payment) {
-    return <p className="rounded-[22px] bg-surface p-6 text-[15px]">Сейчас подарочные карты на сайте не продаются. Купить карту можно в шоуруме в Омске или написав нам в Telegram.</p>
+    return <p className="rounded-[22px] bg-surface p-6 text-[15px]">Сейчас подарочные карты на сайте не продаются. Купить карту можно в магазине в Омске или написав нам в Telegram.</p>
   }
 
   return (
@@ -100,7 +100,7 @@ export function GiftCardForm({ config, failed }: { config: GiftConfig; failed?: 
           <p className="mt-5 whitespace-pre-line border-l-2 border-foreground pl-4 text-[14px] leading-relaxed">{message.trim()}{me.name.trim() && <span className="mt-1 block text-[13px] text-muted">— {me.name.trim()}</span>}</p>
         )}
         <p className="mt-5 text-[13px] leading-relaxed text-muted">
-          Электронная карта приходит на email с кодом. Действует {config.validity_months === 12 ? "1 год" : `${config.validity_months} мес.`}, тратится частями — на сайте и в шоуруме в Омске.
+          Электронная карта приходит на email с кодом. Действует {config.validity_months === 12 ? "1 год" : `${config.validity_months} мес.`}, тратится частями — на сайте и в магазине в Омске.
         </p>
       </div>
 

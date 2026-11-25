@@ -8,7 +8,7 @@ type Row = { id: string; handle: string; title: string; image: string | null; or
 type Data = { enabled: boolean; service: string | null; errors: Row[]; errors_total: number; running: boolean; total: number; pending: number; ratio_fixed: number; counts: Record<string, number>; review: Row[]; changed: Row[] }
 
 const ACTION: Record<string, string> = {
-  skip: "уже как у фотографа", pad: "дополнено фоном до 3:4", cut: "фон заменён", crop: "обрезано до 3:4",
+  skip: "уже как у фотографа", fit: "фон, размер и 3:4 как у фотографа", pad: "дополнено фоном до 3:4", cut: "фон заменён, размер как у фотографа", crop: "обрезано до 3:4",
   review: "проверить вручную", kept: "оставлено как есть", reverted: "возвращён оригинал", error: "ошибка",
 }
 
@@ -46,7 +46,7 @@ const PhotoBgPage = () => {
     try { await api("/admin/photo-bg", {}); toast.success("Проверка запущена — страница обновится сама"); setTimeout(load, 1500) } catch (e) { toast.error((e as Error).message) }
   }
   if (!d) return <Container className="p-6"><Text>Загрузка…</Text></Container>
-  const changed = (d.counts.cut ?? 0) + (d.counts.pad ?? 0) + (d.counts.crop ?? 0)
+  const changed = (d.counts.cut ?? 0) + (d.counts.fit ?? 0) + (d.counts.pad ?? 0) + (d.counts.crop ?? 0)
 
   return (
     <div className="flex flex-col gap-y-3">
@@ -55,8 +55,8 @@ const PhotoBgPage = () => {
           <div>
             <Heading level="h1">Фон фото</Heading>
             <Text size="small" className="text-ui-fg-subtle">
-              Первое фото каждого товара — на фоне фотографа (#eaeaea, пропорция 3:4). Однотонный фон другого цвета заменяется, фото на модели только обрезается до 3:4.
-              Остальные фото — только пропорция 3:4 (ровная сетка на сайте, в ВК и Telegram): однотонный фон дополняется, фото на модели обрезается по центру. Новые товары и заменённые руками первые фото проверяются раз в час.
+              Все фото товаров — как у фотографа: фон #eaeaea, пропорция 3:4, вещь по центру и стандартного размера (аксессуары мельче одежды). Всё нужное делается за один раз.
+              Фото на модели и в интерьере только обрезаются до 3:4. Новые товары и заменённые руками фото проверяются раз в час.
             </Text>
           </div>
           <Button size="small" disabled={!!d.service || d.running || !(d.pending + d.errors_total)} onClick={runAll}>{d.running ? "Идёт проверка…" : `Проверить сейчас${d.pending + d.errors_total ? ` (${d.pending + d.errors_total})` : ""}`}</Button>
@@ -67,7 +67,7 @@ const PhotoBgPage = () => {
           <span>Ждут проверки: <b>{d.pending}</b></span>
           <span>Уже как у фотографа: <b>{d.counts.skip ?? 0}</b></span>
           <span>Первое фото изменено: <b>{changed}</b></span>
-          <span>Остальные фото доведены до 3:4: <b>{d.ratio_fixed}</b></span>
+          <span>Остальные фото исправлены: <b>{d.ratio_fixed}</b></span>
           <span>Проверить вручную: <b>{d.review.length}</b></span>
         </div>
       </Container>

@@ -5,22 +5,32 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { revalidateCatalog } from "../brands/admin"
 
 /**
- * Фон первого фото товара как у фотографа (#eaeaea, 3:4). Остальные фото не трогаем.
- * Сервис infra/photobg решает, что делать: оставить, дополнить фоном до 3:4, вырезать товар и поставить на наш фон,
+ * Фото товаров как у фотографа: фон #eaeaea, 3:4, вещь по центру и стандартного размера.
+ * Сервис infra/photobg решает, что делать: оставить, подогнать фон и размер, вырезать вещь и поставить на наш фон,
  * обрезать фото на модели до 3:4 или отдать человеку («проверить вручную»).
  * Результат и исходник — в metadata.photo_bg: url — первое фото, которое уже проверено (повторно не обрабатываем),
  * original — исходное фото, если его заменили (можно вернуть).
  */
-export type PhotoBgAction = "skip" | "pad" | "cut" | "crop" | "review" | "kept" | "reverted" | "error"
+export type PhotoBgAction = "skip" | "fit" | "pad" | "cut" | "crop" | "review" | "kept" | "reverted" | "error"
 /**
- * rest — остальные фото (только пропорция 3:4): текущий адрес → исходный (null — фото и так было 3:4 или его оставили).
+ * rest — остальные фото (те же правила, без «проверить вручную»): текущий адрес → исходный (null — фото и так было 3:4 или его оставили).
  * Фото, которого нет в rest, ещё не проверено
  */
 export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null>; v?: number }
 
-/** Версия правил размера вещи в кадре: вырезанные по старым правилам первые фото переделываются из оригинала */
-export const SIZE_VERSION = 2
-const outdated = (m: PhotoBgMeta | null) => Boolean(m && m.action === "cut" && m.original && (m.v ?? 1) < SIZE_VERSION)
+/**
+ * Версия правил обработки: сделанные по старым правилам фото переделываются из оригинала.
+ * 2 — размер вещи в кадре как у фотографа (вырезанные фото);
+ * 3 — все исправления за раз: фон ровно #eaeaea, размер вещи и 3:4 — и для первого фото, и для остальных
+ */
+export const SIZE_VERSION = 3
+const version = (m: PhotoBgMeta) => m.v ?? 1
+// Первое фото: вырезанные до v2 и всё, кроме вырезанного нейросетью, до v3 (без нейросети — быстро)
+const outdated = (m: PhotoBgMeta | null) => Boolean(m && (
+  (m.action === "cut" && m.original && version(m) < 2) || (["skip", "pad", "crop"].includes(m.action) && version(m) < 3)
+))
+// Остальные фото: по новым правилам (кроме товаров, где менеджер вернул оригинал или оставил как есть)
+const restOutdated = (m: PhotoBgMeta | null) => Boolean(m && version(m) < SIZE_VERSION && !["kept", "reverted", "error"].includes(m.action))
 type Row = { id: string; handle: string; title: string; status: string; thumbnail: string | null; metadata: Record<string, unknown> | null; images?: { url: string; rank?: number | null }[]; categories?: { handle: string }[] }
 
 export const photoBgEnabled = () => Boolean(process.env.PHOTO_BG_URL)
@@ -59,7 +69,7 @@ export const needsCheck = (p: Row) => {
   if (!urls.length) return false
   const m = bgMeta(p)
   // Ошибка (сервис или хранилище фото были недоступны) — пробуем снова
-  return m?.url !== urls[0] || m?.action === "error" || outdated(m) || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
+  return m?.url !== urls[0] || m?.action === "error" || outdated(m) || restOutdated(m) || urls.slice(1).some((u) => !(u in (m?.rest ?? {})))
 }
 
 async function saveMeta(container: MedusaContainer, p: Row, meta: PhotoBgMeta, images?: string[]) {
@@ -121,7 +131,7 @@ async function upload(container: MedusaContainer, name: string, base64: string):
 
 /**
  * Проверить фото товара. Первое — фон как у фотографа (force — вырезать фон без проверки, решение менеджера),
- * остальные — только пропорция 3:4. Возвращает, что сделано с первым фото
+ * остальные — по тем же правилам. Возвращает, что сделано с первым фото
  */
 export async function processProduct(container: MedusaContainer, p: Row, opts: { force?: boolean; revalidate?: boolean } = {}): Promise<PhotoBgAction> {
   const urls = sorted(p)
@@ -139,7 +149,8 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
   // Прошлая попытка с ошибкой (сервис или хранилище были недоступны) — пробуем первое фото снова
   const retry = prev?.url === urls[0] && prev.action === "error"
   if (opts.force || prev?.url !== urls[0] || redo || retry) {
-    const source = redo ? prev!.original! : urls[0]
+    // Переделка и повтор — из оригинала, если первое фото уже наше (иначе обработали бы обработанное)
+    const source = (redo || retry) && prev?.original ? prev.original : urls[0]
     try {
       const out = await callService(source, `?kind=${kindOf(p)}${opts.force ? "&force=1" : ""}`)
       action = out.action
@@ -147,7 +158,7 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
         next[0] = await upload(container, `${p.handle}-1-fon.jpg`, out.image)
         meta = { ...meta, url: next[0], action: out.action, original: source, reason: null, at: now, v: SIZE_VERSION }
         changed = true
-      } else if (redo) {
+      } else if (source !== urls[0]) {
         // Оригинал больше не требует замены фона — возвращаем его
         next[0] = source
         meta = { ...meta, url: source, action: out.action, reason: out.reason ?? null, original: null, at: now, v: SIZE_VERSION }
@@ -162,22 +173,34 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
     }
   }
 
-  // Остальные фото: только пропорция 3:4
+  // Остальные фото: те же правила — фон #eaeaea, размер вещи, 3:4 (фото на модели — только 3:4).
+  // Сделанные по старым правилам переделываются из оригинала
   const rest = meta.rest!
+  const redoRest = restOutdated(prev)
+  let restFailed = false
   for (let i = 1; i < urls.length; i++) {
-    if (urls[i] in rest) continue
+    if (urls[i] in rest && !redoRest) continue
+    const source = rest[urls[i]] ?? urls[i]
     try {
-      const out = await callService(urls[i], "?mode=ratio")
+      const out = await callService(source, `?kind=${kindOf(p)}&rest=1`)
       if (out.image) {
         next[i] = await upload(container, `${p.handle}-${i + 1}-3x4.jpg`, out.image)
-        rest[next[i]] = urls[i]
+        delete rest[urls[i]]
+        rest[next[i]] = source
         changed = true
-      } else rest[urls[i]] = null
+      } else {
+        // Оригинал менять не нужно — возвращаем его
+        if (source !== urls[i]) { next[i] = source; changed = true }
+        delete rest[urls[i]]
+        rest[source] = null
+      }
     } catch (e) {
       // Не отмечаем проверенным — попробуем в следующий раз
+      restFailed = true
       logger.warn(`Фон фото: ${p.handle}, фото ${i + 1}: ${(e as Error).message}`)
     }
   }
+  if (!restFailed && meta.action !== "error" && !["kept", "reverted"].includes(meta.action)) meta.v = SIZE_VERSION
   // В rest — только фото, которые сейчас у товара
   const keep = new Set(next.slice(1))
   meta.rest = Object.fromEntries(Object.entries(rest).filter(([u]) => keep.has(u)))

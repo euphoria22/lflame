@@ -13,7 +13,7 @@ import { amountAllowed, applicable, expiresAt, formatCode, looksLikeCode, newCod
 
 /**
  * Подарочные карты: покупка через Т-Кассу, активация по уведомлению, письма (сразу или в выбранный день),
- * списание на сайте (кредитная строка заказа) и в шоуруме (из админки), возврат при отмене заказа.
+ * списание на сайте (кредитная строка заказа) и в магазине (из админки), возврат при отмене заказа.
  * Все изменения баланса — через журнал операций (gift_card_transaction).
  */
 
@@ -219,7 +219,7 @@ export async function sendDue(c: MedusaContainer, log: Logger): Promise<number> 
   return sent
 }
 
-/** Выпуск в админке (продали в шоуруме, подарок клиенту): сразу действует, письмо — если указан email */
+/** Выпуск в админке (продали в магазине, подарок клиенту): сразу действует, письмо — если указан email */
 export async function issueManual(c: MedusaContainer, input: { amount: number; email?: string | null; name?: string | null; message?: string | null; note?: string | null; by: string }, log: Logger): Promise<GiftCard> {
   const amount = Math.round(Number(input.amount))
   if (!(amount >= 100 && amount <= 500000)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Сумма — от 100 до 500 000 ₽")

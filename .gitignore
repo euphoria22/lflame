@@ -70,3 +70,6 @@ dump.rdb
 
 # Нейросеть сервиса фото — 180 МБ, скачивается при сборке
 infra/photobg/models/*.onnx
+
+# Python
+__pycache__/

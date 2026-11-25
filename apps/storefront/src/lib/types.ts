@@ -1,11 +1,13 @@
 /** Типы данных каталога: совпадают с ответами /store/catalog/* бэкенда. */
 export type Ref = { handle: string; name: string }
+/** Бренд товара: name_ru — русские написания через запятую («Стон Айленд, Стоун Айленд»), для поиска по сайту */
+export type BrandRef = Ref & { name_ru?: string | null }
 
 export type CatalogItem = {
   id: string
   handle: string
   title: string
-  brand: Ref | null
+  brand: BrandRef | null
   category: Ref | null
   /** Подраздел большого раздела: «Худи» / «Свитшоты», «Футболки» / «Лонгсливы»… — определяется на сервере по названию товара */
   subtype?: { slug: string; name: string } | null
@@ -28,6 +30,8 @@ export type CatalogItem = {
   /** Скидка программы лояльности не действует */
   no_loyalty?: boolean
   created_at: string
+  /** Последнее изменение карточки (lastmod в карте сайта) */
+  updated_at?: string
   /** Путь на старом сайте (для 301) */
   old_path?: string | null
   /** Вычисляется витриной при загрузке каталога */
@@ -71,6 +75,8 @@ export type CatalogProduct = CatalogItem & {
 export type TaxonomyBrand = {
   handle: string
   name: string
+  /** Русские написания через запятую, первое — на странице бренда */
+  name_ru?: string | null
   country: string | null
   logo_url: string | null
   short_description: string | null

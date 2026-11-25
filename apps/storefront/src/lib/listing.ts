@@ -122,7 +122,7 @@ export function scopeItems(items: CatalogItem[], scope: ListingScope): CatalogIt
     if (scope.color && i.color !== scope.color) return false
     if (scope.onlyOutlet && !i.outlet) return false
     if (terms.length) {
-      const hay = normalizeText(`${i.title} ${i.brand?.name ?? ""} ${i.category?.name ?? ""} ${i.color_name ?? ""}`)
+      const hay = normalizeText(`${i.title} ${i.brand?.name ?? ""} ${i.brand?.name_ru ?? ""} ${i.category?.name ?? ""} ${i.color_name ?? ""}`)
       if (!terms.every((t) => hay.includes(t))) return false
     }
     return true

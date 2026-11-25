@@ -1,8 +1,13 @@
 import type { Metadata } from "next"
 
 import { InfoPage } from "@/components/info-page"
+import { pageMeta } from "@/lib/seo"
 
-export const metadata: Metadata = { title: "Правила Laflamme Club | Laflamme", alternates: { canonical: "/loyalty/rules" } }
+export const metadata: Metadata = pageMeta({
+  title: "Правила программы лояльности Laflamme Club",
+  description: "Правила Laflamme Club: как начисляется уровень, какие скидки действуют на сайте и в магазине в Омске, на какие товары скидка не распространяется.",
+  path: "/loyalty/rules",
+})
 
 /** Правила программы (ТЗ, п. 6.7 «Юридическое»). Текст — черновик, согласовать с юристом. */
 export default function LoyaltyRules() {

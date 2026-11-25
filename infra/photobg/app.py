@@ -1,13 +1,14 @@
 """
-Фон первого фото товара (сервис внутри сервера, наружу не открыт).
-POST /process (?mode=ratio — только пропорция 3:4 для остальных фото) — тело: картинка (jpg/png/webp). Ответ — JSON:
-  action: skip    — фото уже как у фотографа (фон #eaeaea, 3:4), ничего не меняем
-          pad     — фон наш, но пропорция другая: дополняем фоном до 3:4
-          cut     — однотонный фон другого цвета: вырезаем товар и ставим на наш фон, размер как у фотографа
+Фото товаров как у фотографа (сервис внутри сервера, наружу не открыт): фон #eaeaea, пропорция 3:4,
+вещь по центру и стандартного размера (одежда крупнее, аксессуары мельче). Всё нужное делается за один раз.
+POST /process?kind=clothes|small[&rest=1][&force=1] — тело: картинка (jpg/png/webp). Ответ — JSON:
+  action: skip    — фото уже как у фотографа, ничего не меняем
+          fit     — фон почти наш: подгоняем его ровно под #eaeaea, вещь — по центру и в стандартный размер, 3:4
+          cut     — однотонный фон другого цвета: вырезаем вещь и ставим на наш фон, размер как у фотографа
           crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4 (без полос)
-  ?mode=ratio — остальные фото товара: только 3:4 (pad — продолжаем фон по краям, crop — обрезка по центру)
-          review  — товар сливается с фоном (белое на белом): не трогаем, нужен человек
-  image: новая картинка в base64 (JPEG), если action — pad, cut или crop.
+          pad     — (rest=1) вещь сливается с фоном: фон не меняем, только продолжаем его по краям до 3:4
+          review  — (первое фото) вещь сливается с фоном (белое на белом): не трогаем, нужен человек
+  image: новая картинка в base64 (JPEG), если фото изменено.
 """
 import base64, io, json, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -44,17 +45,6 @@ def to_jpeg(im: Image.Image) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def pad(im: Image.Image, color=BG) -> Image.Image:
-    w, h = im.size
-    if w / h > RATIO:
-        H = round(w / RATIO)
-        c = Image.new("RGB", (w, H), color); c.paste(im, (0, (H - h) // 2))
-    else:
-        W = round(h * RATIO)
-        c = Image.new("RGB", (W, h), color); c.paste(im, ((W - w) // 2, 0))
-    return c
-
-
 def extend(im: Image.Image) -> Image.Image:
     """До 3:4, продолжая крайние пиксели фона (градиент и тень без видимого стыка), стык слегка размыт"""
     a = np.asarray(im)
@@ -75,6 +65,14 @@ def extend(im: Image.Image) -> Image.Image:
         mask.paste(0, (left, 0, left + w, h))
     out.paste(soft, (0, 0), mask.filter(ImageFilter.GaussianBlur(6)))
     return out
+
+
+def match_bg(im: Image.Image, bgc) -> Image.Image:
+    """Фон почти наш (#ececec, #e8e8e8): сдвигаем цвета, чтобы фон стал ровно #eaeaea, как на остальных фото.
+    Разница в 1–3%, на вещи не заметна, зато в сетке каталога нет вещей «чуть светлее» соседних"""
+    k = np.array(BG, dtype=float) / np.maximum(bgc, 1)
+    a = np.clip(np.asarray(im, dtype=float) * k, 0, 255).astype(np.uint8)
+    return Image.fromarray(a)
 
 
 def crop(im: Image.Image) -> Image.Image:
@@ -117,45 +115,78 @@ def cut(im: Image.Image, bgc, spread: float = 0, kind: str = "clothes"):
     return canvas, None
 
 
-def ratio_only(im: Image.Image) -> dict:
-    """Остальные фото товара: фон не меняем, только пропорция 3:4 (ровная сетка на сайте, в ВК и Telegram).
-    Однотонный или студийный фон — дополняем этим же фоном (ничего не отрезаем), модель или интерьер — обрезаем по центру"""
-    if abs(im.width / im.height - RATIO) < 0.004:
-        return {"action": "skip"}
-    _bgc, _sd, far, _spread = border_stats(im)
-    if far < 0.02:
-        return {"action": "pad", "image": to_jpeg(extend(im))}
-    return {"action": "crop", "image": to_jpeg(crop(im))}
+def fit(im: Image.Image, bgc, spread: float, kind: str):
+    """Фон почти наш: без нейросети. Фон подгоняем ровно под #eaeaea, вещь (с тенью) вырезаем прямоугольником
+    и ставим по центру в стандартном размере; края прямоугольника растушёваны, стыка не видно — фон по обе стороны одинаковый.
+    Возвращает None, если фото уже как у фотографа"""
+    im = match_bg(im, bgc)
+    a = np.asarray(im, dtype=float)
+    obj = np.abs(a - np.array(BG)).max(axis=2) > max(14, spread + 6)
+    # Одиночные шумные пиксели не считаем вещью
+    rows, cols = np.where(obj.sum(axis=1) > 2)[0], np.where(obj.sum(axis=0) > 2)[0]
+    if len(rows) < 10 or len(cols) < 10:
+        return None, "вещь не найдена на фото"
+    y0, y1, x0, x1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+    H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
+    wmax, hmax = SIZE.get(kind, SIZE["clothes"])
+    k = min(W * wmax / (x1 - x0), H * hmax / (y1 - y0))
+    # Уже как у фотографа: 3:4, фон наш, размер и положение почти стандартные
+    k0 = min(im.width * wmax / (x1 - x0), im.height * hmax / (y1 - y0))
+    cx, cy = (x0 + x1) / 2 / im.width, (y0 + y1) / 2 / im.height
+    if abs(im.width / im.height - RATIO) < 0.004 and 0.93 <= k0 <= 1.07 and abs(cx - 0.5) < 0.03 and abs(cy - 0.5) < 0.04 \
+            and float(np.abs(bgc - np.array(BG)).max()) <= 2:
+        return None, None
+    m = round(0.03 * max(x1 - x0, y1 - y0))  # запас вокруг вещи — мягкая тень
+    box = (max(0, x0 - m), max(0, y0 - m), min(im.width, x1 + m), min(im.height, y1 + m))
+    part = im.crop(box)
+    part = part.resize((max(1, round(part.width * k)), max(1, round(part.height * k))), Image.LANCZOS)
+    canvas = Image.new("RGB", (W, H), BG)
+    pos = (round(W / 2 - ((x0 + x1) / 2 - box[0]) * k), round(H / 2 - ((y0 + y1) / 2 - box[1]) * k))
+    mask = Image.new("L", part.size, 0)
+    f = max(2, round(m * k * 0.6))
+    mask.paste(255, (f, f, max(f + 1, part.width - f), max(f + 1, part.height - f)))
+    canvas.paste(part, pos, mask.filter(ImageFilter.GaussianBlur(f / 2)))
+    return canvas, None
 
 
-def process(data: bytes, force: bool = False, ratio: bool = False, kind: str = "clothes") -> dict:
+def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "clothes") -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
-    if ratio:
-        return ratio_only(im)
     bgc, sd, far, spread = border_stats(im)
-    # Менеджер нажал «Вырезать всё равно»: без проверки, что товар не слился с фоном
+    ratio_ok = abs(im.width / im.height - RATIO) < 0.004
+    # Менеджер нажал «Заменить фон всё равно»: без проверки, что вещь не слилась с фоном
     if force:
         out = remove(im, session=session, post_process_mask=True)
         alpha = np.asarray(out.split()[-1]); ys, xs = np.where(alpha > 20)
         if len(ys) < 500:
-            return {"action": "review", "reason": "товар не найден на фото"}
+            return {"action": "review", "reason": "вещь не найдена на фото"}
         item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-        canvas = place(item, im, kind)
-        return {"action": "cut", "image": to_jpeg(canvas)}
-    ratio_ok = abs(im.width / im.height - RATIO) < 0.004
-    # Студийное фото: край кадра — один фон (допускаются тень и градиент), товар в край не упирается.
+        return {"action": "cut", "image": to_jpeg(place(item, im, kind))}
+    # Студийное фото: край кадра — один фон (допускаются тень и градиент), вещь в край не упирается.
     # У фото на модели или в интерьере край заметно отличается от фона
     studio = far < 0.02 and bgc.mean() > 140
-    ours = sd < 4 and float(np.abs(bgc - np.array(BG)).max()) <= 5
-    if ours:
-        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(pad(im))}
-    if studio:
-        res, why = cut(im, bgc, spread, kind)
-        if res is None:
-            return {"action": "review", "reason": why}
+    if not studio:
+        # Крупный план на почти нашем фоне (вещь упирается в край) — подгоняем только цвет фона
+        near = far < 0.5 and float(np.abs(bgc - np.array(BG)).max()) <= 12
+        shifted = near and float(np.abs(bgc - np.array(BG)).max()) > 2
+        if shifted:
+            im = match_bg(im, bgc)
+        if ratio_ok:
+            return {"action": "fit", "image": to_jpeg(im)} if shifted else {"action": "skip"}
+        return {"action": "crop", "image": to_jpeg(crop(im))}
+    # Фон почти наш (#e6e6e6–#f0f0f0, ровный) — подгоняем без нейросети
+    if sd < 4 and float(np.abs(bgc - np.array(BG)).max()) <= 12:
+        res, why = fit(im, bgc, spread, kind)
+        if res is not None:
+            return {"action": "fit", "image": to_jpeg(res)}
+        if why is None:
+            return {"action": "skip"}
+    res, why = cut(im, bgc, spread, kind)
+    if res is not None:
         return {"action": "cut", "image": to_jpeg(res)}
-    # Модель, интерьер, градиент: фон не вырезаем
-    return {"action": "skip"} if ratio_ok else {"action": "crop", "image": to_jpeg(crop(im))}
+    # Вещь сливается с фоном: первое фото — человеку, остальные — только 3:4, фон по краям продолжаем
+    if not rest:
+        return {"action": "review", "reason": why}
+    return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -170,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < n <= 30_000_000:
             self.send_response(413); self.end_headers(); return
         try:
-            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, ratio="mode=ratio" in query, kind="small" if "kind=small" in query else "clothes")).encode()
+            body = json.dumps(process(self.rfile.read(n), force="force=1" in query, rest="rest=1" in query or "mode=ratio" in query, kind="small" if "kind=small" in query else "clothes")).encode()
             self.send_response(200)
         except Exception as e:  # битая картинка и т. п.
             body = json.dumps({"action": "review", "reason": f"не удалось открыть фото: {e}"[:200]}).encode()

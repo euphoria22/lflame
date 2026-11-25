@@ -35,10 +35,21 @@ type Ctx = {
   related?: { title: string; links: { label: string; href: string }[] }
 }
 
-function describe(h1: string, items: CatalogItem[]): string {
+/** Первое русское написание бренда: «Стон Айленд, Стоун Айленд» → «Стон Айленд» */
+const ruNames = (b: { name_ru?: string | null }) => (b.name_ru ?? "").split(",").map((x) => x.trim()).filter(Boolean)
+const ruName = (b: { name_ru?: string | null }) => ruNames(b)[0] ?? null
+
+/** Абзац в конце текста о бренде: как бренд ищут по-русски и где купить — обычным предложением */
+function brandWhere(b: { name: string; name_ru?: string | null }): string {
+  const ru = ruNames(b).map((x) => `«${x}»`)
+  const also = ru.length ? ` — его ещё ищут как ${ru.length > 1 ? `${ru.slice(0, -1).join(", ")} и ${ru.at(-1)}` : ru[0]} —` : ""
+  return `Оригинальный ${b.name}${also} можно купить в магазине ${SITE_NAME} в Омске или заказать с доставкой по России.`
+}
+
+function describe(h1: string, items: CatalogItem[], ru?: string | null): string {
   const min = items.length ? Math.min(...items.map((i) => i.price)) : 0
   const count = items.length
-  return `${h1} в интернет-магазине ${SITE_NAME}: ${count} ${plural(count, ["модель", "модели", "моделей"])}${min ? ` по цене от ${formatPrice(min)}` : ""}. Оригинал, доставка по России, оплата частями.`
+  return `${h1}${ru ? ` (${ru})` : ""} — оригинал в ${SITE_NAME}: магазин в Омске и доставка по России. ${count} ${plural(count, ["модель", "модели", "моделей"])}${min ? ` по цене от ${formatPrice(min)}` : ""}, оплата частями.`
 }
 
 function brandChips(items: CatalogItem[], href: (brand: string) => string, activeBrand?: string) {
@@ -195,13 +206,13 @@ async function resolve(kind: string, p: Record<string, string>): Promise<Ctx | n
       return {
         scope, basePath: routes.brand(brand!.handle), h1: brand!.name,
         title: brand!.seo_title ?? `${brand!.name} — одежда и обувь, купить`,
-        description: brand!.seo_description ?? describe(brand!.name, scoped),
+        description: brand!.seo_description ?? describe(brand!.name, scoped, ruName(brand!)),
         crumbs: [{ name: "Бренды", href: routes.brands() }, { name: brand!.name, href: routes.brand(brand!.handle) }],
         genderLinks: [
           { label: "Все", href: routes.brand(brand!.handle), active: true },
           ...GENDERS.filter((x) => scopeItems(scoped, { gender: x.slug }).length).map((x) => ({ label: x.name, href: routes.brandGender(brand!.handle, x.slug) })),
         ],
-        intro: brand!.short_description, seoText: brand!.seo_text ?? brand!.description, logo: brand!.logo_url,
+        intro: brand!.short_description, seoText: [brand!.seo_text ?? brand!.description, brandWhere(brand!)].filter(Boolean).join("\n\n"), logo: brand!.logo_url,
         showBrandFilter: false,
       }
     }
