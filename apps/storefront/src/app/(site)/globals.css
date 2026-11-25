@@ -521,3 +521,14 @@ html {
   padding: 4px 10px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
+
+/* Шапка над полноэкранным баннером: без стекла и с белым текстом; пока открыто выпадающее меню — обычная стеклянная */
+header[data-over="true"] .hdr-glass {
+  opacity: 0;
+}
+header[data-over="true"]:has([data-open="true"]) .hdr-glass {
+  opacity: 1;
+}
+header[data-over="true"]:has([data-open="true"]) {
+  color: var(--foreground);
+}
