@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { cacheLife } from "next/cache"
 import Link from "next/link"
 
 import { Breadcrumbs } from "@/components/breadcrumbs"
@@ -41,6 +42,13 @@ const ORIGIN = [
   ["Легальные поставки", "Все поставки официальные. Подделок и «реплик» у нас нет и не будет."],
 ]
 
+/** Текущий год (для пометки «в планах»): в кэше на день — Next.js не даёт читать время при сборке страницы напрямую */
+async function currentYear() {
+  "use cache"
+  cacheLife("days")
+  return new Date().getFullYear()
+}
+
 const month = (d: string | null) => (d ? new Date(d).toLocaleDateString("ru-RU", { month: "long", year: "numeric" }).replace(/\s*г\.$/, "") : null)
 
 /** «О магазине»: история, откуда вещи, фото магазина, бренды, адрес и реквизиты. Фото и история — из CMS */
@@ -57,7 +65,7 @@ export default async function AboutPage() {
   const brandList = [...brands.entries()].sort((a, b) => b[1].count - a[1].count)
   const history = about.timeline.length ? about.timeline : HISTORY
   // Годы позже текущего — планы: показываем светлее, с пометкой «в планах»
-  const thisYear = new Date().getFullYear()
+  const thisYear = await currentYear()
   const planned = (s: AboutStep) => Number.parseInt(s.year, 10) > thisYear
   // Шкала сплошная до последнего прошедшего года, дальше — пунктир
   const firstPlan = history.findIndex(planned) < 0 ? history.length : history.findIndex(planned)
