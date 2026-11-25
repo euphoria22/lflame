@@ -3,7 +3,9 @@
 Запускается только из админки (кнопка «Проверить сейчас»), сам по расписанию не работает.
 POST /process?kind=clothes|small[&rest=1][&force=1] — тело: картинка (jpg/png/webp). Ответ — JSON:
   action: skip    — фото уже на фоне фотографа (или на модели и уже 3:4): ничего не меняем
-          pad     — фон фотографа, но пропорция другая: только продолжаем фон по краям до 3:4, вещь не трогаем
+          align   — фон фотографа: фон не вырезаем, всё фото целиком масштабируем и сдвигаем — вещь в стандартный размер
+                    и по центру (где вещь, находит нейросеть), недостающий фон продолжаем по краям, 3:4
+          pad     — фон фотографа, крупный план (вещь в край кадра): только продолжаем фон по краям до 3:4
           cut     — однотонный фон другого цвета: нейросеть вырезает вещь и ставит на наш фон в стандартном размере
           crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4
           review  — (первое фото) вещь сливается с фоном (белое на белом): не трогаем, нужен человек
@@ -107,6 +109,41 @@ def cut(im: Image.Image, bgc, spread: float = 0, kind: str = "clothes"):
     return canvas, None
 
 
+def align(im: Image.Image, kind: str):
+    """Фото фотографа — по общей сетке без вырезания фона: нейросеть только находит вещь (с рукавами и тенью — целиком),
+    дальше всё фото масштабируется и сдвигается, чтобы вещь стала стандартного размера и по центру кадра 3:4.
+    Если фото уменьшается — недостающий фон продолжаем по краям (как у extend). None — уже по сетке или вещь не найдена"""
+    alpha = np.asarray(remove(im, session=session, only_mask=True, post_process_mask=True))
+    ys, xs = np.where(alpha > 20)
+    if len(ys) < 500:
+        return None
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    H = min(MAX_H, max(1200, im.height)); W = round(H * RATIO)
+    wmax, hmax = SIZE.get(kind, SIZE["clothes"])
+    k = min(W * wmax / (x1 - x0), H * hmax / (y1 - y0))
+    # Уже по сетке: 3:4, размер и положение почти стандартные
+    k0 = min(im.width * wmax / (x1 - x0), im.height * hmax / (y1 - y0))
+    cx, cy = (x0 + x1) / 2 / im.width, (y0 + y1) / 2 / im.height
+    if abs(im.width / im.height - RATIO) < 0.004 and 0.95 <= k0 <= 1.05 and abs(cx - 0.5) < 0.03 and abs(cy - 0.5) < 0.04:
+        return None
+    sw, sh = max(1, round(im.width * k)), max(1, round(im.height * k))
+    a = np.asarray(im.resize((sw, sh), Image.LANCZOS))
+    ox = round(W / 2 - (x0 + x1) / 2 * k); oy = round(H / 2 - (y0 + y1) / 2 * k)
+    # Окно кадра W×H в координатах увеличенного фото; чего не хватает — продолжаем краевым фоном
+    left, top = max(0, ox), max(0, oy)
+    right, bottom = max(0, W - (ox + sw)), max(0, H - (oy + sh))
+    b = np.pad(a, ((top, bottom), (left, right), (0, 0)), mode="edge")
+    sx, sy = max(0, -ox), max(0, -oy)
+    out = Image.fromarray(b[sy:sy + H, sx:sx + W])
+    if left or top or right or bottom:
+        # Продолженный фон слегка размываем, чтобы не было «потёков» от отдельных пикселей края
+        soft = out.filter(ImageFilter.GaussianBlur(12))
+        mask = Image.new("L", out.size, 255)
+        mask.paste(0, (max(0, ox), max(0, oy), min(W, ox + sw), min(H, oy + sh)))
+        out.paste(soft, (0, 0), mask.filter(ImageFilter.GaussianBlur(6)))
+    return out
+
+
 def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "clothes") -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
     bgc, sd, far, spread = border_stats(im)
@@ -119,9 +156,14 @@ def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "c
             return {"action": "review", "reason": "вещь не найдена на фото"}
         item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
         return {"action": "cut", "image": to_jpeg(place(item, im, kind))}
-    # Фото фотографа: ровный фон почти #eaeaea — вещь и фон не трогаем, максимум дополняем фоном до 3:4
+    # Фото фотографа: ровный фон почти #eaeaea — фон не вырезаем, приводим к общей сетке целиком (align).
+    # Крупный план (вещь упирается в край кадра) не уменьшаем — только дополняем фоном до 3:4
     photographer = sd < 6 and float(np.abs(bgc - np.array(BG)).max()) <= 8 and far < 0.5
     if photographer:
+        if far < 0.02:
+            res = align(im, kind)
+            if res is not None:
+                return {"action": "align", "image": to_jpeg(res)}
         return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
     # Студийное фото на другом однотонном фоне (край кадра — один фон, вещь в край не упирается) — нейросеть
     studio = far < 0.02 and bgc.mean() > 140

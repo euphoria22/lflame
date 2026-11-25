@@ -12,17 +12,19 @@ import { revalidateCatalog } from "../brands/admin"
  * original — исходное фото, если его заменили (можно вернуть).
  */
 // fit — старое правило (вырезание прямоугольником без нейросети), больше не используется: такие фото переделываются
-export type PhotoBgAction = "skip" | "fit" | "pad" | "cut" | "crop" | "review" | "kept" | "reverted" | "error"
+// align — фото фотографа приведено к сетке целиком (фон не вырезан)
+export type PhotoBgAction = "skip" | "fit" | "align" | "pad" | "cut" | "crop" | "review" | "kept" | "reverted" | "error"
 /**
  * rest — остальные фото (те же правила, без «проверить вручную»): текущий адрес → исходный (null — фото и так было 3:4 или его оставили).
  * Фото, которого нет в rest, ещё не проверено
  */
-export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null>; v?: number }
+// manual — фото, которые менеджер поменял или вернул вручную: проверка по кнопке их больше не трогает
+export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null>; v?: number; manual?: Record<string, true> }
 
 /**
  * Версия правил обработки: сделанные по старым правилам фото переделываются из оригинала (по кнопке в админке).
  * 2 — размер вещи как у фотографа; 3 — фон, размер и 3:4 за раз (с вырезанием прямоугольником без нейросети);
- * 4 — фон меняет только нейросеть, фото фотографа не трогаем, один размер для одежды и аксессуаров
+ * 4 — фон меняет только нейросеть; фото фотографа — к сетке целиком, без вырезания фона; один размер для одежды и аксессуаров
  */
 export const SIZE_VERSION = 4
 const version = (m: PhotoBgMeta) => m.v ?? 1
@@ -178,7 +180,7 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
   const redoRest = restOutdated(prev)
   let restFailed = false
   for (let i = 1; i < urls.length; i++) {
-    if (urls[i] in rest && !redoRest) continue
+    if ((urls[i] in rest && !redoRest) || meta.manual?.[urls[i]]) continue
     const source = rest[urls[i]] ?? urls[i]
     try {
       const out = await callService(source, `?kind=${kindOf(p)}&rest=1`)
@@ -207,6 +209,65 @@ export async function processProduct(container: MedusaContainer, p: Row, opts: {
   await saveMeta(container, p, meta, changed ? next : undefined)
   if (changed && opts.revalidate !== false) await revalidateCatalog(["catalog", `product:${p.handle}`]).catch(() => null)
   return action
+}
+
+/** Фото товара для ручной замены фона: текущий адрес и исходный, если фото меняли */
+export function productPhotos(p: Row): { index: number; url: string; original: string | null; manual: boolean }[] {
+  const m = bgMeta(p)
+  return sorted(p).map((url, index) => ({
+    index, url,
+    original: index === 0 ? (m?.url === url ? m.original ?? null : null) : m?.rest?.[url] ?? null,
+    manual: Boolean(m?.manual?.[url]),
+  }))
+}
+
+/** Решение менеджера: заменить фон одного фото нейросетью (из исходного фото, без проверок «сливается ли с фоном») */
+export async function forcePhoto(container: MedusaContainer, p: Row, index: number): Promise<PhotoBgAction> {
+  const photos = productPhotos(p)
+  const ph = photos[index]
+  if (!ph) throw new Error("Фото не найдено")
+  const prev = bgMeta(p)
+  const now = new Date().toISOString()
+  const urls = photos.map((x) => x.url)
+  const source = ph.original ?? ph.url
+  const out = await callService(source, `?kind=${kindOf(p)}&force=1`)
+  if (!out.image) return out.action
+  const next = [...urls]
+  next[index] = await upload(container, `${p.handle}-${index + 1}-fon.jpg`, out.image)
+  const meta: PhotoBgMeta = { ...(prev ?? { url: urls[0], action: "skip", at: now }), rest: { ...(prev?.rest ?? {}) }, manual: { ...(prev?.manual ?? {}) } }
+  delete meta.manual![ph.url]
+  meta.manual![next[index]] = true
+  if (index === 0) Object.assign(meta, { url: next[0], action: "cut", original: source, reason: null, at: now, v: SIZE_VERSION })
+  else { delete meta.rest![ph.url]; meta.rest![next[index]] = source }
+  await saveMeta(container, p, meta, next)
+  await revalidateCatalog(["catalog", `product:${p.handle}`]).catch(() => null)
+  return "cut"
+}
+
+/** Вернуть оригинал одного фото; проверка по кнопке его больше не трогает */
+export async function revertPhoto(container: MedusaContainer, p: Row, index: number): Promise<void> {
+  const ph = productPhotos(p)[index]
+  if (!ph?.original) return
+  const prev = bgMeta(p)!
+  const next = productPhotos(p).map((x) => x.url)
+  next[index] = ph.original
+  const meta: PhotoBgMeta = { ...prev, rest: { ...(prev.rest ?? {}) }, manual: { ...(prev.manual ?? {}) } }
+  delete meta.manual![ph.url]
+  meta.manual![ph.original] = true
+  if (index === 0) Object.assign(meta, { url: ph.original, action: "kept", original: null, at: new Date().toISOString() })
+  else { delete meta.rest![ph.url]; meta.rest![ph.original] = null }
+  await saveMeta(container, p, meta, next)
+  await revalidateCatalog(["catalog", `product:${p.handle}`]).catch(() => null)
+}
+
+/** Поиск товаров для ручной замены фона: по названию или адресу */
+export async function searchProducts(container: MedusaContainer, q: string) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  return (await loadAll(container))
+    .filter((p) => words.every((w) => `${p.title} ${p.handle}`.toLowerCase().includes(w)))
+    .slice(0, 10)
+    .map((p) => ({ id: p.id, title: p.title, handle: p.handle, photos: productPhotos(p) }))
 }
 
 /** Вернуть исходные фото (первое и обрезанные остальные). Больше этот товар не трогаем */
