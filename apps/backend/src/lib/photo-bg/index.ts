@@ -18,9 +18,14 @@ export type PhotoBgAction = "skip" | "pad" | "cut" | "crop" | "review" | "kept" 
  */
 export type PhotoBgMeta = { url: string; action: PhotoBgAction; original?: string | null; reason?: string | null; at: string; rest?: Record<string, string | null>; v?: number }
 
-/** Версия правил размера вещи в кадре: вырезанные по старым правилам первые фото переделываются из оригинала */
-export const SIZE_VERSION = 2
-const outdated = (m: PhotoBgMeta | null) => Boolean(m && m.action === "cut" && m.original && (m.v ?? 1) < SIZE_VERSION)
+/**
+ * Версия правил обработки первого фото: сделанные по старым правилам переделываются из оригинала.
+ * 2 — размер вещи в кадре как у фотографа (вырезанные фото), 3 — дополненные до 3:4 без полос по бокам
+ */
+export const SIZE_VERSION = 3
+const outdated = (m: PhotoBgMeta | null) => Boolean(m && m.original && (
+  (m.action === "cut" && (m.v ?? 1) < 2) || (m.action === "pad" && (m.v ?? 1) < 3)
+))
 type Row = { id: string; handle: string; title: string; status: string; thumbnail: string | null; metadata: Record<string, unknown> | null; images?: { url: string; rank?: number | null }[]; categories?: { handle: string }[] }
 
 export const photoBgEnabled = () => Boolean(process.env.PHOTO_BG_URL)

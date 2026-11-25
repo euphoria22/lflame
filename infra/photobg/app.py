@@ -2,7 +2,7 @@
 Фон первого фото товара (сервис внутри сервера, наружу не открыт).
 POST /process (?mode=ratio — только пропорция 3:4 для остальных фото) — тело: картинка (jpg/png/webp). Ответ — JSON:
   action: skip    — фото уже как у фотографа (фон #eaeaea, 3:4), ничего не меняем
-          pad     — фон наш, но пропорция другая: дополняем фоном до 3:4
+          pad     — фон почти наш, но пропорция другая: подгоняем фон точно под #eaeaea и продолжаем его по краям до 3:4
           cut     — однотонный фон другого цвета: вырезаем товар и ставим на наш фон, размер как у фотографа
           crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4 (без полос)
   ?mode=ratio — остальные фото товара: только 3:4 (pad — продолжаем фон по краям, crop — обрезка по центру)
@@ -44,17 +44,6 @@ def to_jpeg(im: Image.Image) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def pad(im: Image.Image, color=BG) -> Image.Image:
-    w, h = im.size
-    if w / h > RATIO:
-        H = round(w / RATIO)
-        c = Image.new("RGB", (w, H), color); c.paste(im, (0, (H - h) // 2))
-    else:
-        W = round(h * RATIO)
-        c = Image.new("RGB", (W, h), color); c.paste(im, ((W - w) // 2, 0))
-    return c
-
-
 def extend(im: Image.Image) -> Image.Image:
     """До 3:4, продолжая крайние пиксели фона (градиент и тень без видимого стыка), стык слегка размыт"""
     a = np.asarray(im)
@@ -75,6 +64,14 @@ def extend(im: Image.Image) -> Image.Image:
         mask.paste(0, (left, 0, left + w, h))
     out.paste(soft, (0, 0), mask.filter(ImageFilter.GaussianBlur(6)))
     return out
+
+
+def match_bg(im: Image.Image, bgc) -> Image.Image:
+    """Фон почти наш (#ececec, #e8e8e8): сдвигаем цвета, чтобы фон стал ровно #eaeaea, как на остальных фото.
+    Разница в 1–3%, на вещи не заметна, зато в сетке каталога нет вещей «чуть светлее» соседних"""
+    k = np.array(BG, dtype=float) / np.maximum(bgc, 1)
+    a = np.clip(np.asarray(im, dtype=float) * k, 0, 255).astype(np.uint8)
+    return Image.fromarray(a)
 
 
 def crop(im: Image.Image) -> Image.Image:
@@ -148,7 +145,9 @@ def process(data: bytes, force: bool = False, ratio: bool = False, kind: str = "
     studio = far < 0.02 and bgc.mean() > 140
     ours = sd < 4 and float(np.abs(bgc - np.array(BG)).max()) <= 5
     if ours:
-        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(pad(im))}
+        # Не заливаем края ровным #eaeaea: фон фото на пару тонов светлее или темнее — и по бокам видны полосы.
+        # Подгоняем фон под наш и продолжаем его же края
+        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(match_bg(im, bgc)))}
     if studio:
         res, why = cut(im, bgc, spread, kind)
         if res is None:
