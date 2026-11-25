@@ -42,7 +42,7 @@ export function HomeHeroBlock({ hero, picks }: { hero: HomeHero | null; picks: R
   const video = hero.video && hero.video.type !== "image/gif" ? hero.video : null
   return (
     <section className="px-2 md:px-4">
-      <div className="relative h-[min(78vh,640px)] min-h-[440px] overflow-hidden rounded-[28px] bg-surface md:h-[min(64vh,640px)]">
+      <div className="relative h-[min(78vh,640px)] min-h-[440px] overflow-hidden rounded-[28px] bg-surface md:h-[min(64vh,640px)] xl:h-[min(72vh,760px)] 2xl:h-[min(78vh,880px)]">
         {/* Отдельное фото для телефона, если загружено */}
         {video ? (
           <Image src={hero.image.url} alt={hero.image.alt || hero.title || ""} fill priority sizes="100vw" className={`object-cover ${pos}`} />
