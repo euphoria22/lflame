@@ -6,7 +6,7 @@
       фон фотографа (почти #eaeaea) — вещь по общей сетке (размер и положение), фон не вырезаем;
       фон заметно другой — нейросеть вырезает вещь и ставит на наш фон по сетке;
   • первое фото с человеком (нашли лицо) — только 3:4.
-POST /process?kind=clothes|small[&rest=1][&force=1][&bg=eaeaea&w=0.8&h=0.72&align=1&cut=1&crop=1]
+POST /process?kind=clothes|small[&rest=1][&force=1][&bg=eaeaea&w=0.76&h=0.68&align=1&cut=1&crop=1]
   action: skip | align | cut | pad | crop | review; image — новая картинка (base64 JPEG), если фото изменено.
 """
 import base64, io, json, os
@@ -78,8 +78,8 @@ def crop(im: Image.Image) -> Image.Image:
 
 
 # Размер вещи в кадре — одинаковый для одежды и аксессуаров (обувь, шапки и сумки не уменьшаем):
-# до 80% ширины и 72% высоты кадра
-DEFAULT_SIZE = (0.80, 0.72)
+# до 76% ширины и 68% высоты кадра — как у фотографа (настраивается в админке, в том числе по категориям)
+DEFAULT_SIZE = (0.76, 0.68)
 SIZE = {"clothes": DEFAULT_SIZE, "small": DEFAULT_SIZE}
 
 

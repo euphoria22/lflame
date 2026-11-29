@@ -77,7 +77,7 @@ function SettingsBlock({ onChange }: { onChange: () => void }) {
             <div><Label htmlFor="s-h">Высота вещи, % кадра</Label><Input id="s-h" type="number" min={40} max={95} value={pct(s.height)} onChange={(e) => set({ height: Number(e.target.value) / 100 })} /></div>
             <div><Label htmlFor="s-bg">Цвет фона</Label><Input id="s-bg" value={`#${s.bg}`} onChange={(e) => set({ bg: e.target.value.replace("#", "") })} /></div>
           </div>
-          <Text size="xsmall" className="-mt-4 text-ui-fg-subtle">Вещь вписывается в эти доли кадра 3:4 — для всех категорий, кроме тех, где ниже задан свой размер. Сейчас у фотографа: 80% ширины и 72% высоты.</Text>
+          <Text size="xsmall" className="-mt-4 text-ui-fg-subtle">Вещь вписывается в эти доли кадра 3:4 — для всех категорий, кроме тех, где ниже задан свой размер. Как у фотографа: 76% ширины и 68% высоты.</Text>
           <div className="grid gap-4 md:grid-cols-2">
             {sw("align", "Первое фото фотографа — к общей сетке", "Фон не вырезается: всё фото целиком масштабируется, вещь — в размер выше и по центру. Фото с человеком не трогаем")}
             {sw("cut", "Первое фото — заменять фон другого цвета", "Однотонный белый, бежевый и т. п. фон заменяет нейросеть на цвет выше")}
