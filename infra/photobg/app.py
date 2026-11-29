@@ -1,16 +1,13 @@
 """
-Фото товаров как у фотографа (сервис внутри сервера, наружу не открыт): фон #eaeaea, пропорция 3:4, вещь по центру.
-Запускается только из админки (кнопка «Проверить сейчас»), сам по расписанию не работает.
-POST /process?kind=clothes|small[&rest=1][&force=1][&bg=eaeaea&w=0.8&h=0.72&align=1&cut=1&crop=1] — настройки из админки; тело: картинка (jpg/png/webp). Ответ — JSON:
-  action: skip    — фото уже на фоне фотографа (или на модели и уже 3:4): ничего не меняем
-          align   — фон фотографа: фон не вырезаем, всё фото целиком масштабируем и сдвигаем — вещь в стандартный размер
-                    и по центру (где вещь, находит нейросеть), недостающий фон продолжаем по краям, 3:4
-          pad     — фон фотографа, крупный план (вещь в край кадра): только продолжаем фон по краям до 3:4
-          cut     — однотонный фон другого цвета: нейросеть вырезает вещь и ставит на наш фон в стандартном размере
-          crop    — фото на модели или в интерьере: фон не трогаем, только обрезаем до 3:4
-          review  — (первое фото) вещь сливается с фоном (белое на белом): не трогаем, нужен человек
-  image: новая картинка в base64 (JPEG), если фото изменено.
-Фон заменяет только нейросеть — никаких самодельных вырезаний прямоугольником и перекрашиваний.
+Фото товаров (сервис внутри сервера, наружу не открыт). Запускается только из админки (кнопка «Проверить сейчас»).
+Правила:
+  • все фото товара — только 3:4, если они не 3:4 (однотонный фон продолжаем по краям, остальное обрезаем по центру);
+  • первое фото, если это предметная съёмка (на фото нет человека):
+      фон фотографа (почти #eaeaea) — вещь по общей сетке (размер и положение), фон не вырезаем;
+      фон заметно другой — нейросеть вырезает вещь и ставит на наш фон по сетке;
+  • первое фото с человеком (нашли лицо) — только 3:4.
+POST /process?kind=clothes|small[&rest=1][&force=1][&bg=eaeaea&w=0.76&h=0.68&align=1&cut=1&crop=1]
+  action: skip | align | cut | pad | crop | review; image — новая картинка (base64 JPEG), если фото изменено.
 """
 import base64, io, json, os
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -19,6 +16,7 @@ from urllib.parse import parse_qs
 import numpy as np
 import onnxruntime as ort
 from PIL import Image, ImageFilter, ImageOps
+import cv2
 from rembg import new_session, remove
 
 BG = DEFAULT_BG = tuple(int(os.environ.get("PHOTO_BG", "eaeaea")[i:i + 2], 16) for i in (0, 2, 4))
@@ -80,8 +78,8 @@ def crop(im: Image.Image) -> Image.Image:
 
 
 # Размер вещи в кадре — одинаковый для одежды и аксессуаров (обувь, шапки и сумки не уменьшаем):
-# до 80% ширины и 72% высоты кадра
-DEFAULT_SIZE = (0.80, 0.72)
+# до 76% ширины и 68% высоты кадра — как у фотографа (настраивается в админке, в том числе по категориям)
+DEFAULT_SIZE = (0.76, 0.68)
 SIZE = {"clothes": DEFAULT_SIZE, "small": DEFAULT_SIZE}
 
 
@@ -146,9 +144,33 @@ def align(im: Image.Image, kind: str):
     return out
 
 
+# Лица: фронтальные и в профиль (детектор OpenCV, без нейросети) — признак фото на модели
+_faces = [cv2.CascadeClassifier(cv2.data.haarcascades + n) for n in ("haarcascade_frontalface_default.xml", "haarcascade_profileface.xml")]
+
+
+def has_person(im: Image.Image) -> bool:
+    g = im.convert("L"); g.thumbnail((800, 800))
+    a = np.asarray(g)
+    m = max(24, int(min(a.shape) * 0.06))
+    return any(len(c.detectMultiScale(a, 1.1, 6, minSize=(m, m))) for c in _faces)
+
+
+def ratio_only(im: Image.Image, crop_on: bool = True) -> dict:
+    """Только 3:4: однотонный фон продолжаем по краям (ничего не отрезаем), иначе — обрезка по центру"""
+    if abs(im.width / im.height - RATIO) < 0.004:
+        return {"action": "skip"}
+    _bgc, _sd, far, _spread = border_stats(im)
+    if far < 0.02:
+        return {"action": "pad", "image": to_jpeg(extend(im))}
+    return {"action": "crop", "image": to_jpeg(crop(im))} if crop_on else {"action": "skip"}
+
+
 def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "clothes",
             align_on: bool = True, cut_on: bool = True, crop_on: bool = True) -> dict:
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    # Остальные фото товара — только 3:4, больше ничего
+    if rest:
+        return ratio_only(im, crop_on)
     bgc, sd, far, spread = border_stats(im)
     ratio_ok = abs(im.width / im.height - RATIO) < 0.004
     # Менеджер нажал «Заменить фон всё равно»: без проверки, что вещь не слилась с фоном
@@ -159,6 +181,9 @@ def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "c
             return {"action": "review", "reason": "вещь не найдена на фото"}
         item = out.crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
         return {"action": "cut", "image": to_jpeg(place(item, im, kind))}
+    # Первое фото с человеком — только 3:4 (сетку и замену фона делаем лишь для предметной съёмки)
+    if has_person(im):
+        return ratio_only(im, crop_on)
     # Фото фотографа: ровный фон почти #eaeaea — фон не вырезаем, приводим к общей сетке целиком (align).
     # Крупный план (вещь упирается в край кадра) не уменьшаем — только дополняем фоном до 3:4
     photographer = sd < 6 and float(np.abs(bgc - np.array(BG)).max()) <= 8 and far < 0.5
@@ -174,9 +199,7 @@ def process(data: bytes, force: bool = False, rest: bool = False, kind: str = "c
         res, why = cut(im, bgc, spread, kind)
         if res is not None:
             return {"action": "cut", "image": to_jpeg(res)}
-        if not rest:
-            return {"action": "review", "reason": why}
-        return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}
+        return {"action": "review", "reason": why}
     if studio:
         # Замена фона выключена в настройках — только 3:4, фон продолжаем по краям
         return {"action": "skip"} if ratio_ok else {"action": "pad", "image": to_jpeg(extend(im))}

@@ -28,7 +28,7 @@ export type PhotoBgSettings = {
 }
 
 export const DEFAULT_SETTINGS: PhotoBgSettings = {
-  bg: "eaeaea", width: 0.8, height: 0.72, align: true, cut: true, crop: true, allPhotos: true,
+  bg: "eaeaea", width: 0.76, height: 0.68, align: true, cut: true, crop: true, allPhotos: true,
   skipCategories: ["obuv"], skipBrands: [], sizes: {}, rev: 0,
 }
 
@@ -48,7 +48,9 @@ function sizesOf(raw: unknown): PhotoBgSettings["sizes"] {
 }
 
 export function normalize(raw: Partial<PhotoBgSettings> | null | undefined): PhotoBgSettings {
-  const r = raw ?? {}
+  const r = { ...(raw ?? {}) }
+  // Прежний размер по умолчанию (80% × 72%) — заменяем на «как у фотографа» (76% × 68%), выбранный вместо него
+  if (r.width === 0.8 && r.height === 0.72) { r.width = DEFAULT_SETTINGS.width; r.height = DEFAULT_SETTINGS.height }
   const bg = typeof r.bg === "string" && /^#?[0-9a-f]{6}$/i.test(r.bg) ? r.bg.replace("#", "").toLowerCase() : DEFAULT_SETTINGS.bg
   return {
     bg,
