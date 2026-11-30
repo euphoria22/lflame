@@ -33,7 +33,7 @@ export type OrderRow = {
   kind: "wholesale" | "dropship"; recipient: Record<string, unknown> | null; shipping: "own" | "cdek" | null; partner_ref: string | null
   delivery_cost: number; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
   returned_total: number; refunded_at: Date | null; deferred: boolean; from_site: boolean
-  shipped_at: Date | null; settled_at: Date | null; sale_pct: number | null; deposit_k: number | null; imported: boolean; no_commission: boolean
+  shipped_at: Date | null; settled_at: Date | null; sale_pct: number | null; deposit_k: number | null; imported: boolean; no_commission: boolean; fake?: boolean
 }
 /** Шаги дроп-заказа для партнёра */
 export const DROP_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -66,7 +66,7 @@ export function orderMessage(
     "",
     drop ? null : `Итого: ${units} шт. на ${rub(goods)}`,
     ...(drop ? dropMoneyLines(o, items) : []),
-    drop ? `Получатель: ${esc(r.name ?? "")}, ${esc(r.phone ?? "")}` : null,
+    drop && (r.name || r.phone) ? `Получатель: ${[r.name, r.phone].filter(Boolean).map(esc).join(", ")}` : null,
     drop ? (o.shipping === "cdek"
       ? `СДЭК от магазина: ${esc(r.city ?? "")}, ${r.delivery === "door" ? esc(r.address ?? "") : `ПВЗ ${esc(r.pvz_address ?? r.pvz_code ?? "")}`}`
       : "Отправка по накладной партнёра") : null,
@@ -260,11 +260,40 @@ export async function setStatus(container: MedusaContainer, id: string, status: 
   return orderWithItems(container, id)
 }
 
+/**
+ * Фейк: партнёр прислал поддельный чек. Отметка оплаты снимается; если заказ ещё не отправлен — он отменяется
+ * (резерв в МС снимается), если уже отправлен — остаётся долг партнёра. Отметку можно снять, если ошиблись.
+ */
+export async function setFake(container: MedusaContainer, id: string, fake: boolean, who: string) {
+  const cur = await orderWithItems(container, id)
+  if (!cur) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  if (Boolean(order.fake) === fake) return cur
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  if (!fake) {
+    await ws(container).updateWholesaleOrders({ id, fake: false, history: note(order, who, "Отметка «Фейк» снята") })
+    if (order.ms_order_id) await pushOrderToMs(container, id)
+    return orderWithItems(container, id)
+  }
+  const shipped = order.status === "shipped"
+  await ws(container).updateWholesaleOrders({ id, fake: true, paid_at: null, history: note(order, who, `Фейк: поддельный чек${shipped ? " — оплата снята, заказ уже отправлен" : ""}`) })
+  if (!shipped && order.status !== "canceled") await setStatus(container, id, "canceled", who)
+  else if (order.ms_order_id) await pushOrderToMs(container, id)
+  const [partner] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
+  await sendTelegram([
+    `🚫 <b>Фейк: поддельный чек</b> — ${order.kind === "dropship" ? "дроп-заказ" : "заявка"} № ${order.number}`,
+    `Партнёр: ${esc(partner?.company ?? "—")}`,
+    shipped ? "Заказ уже отправлен — оплата снята, партнёр должен" : "Заказ отменён, резерв снят",
+  ].join("\n"), logger)
+  return orderWithItems(container, id)
+}
+
 /** Дроп: оплата получена (при отсрочке — после отправки) или отметка снята */
 export async function setPaid(container: MedusaContainer, id: string, paid: boolean, who: string) {
   const cur = await orderWithItems(container, id)
   if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
   const { order } = cur
+  if (paid && order.fake) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ помечен как фейк — сначала снимите отметку")
   const status = paid && ["new", "approved", "confirmed"].includes(order.status) ? "paid" : !paid && order.status === "paid" ? "approved" : order.status
   await ws(container).updateWholesaleOrders({ id, paid_at: paid ? new Date() : null, status, history: note(order, who, paid ? "Оплата получена" : "Отметка об оплате снята") })
   if (status !== order.status && order.ms_order_id) await pushOrderToMs(container, id)

@@ -53,12 +53,18 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Возвраты: сумма возвращённого товара, ₽; когда партнёру вернули деньги (если заказ был оплачен) */
   returned_total: model.float().default(0),
   refunded_at: model.dateTime().nullable(),
+  /** Фейк: партнёр прислал поддельный чек — заказ отменён (или, если уже отправлен, оплата снята) */
+  fake: model.boolean().default(false),
 })
 
-/** Накладная партнёра к дроп-заказу (PDF или картинка). Отдельно от заказа: файл с данными получателя не публикуется */
+/** Файлы к заказу партнёра: накладная (дроп) и чеки об оплате (опт и дроп), PDF или картинка. Отдельно от заказа: файлы не публикуются */
 export const WholesaleLabel = model.define("wholesale_label", {
   id: model.id({ prefix: "wl" }).primaryKey(),
   order_id: model.text().index(),
+  /** label — накладная партнёра (одна, заменяется), receipt — чек об оплате (можно несколько) */
+  kind: model.enum(["label", "receipt"]).default("label"),
+  /** Кто приложил: партнёр или магазин (чек из админки — партнёр видит и скачивает) */
+  by: model.enum(["partner", "shop"]).default("partner"),
   name: model.text(),
   mime: model.text(),
   data: model.text(),

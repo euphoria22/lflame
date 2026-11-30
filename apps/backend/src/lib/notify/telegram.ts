@@ -79,3 +79,25 @@ export async function telegramApi<T = unknown>(method: string, body: Record<stri
   return d.result as T
 }
 
+
+/**
+ * Файл в чат магазина (накладная, чек об оплате) — отдельным сообщением с подписью.
+ * Без настроек Telegram — запись в журнал; ошибка не мешает заказу.
+ */
+export async function sendTelegramFile(file: { name: string; mime: string; data: Buffer }, caption: string, log: { info: (m: string) => void; warn: (m: string) => void } = console): Promise<void> {
+  const chat = process.env.TELEGRAM_CHAT_ID
+  if (!process.env.TELEGRAM_BOT_TOKEN || !chat) {
+    log.info(`[Telegram не настроен] файл ${file.name}: ${caption}`)
+    return
+  }
+  try {
+    const form = new FormData()
+    form.append("chat_id", chat)
+    form.append("caption", caption.slice(0, 1000))
+    form.append("parse_mode", "HTML")
+    form.append("document", new Blob([new Uint8Array(file.data)], { type: file.mime }), file.name)
+    await telegramApi("sendDocument", form)
+  } catch (e) {
+    log.warn(`Telegram: файл ${file.name} не отправлен: ${(e as Error).message}`)
+  }
+}

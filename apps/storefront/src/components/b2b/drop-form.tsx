@@ -1,10 +1,10 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { rub, type B2bItem, type B2bSize } from "@/lib/b2b-types"
-import { LABEL_ACCEPT, readFile } from "./drop"
+import { FileDrop, readFile } from "./file-drop"
 
 type Line = { variant_id: string; title: string; brand: string | null; size: string; image: string | null; price: number; retail: number; stock: number; preorder: boolean; qty: number }
 type City = { code: number; city: string; full_name: string }
@@ -48,6 +48,8 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
   const [quote, setQuote] = useState<{ amount: number; days_min: number; days_max: number } | null>(null)
   const [quoteErr, setQuoteErr] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  // Чек об оплате — по желанию, можно приложить и позже в списке заказов
+  const [receipt, setReceipt] = useState<File | null>(null)
   const [ref, setRef] = useState("")
   // «Заказ с сайта»: деньги у партнёра, заказ уходит во взаимозачёт (если эта галочка ему включена)
   const [fromSite, setFromSite] = useState(false)
@@ -60,7 +62,6 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
   const [comment, setComment] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
 
   const found = useMemo(() => {
     const words = norm(q).split(/\s+/).filter(Boolean)
@@ -132,6 +133,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
     if (!lines.length) { setError("Добавьте товары"); return }
     setBusy(true)
     const label = shipping === "own" && file ? { data: await readFile(file).catch(() => ""), name: file.name } : undefined
+    const receiptFile = receipt ? { data: await readFile(receipt).catch(() => ""), name: receipt.name } : undefined
     const body = {
       items: lines.map((l) => ({ variant_id: l.variant_id, qty: l.qty })),
       recipient: {
@@ -139,7 +141,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
         city: city?.full_name ?? "", city_code: city?.code ?? null,
         pvz_code: point?.code ?? null, pvz_address: point?.address ?? null, address: delivery === "door" ? address : null,
       },
-      shipping, partner_ref: ref, comment, label, from_site: siteDeferred && fromSite, sale_pct: salePct,
+      shipping, partner_ref: ref, comment, label, receipt: receiptFile, from_site: siteDeferred && fromSite, sale_pct: salePct,
     }
     const r = await fetch("/api/b2b/drop/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
     const d = (await r?.json().catch(() => ({}))) as { order?: { number: number }; error?: string; label_error?: string | null }
@@ -217,8 +219,8 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
 
         <Section n={2 + off} title="Получатель">
           <div className="grid gap-3 md:grid-cols-3">
-            <input value={rcp.name} onChange={(e) => setRcp({ ...rcp, name: e.target.value })} placeholder="Имя и фамилия" autoComplete="off" className={field} />
-            <input value={rcp.phone} onChange={(e) => setRcp({ ...rcp, phone: e.target.value })} placeholder="Телефон" inputMode="tel" autoComplete="off" className={field} />
+            <input value={rcp.name} onChange={(e) => setRcp({ ...rcp, name: e.target.value })} placeholder={shipping === "cdek" ? "Имя и фамилия" : "Имя — необязательно"} autoComplete="off" className={field} />
+            <input value={rcp.phone} onChange={(e) => setRcp({ ...rcp, phone: e.target.value })} placeholder={shipping === "cdek" ? "Телефон" : "Телефон — необязательно"} inputMode="tel" autoComplete="off" className={field} />
             <input value={rcp.email} onChange={(e) => setRcp({ ...rcp, email: e.target.value })} placeholder="Почта — необязательно" inputMode="email" autoComplete="off" className={field} />
           </div>
         </Section>
@@ -231,12 +233,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
           {shipping === "own" ? (
             <div className="mt-4">
               <p className="text-[13px] text-muted">Оформите отправку в своём кабинете службы доставки и приложите накладную (PDF, JPG или PNG). Можно и позже — в списке заказов.</p>
-              <input ref={fileInput} type="file" accept={LABEL_ACCEPT} className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              <div className="mt-3 flex items-center gap-3">
-                <button type="button" onClick={() => fileInput.current?.click()} className="pill pill-sm">{file ? "Заменить файл" : "Выбрать файл"}</button>
-                {file && <span className="truncate text-[13px]">{file.name}</span>}
-              </div>
-              {file && file.size > 5 * 1024 * 1024 && <p className="mt-2 text-[12px] text-sale">Файл больше 5 МБ — сожмите или приложите позже</p>}
+              <div className="mt-3"><FileDrop title="Накладная" hint="PDF, JPG или PNG до 5 МБ" file={file} onFile={setFile} /></div>
             </div>
           ) : (
             <div className="mt-4 space-y-3">
@@ -293,7 +290,11 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
           </Section>
         )}
 
-        <Section n={(sale ? 5 : 4) + off} title="Для себя">
+        <Section n={(sale ? 5 : 4) + off} title="Чек об оплате">
+          <FileDrop title="Чек об оплате" hint="если уже оплатили — можно и позже, в списке заказов" file={receipt} onFile={setReceipt} />
+        </Section>
+
+        <Section n={(sale ? 6 : 5) + off} title="Для себя">
           <div className="grid gap-3 md:grid-cols-[200px_minmax(0,1fr)]">
             <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Номер заказа у вас" className={field} />
             <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Комментарий менеджеру" className={field} />

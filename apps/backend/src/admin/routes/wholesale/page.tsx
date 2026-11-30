@@ -1,7 +1,7 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { Buildings } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, Input, Label, Select, Text, Textarea, toast } from "@medusajs/ui"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 /**
  * Опт: заявки партнёров (одобрение → резерв в МоёмСкладе → согласование → оплата → отгрузка),
@@ -27,7 +27,7 @@ type Order = {
   kind: "wholesale" | "dropship"; recipient: Recipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
   returned_total: number; refunded_at: string | null
-  deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean
+  deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean; fake: boolean
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
 type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number }
@@ -365,19 +365,57 @@ function ReturnPanel({ order, items, busy, act }: {
 
 // ——— Заявка ———
 
+type OFile = { id: string; kind: "label" | "receipt"; by?: "partner" | "shop"; name: string; created_at: string }
+
+/** Чеки об оплате: от партнёра и от магазина; загрузить свой — перетащить файл или выбрать (партнёр увидит его в кабинете) */
+function Receipts({ orderId, files, onChanged }: { orderId: string; files: OFile[]; onChanged: (f: OFile[]) => void }) {
+  const [over, setOver] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const send = async (f: File | undefined) => {
+    if (!f) return
+    if (!["application/pdf", "image/jpeg", "image/png"].includes(f.type)) { toast.error("Нужен PDF, JPG или PNG"); return }
+    if (f.size > 5 * 1024 * 1024) { toast.error("Файл больше 5 МБ"); return }
+    setBusy(true)
+    try {
+      const data = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = bad; r.readAsDataURL(f) })
+      onChanged((await api<{ files: OFile[] }>(`/admin/wholesale/orders/${orderId}/files`, { method: "POST", body: { data, name: f.name } })).files)
+      toast.success("Чек приложен — партнёр увидит его в кабинете")
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  const receipts = files.filter((f) => f.kind === "receipt")
+  return (
+    <div className="flex flex-col gap-2 px-6 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-ui-fg-subtle">Чеки об оплате:</span>
+        {!receipts.length && <span className="text-ui-fg-muted">нет</span>}
+        {receipts.map((f) => (
+          <a key={f.id} className="text-ui-fg-interactive" href={`/admin/wholesale/orders/${orderId}/files/${f.id}`} target="_blank" rel="noreferrer">{f.by === "shop" ? "от нас" : "от партнёра"}: {f.name} ↗</a>
+        ))}
+      </div>
+      <input ref={input} type="file" accept="application/pdf,image/jpeg,image/png" className="hidden" onChange={(e) => { send(e.target.files?.[0]); e.target.value = "" }} />
+      <button type="button" disabled={busy} onClick={() => input.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); send(e.dataTransfer.files?.[0]) }}
+        className={`rounded-md border border-dashed px-3 py-2 text-left text-xs ${over ? "border-ui-fg-interactive bg-ui-bg-base-hover" : "border-ui-border-strong"} text-ui-fg-subtle`}>
+        {busy ? "Загружаем…" : "Приложить наш чек для партнёра: перетащите файл сюда или нажмите (PDF, JPG, PNG до 5 МБ)"}
+      </button>
+    </div>
+  )
+}
+
 function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
-  const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner; label?: { name: string } | null } | null>(null)
+  const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner; label?: { name: string } | null; files?: OFile[] } | null>(null)
   const [rows, setRows] = useState<{ id?: string; variant_id?: string; title: string; size: string | null; qty: number; price: number; stock?: number; image?: string | null; brand?: string | null; ms?: boolean; returned?: number; cost?: number | null }[]>([])
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState("")
   const [found, setFound] = useState<Found[]>([])
-  const fill = useCallback((x: { order: Order; items: Item[]; partner: Partner; label?: { name: string } | null }) => {
-    setD((prev) => ({ ...x, label: x.label !== undefined ? x.label : prev?.label ?? null }))
+  const fill = useCallback((x: { order: Order; items: Item[]; partner: Partner; label?: { name: string } | null; files?: OFile[] }) => {
+    setD((prev) => ({ ...x, label: x.label !== undefined ? x.label : prev?.label ?? null, files: x.files ?? prev?.files ?? [] }))
     setRows(x.items.map((i) => ({ id: i.id, title: i.title, size: i.size, qty: i.qty, price: i.price, image: i.image, brand: i.brand, ms: !!i.ms_assortment, returned: i.returned_qty ?? 0, cost: i.cost })))
     setNote(x.order.manager_note ?? "")
   }, [])
-  useEffect(() => { api<{ order: Order; items: Item[]; partner: Partner; label: { name: string } | null }>(`/admin/wholesale/orders/${id}`).then(fill).catch((e) => toast.error(e.message)) }, [id, fill])
+  useEffect(() => { api<{ order: Order; items: Item[]; partner: Partner; label: { name: string } | null; files: OFile[] }>(`/admin/wholesale/orders/${id}`).then(fill).catch((e) => toast.error(e.message)) }, [id, fill])
   if (!d) return <Container className="p-6"><Text>Загрузка…</Text></Container>
   const { order, partner } = d
   const editable = ["new", "approved", "confirmed"].includes(order.status)
@@ -409,16 +447,20 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
     <Container className="divide-y p-0">
       <div className="flex flex-wrap items-start justify-between gap-3 px-6 py-4">
         <div>
-          <Heading level="h2">{drop ? "Дроп-заказ" : "Заявка"} № {order.number} <Badge size="2xsmall" color={STATUS[order.status].color} className="ml-2 align-middle">{drop ? DROP_STATUS[order.status] : STATUS[order.status].label}</Badge></Heading>
+          <Heading level="h2">{drop ? "Дроп-заказ" : "Заявка"} № {order.number} <Badge size="2xsmall" color={STATUS[order.status].color} className="ml-2 align-middle">{drop ? DROP_STATUS[order.status] : STATUS[order.status].label}</Badge>{order.fake && <Badge size="2xsmall" color="red" className="ml-1 align-middle">Фейк: поддельный чек</Badge>}</Heading>
           <Text size="small" className="text-ui-fg-subtle">{date(order.created_at)} · {partner.company}{partner.inn ? `, ИНН ${partner.inn}` : ""} · {partner.contact_name}, {partner.phone}, {partner.email} · {partner.city}</Text>
           {order.comment && <Text size="small" className="mt-1">Комментарий партнёра: {order.comment}</Text>}
         </div>
         <div className="flex flex-wrap gap-2">
           {next && <Button size="small" isLoading={busy} onClick={() => status(next.to)}>{next.label}</Button>}
           {order.status !== "canceled" && order.status !== "shipped" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Отменить заявку? Резерв в МоёмСкладе снимется.") && status("canceled")}>Отменить</Button>}
+          {order.fake
+            ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку «Фейк»? Статус заказа не вернётся — поменяйте его сами, если нужно.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: false } }), "Отметка снята")}>Снять «Фейк»</Button>
+            : order.status !== "canceled" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm(order.status === "shipped" ? "Пометить как фейк? Заказ уже отправлен — отметка об оплате снимется, партнёр будет должен." : "Пометить как фейк (поддельный чек)? Заказ отменится, резерв в МоёмСкладе снимется.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: true } }), "Помечен как фейк")}>Фейк (поддельный чек)</Button>}
         </div>
       </div>
       {drop && <DropPanel order={order} items={d.items} partner={partner} label={d.label ?? null} busy={busy} act={act} />}
+      <Receipts orderId={order.id} files={d.files ?? []} onChanged={(files) => setD((prev) => (prev ? { ...prev, files } : prev))} />
       <div className="flex flex-wrap items-center gap-3 px-6 py-3 text-sm">
         {!drop && <>
           <span className="text-ui-fg-subtle">Оплата:</span>
@@ -519,6 +561,7 @@ function Orders({ initial }: { initial: string | null }) {
             <span className="w-16 font-medium">№ {o.number}</span>
             <Badge size="2xsmall" color={STATUS[o.status].color}>{STATUS[o.status].label}</Badge>
             {o.kind === "dropship" && <Badge size="2xsmall" color="purple">Дроп</Badge>}
+            {o.fake && <Badge size="2xsmall" color="red">Фейк</Badge>}
             <span className="flex-1 truncate">{o.partner?.company} <span className="text-ui-fg-subtle">· {o.kind === "dropship" ? `${o.recipient?.city || "получатель"}${o.partner_ref ? ` · № ${o.partner_ref}` : ""}` : o.partner?.city}</span></span>
             <span className="text-ui-fg-subtle">{o.kind === "dropship" ? (o.paid_at ? "оплачен" : o.due_at && new Date(o.due_at) < new Date() ? "просрочена оплата" : "не оплачен") : PAY[o.payment]}</span>
             <span className="w-20 text-right text-ui-fg-subtle">{o.units} шт</span>

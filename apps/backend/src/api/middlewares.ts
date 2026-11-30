@@ -51,6 +51,18 @@ export default defineMiddlewares({
       bodyParser: { sizeLimit: "8mb" },
     },
     {
+      // Чек об оплате к заявке или дроп-заказу
+      method: ["POST"],
+      matcher: "/store/wholesale/orders/*/receipt",
+      bodyParser: { sizeLimit: "8mb" },
+    },
+    {
+      // Чек от магазина к заказу партнёра (админка)
+      method: ["POST"],
+      matcher: "/admin/wholesale/orders/*/files",
+      bodyParser: { sizeLimit: "8mb" },
+    },
+    {
       method: ["POST"],
       matcher: "/admin/merch/upload",
       bodyParser: { sizeLimit: "8mb" },

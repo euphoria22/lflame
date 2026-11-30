@@ -34,11 +34,12 @@ function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[], items:
   if (o.kind === "dropship") {
     const r = (o.recipient ?? {}) as { name?: string; phone?: string; email?: string | null; city?: string; delivery?: string; pvz_code?: string | null; pvz_address?: string | null; address?: string | null }
     return [
+      o.fake ? "ФЕЙК: ПОДДЕЛЬНЫЙ ЧЕК" : null,
       o.status === "canceled" ? "ЗАКАЗ ОТМЕНЁН" : null,
       `Дропшиппинг с сайта № ${o.number}${o.partner_ref ? ` (у партнёра № ${o.partner_ref})` : ""}`,
       `Партнёр: ${p.company}${p.inn ? `, ИНН ${p.inn}` : ""}; ${p.contact_name}, ${p.phone}`,
       `${o.from_site ? "Заказ с сайта. " : ""}Оплата: ${o.deferred ? `отсрочка ${p.drop_days} дн.` : "предоплата"}${o.paid_at ? ", оплачено" : ""}`,
-      `Получатель: ${r.name ?? ""}, ${r.phone ?? ""}${r.email ? `, ${r.email}` : ""}`,
+      r.name || r.phone ? `Получатель: ${[r.name, r.phone, r.email].filter(Boolean).join(", ")}` : null,
       o.shipping === "cdek"
         ? `Доставка: СДЭК от магазина, ${r.city ?? ""}, ${r.delivery === "door" ? `адрес: ${r.address ?? ""}` : `ПВЗ ${r.pvz_code ?? ""} ${r.pvz_address ?? ""}`}; стоимость ${o.delivery_cost} ₽ — выставить партнёру`
         : "Доставка: накладная партнёра (файл в админке сайта)",

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 
 import { rub, type B2bOrder } from "@/lib/b2b-types"
+import { ReceiptList, UploadDrop } from "./file-drop"
 
 const TONE: Record<string, string> = {
   new: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", confirmed: "bg-indigo-100 text-indigo-900",
@@ -38,7 +39,7 @@ export function B2bOrdersList({ orders, sent }: { orders: B2bOrder[]; sent: stri
               <button type="button" onClick={() => setOpen(open === o.id ? null : o.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left">
                 <span className="text-[15px]">№ {o.number}</span>
                 <span className="text-[12px] text-muted">{new Date(o.created_at).toLocaleDateString("ru-RU")}</span>
-                <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${TONE[o.status] ?? ""}`}>{o.status_label}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${o.fake ? "bg-red-100 text-red-900" : (TONE[o.status] ?? "")}`}>{o.status_label}</span>
                 {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
                 <span className="ml-auto font-mono text-[14px]">{rub(o.total - o.returned_total)}</span>
                 <span className="font-mono text-[12px] text-muted">{o.units} шт · {o.payment_label.toLowerCase()}</span>
@@ -70,6 +71,12 @@ export function B2bOrdersList({ orders, sent }: { orders: B2bOrder[]; sent: stri
                   </div>
                   {o.returned_total > 0 && <p className="mt-2 text-[12px] text-muted">Возврат на {rub(o.returned_total)}{o.refunded_at ? `, деньги вернули ${new Date(o.refunded_at).toLocaleDateString("ru-RU")}` : ""}</p>}
                   {o.comment && <p className="mt-2 text-[12px] text-muted">Комментарий: {o.comment}</p>}
+                  {o.status !== "canceled" && (
+                    <div className="mt-3 max-w-[420px]">
+                      <ReceiptList orderId={o.id} files={o.files ?? []} />
+                      <UploadDrop url={`/api/b2b/orders/${o.id}/receipt`} title="Чек об оплате" done={o.receipts ? `приложено: ${o.receipts}` : null} />
+                    </div>
+                  )}
                   {o.status === "new" && <button type="button" disabled={busy === o.id} onClick={() => cancel(o.id)} className="pill pill-sm mt-3">Отменить заявку</button>}
                 </div>
               )}
