@@ -31,20 +31,45 @@ type Row = {
  * Кэш каталога. Сборка — тяжёлый запрос (весь каталог с остатками), он идёт в том же процессе, что и розница.
  * Поэтому: устаревший кэш отдаём сразу и обновляем в фоне; одновременные запросы ждут одну сборку, а не запускают свои.
  * Партнёр не ждёт сборки — только самый первый запрос после запуска сервера.
+ * Пересборка — по изменениям (subscribers/wholesale-catalog-reset.ts, сверка остатков, заказы, себестоимость);
+ * таймер — только страховка.
  */
 let cache: { at: number; items: BaseProduct[] } | null = null
 let building: Promise<BaseProduct[]> | null = null
-const TTL = 3 * 60 * 1000
+const TTL = 30 * 60 * 1000
+/** Партнёры заходили недавно — после изменений собираем каталог сразу в фоне, чтобы следующий заход был свежим */
+const ACTIVE_MS = 15 * 60 * 1000
+let lastUse = 0
+let lastContainer: MedusaContainer | null = null
+let rebuildTimer: NodeJS.Timeout | null = null
+/** Номер изменения: сборка, во время которой данные поменялись, сразу считается устаревшей */
+let gen = 0
 
-/** Данные изменились (заказ, правила, себестоимость): следующий запрос получит прежний каталог, а новый соберётся в фоне */
-export function resetWholesaleCatalog() { if (cache) cache.at = 0 }
+/**
+ * Данные изменились (товар, остаток, заказ, себестоимость): каталог помечается устаревшим.
+ * Если партнёры сейчас в кабинете — через 5 секунд собирается заново в фоне (пачка изменений — одна сборка);
+ * если нет — соберётся при следующем заходе.
+ */
+export function resetWholesaleCatalog() {
+  gen++
+  if (!cache) return
+  cache.at = 0
+  if (rebuildTimer || !lastContainer || Date.now() - lastUse > ACTIVE_MS) return
+  const container = lastContainer
+  rebuildTimer = setTimeout(() => {
+    rebuildTimer = null
+    if (cache && cache.at === 0) loadWholesaleBase(container, { background: true }).catch(() => { /* остаётся прежний */ })
+  }, 5000)
+}
 
 /** fresh — для проверки остатков при заказе: устаревший кэш не отдаём, ждём сборку */
-export async function loadWholesaleBase(container: MedusaContainer, opts: { fresh?: boolean } = {}): Promise<BaseProduct[]> {
+export async function loadWholesaleBase(container: MedusaContainer, opts: { fresh?: boolean; background?: boolean } = {}): Promise<BaseProduct[]> {
+  if (!opts.background) { lastUse = Date.now(); lastContainer = container }
   if (cache && Date.now() - cache.at < TTL) return cache.items
   if (!building) {
+    const g = gen
     building = buildWholesaleBase(container)
-      .then((items) => { cache = { at: Date.now(), items }; return items })
+      .then((items) => { cache = { at: g === gen ? Date.now() : 0, items }; return items })
       .finally(() => { building = null })
   }
   if (cache && !opts.fresh) {
