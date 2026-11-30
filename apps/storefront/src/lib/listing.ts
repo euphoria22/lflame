@@ -308,5 +308,5 @@ export function subtypes(items: CatalogItem[], category: string): { slug: string
   return [...counts.values()].sort((a, b) => b.count - a.count)
 }
 
-/** Порог для индексируемой посадочной страницы (ТЗ, п. 7.3). */
-export const LANDING_MIN_ITEMS = 3
+/** Порог для индексируемой посадочной страницы (ТЗ, п. 7.3). Открываем и страницы с 1–2 товарами: по редкому запросу их тоже находят и покупают */
+export const LANDING_MIN_ITEMS = 1

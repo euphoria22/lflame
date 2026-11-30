@@ -2,6 +2,7 @@ import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { revalidateCatalog } from "../brands/admin"
+import { applyNewFlag } from "./new-flag"
 import { applyPromoAttributes } from "./promo-attributes"
 
 /** Флажки товара для сайта, хранятся в metadata (синхронизация с МС их не трогает). */
@@ -62,7 +63,10 @@ export async function setFlags(container: MedusaContainer, ids: string[], set: P
     const { data } = await query.graph({ entity: "product", fields: ["id", "metadata"], filters: { id: ids.slice(i, i + 100) } })
     const { no_discounts: noDiscounts, ...metaPatch } = patch
     const products = (data as { id: string; metadata: Record<string, unknown> | null }[]).map((p) => {
-      const meta: Record<string, unknown> = { ...(p.metadata ?? {}), ...metaPatch }
+      const { is_new: isNew, ...rest } = metaPatch as Record<string, boolean>
+      const meta: Record<string, unknown> = { ...(p.metadata ?? {}), ...rest }
+      // «Новинка» — 21 день с момента отметки (new-flag.ts)
+      if (typeof isNew === "boolean") applyNewFlag(meta, isNew)
       // Сняли предзаказ — дата больше не нужна
       if (patch.preorder === false) meta.preorder_date = null
       return { id: p.id, metadata: meta, ...(typeof noDiscounts === "boolean" ? { discountable: !noDiscounts } : {}) }
