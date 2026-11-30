@@ -24,13 +24,14 @@ export function SizeChips({ item, compact = false }: { item: B2bItem; compact?: 
     <div className={`flex flex-wrap ${compact ? "gap-1" : "gap-1.5"}`}>
       {item.sizes.map((s) => {
         const inCart = cart.qty(s.variant_id)
-        const can = item.preorder || s.stock > inCart
+        // Только то, что есть на остатке в МоёмСкладе (предзаказ без остатка не берём)
+        const can = s.stock > inCart
         return (
           <button key={s.variant_id} type="button" disabled={!can} onClick={() => cart.add(lineOf(item, s))}
             title={can ? "Добавить 1 шт." : inCart ? "В корзине весь остаток" : "Нет в наличии"}
             className={`relative rounded-lg border px-2 py-1 text-left font-mono text-[11px] leading-tight transition-colors disabled:cursor-not-allowed ${inCart ? "border-foreground bg-foreground text-background" : "border-line hover:border-foreground disabled:opacity-35"}`}>
             <span className="block">{s.size}</span>
-            <span className={`block text-[10px] ${inCart ? "text-background/70" : "text-muted"}`}>{item.preorder && !s.stock ? "пред." : `${s.stock} шт`}</span>
+            <span className={`block text-[10px] ${inCart ? "text-background/70" : "text-muted"}`}>{`${s.stock} шт`}</span>
             {inCart > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-sale px-1 text-[10px] text-white">{inCart}</span>}
           </button>
         )

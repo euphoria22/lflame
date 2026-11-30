@@ -144,7 +144,7 @@ export function parseWarmth(raw: string | null | undefined): Warmth | null {
 
 /** Себестоимость товара из МС: графа «Себестоимость» отчёта об остатках (средняя по приходам), по модели целиком */
 async function msCostByProduct(ms: MoyskladModuleService): Promise<Map<string, number>> {
-  const rows = await ms.api.listAll<{ meta?: { href?: string }; price?: number }>("report/stock/all", { groupBy: "product", stockMode: "all" })
+  const rows = await ms.api.listAll<{ meta?: { href?: string }; price?: number }>("report/stock/all", { groupBy: "product", filter: "stockMode=all" })
   const out = new Map<string, number>()
   for (const r of rows) {
     const id = r.meta?.href?.split("?")[0].split("/").pop()

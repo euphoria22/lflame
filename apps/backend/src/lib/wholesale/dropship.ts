@@ -9,7 +9,7 @@ import { estimateParcel } from "../delivery/parcel"
 import { esc, sendTelegram } from "../notify/telegram"
 import { getShopSettings } from "../settings/shop-settings"
 import { PartnerRow, ws } from "./core"
-import { buildItems, ItemInput, note, OrderRow, orderWithItems, totals } from "./orders"
+import { buildItems, ItemInput, note, OrderRow, orderMessage, orderWithItems, setStatus, totals } from "./orders"
 
 /**
  * Дропшиппинг: партнёр продаёт наши товары у себя, а заказ его покупателя отправляем мы.
@@ -20,7 +20,16 @@ export type Recipient = {
   name: string; phone: string; email: string | null
   delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null
 }
-export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shipping: "own" | "cdek"; partner_ref?: string; comment?: string }
+export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shipping: "own" | "cdek"; partner_ref?: string; comment?: string; from_site?: boolean
+  /** Распродажа: скидка покупателю от розницы, % (если партнёру включено) */
+  sale_pct?: number | null
+}
+
+/** Цена со скидкой распродажи: от розницы, до 10 ₽ */
+export const salePrice = (retail: number, pct: number) => Math.max(0, Math.round((retail * (1 - pct / 100)) / 10) * 10)
+
+/** Отсрочка у заказа: партнёр весь на отсрочке, или галочка «Заказ с сайта» (если она ему включена) */
+export const isDeferred = (p: PartnerRow, fromSite: boolean) => p.drop_payment === "deferred" || (p.drop_site_deferred && fromSite)
 
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 const adminUrl = (id: string) => `${(process.env.MEDUSA_BACKEND_URL || "http://localhost:9000").replace(/\/+$/, "")}/app/wholesale?order=${id}`
@@ -60,7 +69,7 @@ export async function dropDebt(container: MedusaContainer, partnerId: string): P
   const row = (await pg.raw(
     `select coalesce(sum(total + delivery_cost - returned_total), 0)::float as total,
             coalesce(sum(total + delivery_cost - returned_total) filter (where due_at is not null and due_at < now()), 0)::float as overdue
-     from wholesale_order where deleted_at is null and kind = 'dropship' and status <> 'canceled' and paid_at is null and partner_id = ?`,
+     from wholesale_order where deleted_at is null and kind = 'dropship' and deferred and status <> 'canceled' and paid_at is null and partner_id = ?`,
     [partnerId],
   )).rows[0] as { total: number; overdue: number }
   return row
@@ -71,11 +80,20 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
   const shipping = body.shipping === "cdek" ? "cdek" : "own"
   if (shipping === "cdek" && !partner.drop_cdek) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Отправка СДЭК от магазина для вас не подключена — приложите свою накладную")
   const recipient = cleanRecipient(body.recipient ?? {}, shipping)
-  const { items } = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+  const salePct = body.sale_pct === null || body.sale_pct === undefined || body.sale_pct === ("" as never) ? null : Math.round(Number(body.sale_pct) * 10) / 10
+  if (salePct !== null) {
+    if (!partner.sale_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Распродажа для вас не подключена — напишите менеджеру")
+    if (!Number.isFinite(salePct) || salePct <= 0 || salePct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Скидка распродажи — от 1 до 90%")
+  }
+  const built = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+  // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
+  const items = salePct === null ? built.items : built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
   if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
   const t = totals(items)
   const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
-  if (partner.drop_payment === "deferred" && partner.drop_limit) {
+  const fromSite = Boolean(body.from_site) && partner.drop_site_deferred
+  const deferred = isDeferred(partner, fromSite)
+  if (deferred && partner.drop_limit) {
     const debt = await dropDebt(container, partner.id)
     if (debt.total + t.total + delivery > partner.drop_limit) {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Превышен лимит отсрочки ${rub(partner.drop_limit)}: не оплачено ${rub(debt.total)}. Оплатите прошлые заказы или напишите менеджеру`)
@@ -87,17 +105,18 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
   const order = await ws(container).createWholesaleOrders({
     number: next, partner_id: partner.id, kind: "dropship", status: "new", payment: "cash",
     comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
-    recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery,
+    recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
+    sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_k ?? 2,
     history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
   })
   await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
-  await sendTelegram([
-    `<b>Дроп-заказ № ${next}</b>${ref ? ` (у партнёра ${esc(ref)})` : ""}`,
-    esc(partner.company),
-    `${t.units} шт. на ${rub(t.total)}${delivery ? ` + СДЭК ${rub(delivery)}` : ""} · ${partner.drop_payment === "deferred" ? `отсрочка ${partner.drop_days} дн.` : "предоплата"}`,
-    `Получатель: ${esc(recipient.city || "")}${shipping === "cdek" ? " · СДЭК от магазина" : " · накладная партнёра"}`,
-    `<a href="${adminUrl(order.id)}">Открыть в админке</a>`,
-  ].join("\n"), container.resolve(ContainerRegistrationKeys.LOGGER))
+  // Избранные партнёры: заказ сразу принят — резерв и заказ в МоёмСкладе без ручной проверки
+  let auto: string | null = null
+  if (partner.drop_auto) {
+    const res = await setStatus(container, order.id, "approved", "Автоматически").catch((e: Error) => { auto = `⚠️ Автоприём не удался: ${esc(e.message)}`; return null })
+    if (res) auto = res.order.ms_error ? `⚠️ Принят автоматически, но МойСклад: ${esc(res.order.ms_error)}` : "✅ Принят автоматически, резерв в МоёмСкладе"
+  }
+  await sendTelegram(orderMessage(order as unknown as OrderRow, items, partner, [auto]), container.resolve(ContainerRegistrationKeys.LOGGER))
   return order
 }
 

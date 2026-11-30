@@ -2,14 +2,18 @@ import { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/
 
 import { approvedPartner } from "../../../../lib/wholesale/auth"
 import { dropDebt } from "../../../../lib/wholesale/dropship"
+import { depositOf, settlement } from "../../../../lib/wholesale/settlement"
 
 /** Дропшиппинг партнёра: условия, долг, есть ли ссылка на фид */
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const p = await approvedPartner(req)
   if (!p.dropship) { res.status(403).json({ message: "Дропшиппинг не подключён" }); return }
   res.json({
-    terms: { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek },
+    terms: { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, deposit_k: p.deposit_k },
+    deposit: await depositOf(req.scope, p.id).then((d) => d.balance),
     debt: await dropDebt(req.scope, p.id),
+    // Текущий взаиморасчёт: отправленные заказы, ещё не закрытые взаимозачётом
+    settlement: await settlement(req.scope, p.id, new Date()).then((s) => ({ site_owed: s.site_owed, commission: s.commission, net: s.net, orders: s.orders.length })),
     feed_token: p.feed_token,
   })
 }

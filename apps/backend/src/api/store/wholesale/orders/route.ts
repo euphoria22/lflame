@@ -3,6 +3,7 @@ import { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/
 import { approvedPartner } from "../../../../lib/wholesale/auth"
 import { ws } from "../../../../lib/wholesale/core"
 import { trackUrl } from "../../../../lib/wholesale/dropship"
+import { orderMoney } from "../../../../lib/wholesale/settlement"
 import { createOrder, DROP_STATUS_LABEL, ItemInput, PAYMENT_LABEL, STATUS_LABEL } from "../../../../lib/wholesale/orders"
 import { Payment } from "../../../../lib/wholesale/pricing"
 
@@ -20,6 +21,8 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
         drop: {
           recipient: o.recipient, shipping: o.shipping, partner_ref: o.partner_ref, delivery_cost: o.delivery_cost,
           track_number: o.track_number, track_url: trackUrl(o.track_number), paid_at: o.paid_at, due_at: o.due_at, has_label: labels.has(o.id),
+          deferred: o.deferred, from_site: o.from_site, settled_at: o.settled_at,
+          money: orderMoney(o as never, items.filter((i) => i.order_id === o.id) as never),
         },
       } : {}),
       returned_total: o.returned_total ?? 0, refunded_at: o.refunded_at ?? null,

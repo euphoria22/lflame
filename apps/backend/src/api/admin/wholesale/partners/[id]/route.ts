@@ -6,7 +6,7 @@ import { ws } from "../../../../../lib/wholesale/core"
 
 type Body = {
   status?: "pending" | "approved" | "rejected" | "blocked"; manager_note?: string | null; company?: string; inn?: string | null; contact_name?: string; phone?: string; city?: string
-  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null
+  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_k?: number
 }
 const STATUSES = ["pending", "approved", "rejected", "blocked"]
 
@@ -26,6 +26,10 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   if (b.drop_days !== undefined) patch.drop_days = Math.max(0, Math.min(365, Math.floor(Number(b.drop_days)) || 0))
   if (b.drop_limit !== undefined) patch.drop_limit = b.drop_limit === null || !(Number(b.drop_limit) > 0) ? null : Math.round(Number(b.drop_limit))
   if (typeof b.drop_cdek === "boolean") patch.drop_cdek = b.drop_cdek
+  if (typeof b.drop_auto === "boolean") patch.drop_auto = b.drop_auto
+  if (typeof b.drop_site_deferred === "boolean") patch.drop_site_deferred = b.drop_site_deferred
+  if (typeof b.sale_enabled === "boolean") patch.sale_enabled = b.sale_enabled
+  if (b.deposit_k !== undefined) { const k = Number(b.deposit_k); if (Number.isFinite(k) && k >= 0 && k <= 20) patch.deposit_k = Math.round(k * 100) / 100 }
   if (b.drop_sender !== undefined) patch.drop_sender = b.drop_sender?.trim().slice(0, 120) || null
   if (b.ms_channel !== undefined) patch.ms_channel = b.ms_channel?.trim().slice(0, 120) || null
   if (b.status && STATUSES.includes(b.status) && b.status !== cur.status) {

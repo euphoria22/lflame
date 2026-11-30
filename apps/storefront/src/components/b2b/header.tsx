@@ -32,13 +32,15 @@ export function B2bHeader({ company, drop = false }: { company: string | null; d
       <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 md:gap-6 md:px-6">
         <Link href="/" className="flex items-baseline gap-2">
           <span className="text-[20px] font-medium tracking-tight">la:flamme</span>
-          <span className="eyebrow text-muted">{drop ? "партнёрам" : "опт"}</span>
+          <span className="eyebrow text-muted">b2b</span>
         </Link>
         {company && (
           <nav className="flex items-center gap-1">
             {tab("/", "Каталог")}
             {tab("/orders", "Заявки")}
             {drop && tab("/drop", "Дроп")}
+            {drop && tab("/money", "Расчёты")}
+            {tab("/team", "Команда")}
             {tab("/cart", <>Корзина{ready && units > 0 && <span className="ml-1.5 font-mono text-[11px]">{units}</span>}</>)}
           </nav>
         )}
