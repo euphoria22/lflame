@@ -24,6 +24,8 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
   const specs = (p.specs ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean)
   const units = Object.values(draft).reduce((a, n) => a + n, 0)
   const sum = p.sizes.reduce((a, s) => a + (draft[s.variant_id] ?? 0) * (cart.pay === "cash" ? s.cash : s.transfer), 0)
+  // Партнёр с дропшиппингом видит ещё и цену дропа
+  const drop = p.sizes.some((s) => s.drop !== undefined)
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-5 md:px-6">
@@ -62,6 +64,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
                   <th className="px-3 py-2 text-right font-normal">Остаток</th>
                   <th className="px-3 py-2 text-right font-normal">Розница</th>
                   <th className="px-3 py-2 text-right font-normal">{cart.pay === "cash" ? "Опт, наличными" : "Опт, переводом"}</th>
+                  {drop && <th className="px-3 py-2 text-right font-normal">Дроп</th>}
                   <th className="px-3 py-2 text-right font-normal">Кол-во</th>
                 </tr>
               </thead>
@@ -75,6 +78,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
                       <td className={`px-3 py-2 text-right ${s.stock ? "" : "text-muted"}`}>{s.stock || (p.preorder ? "пред." : "—")}</td>
                       <td className="px-3 py-2 text-right text-muted"><s>{rub(oldPrice(s))}</s></td>
                       <td className="px-3 py-2 text-right font-medium">{rub(cart.pay === "cash" ? s.cash : s.transfer)}</td>
+                      {drop && <td className="px-3 py-2 text-right">{s.drop !== undefined ? rub(s.drop) : "—"}</td>}
                       <td className="px-3 py-1.5 text-right">
                         <div className="ml-auto flex w-[104px] items-center rounded-full border border-line">
                           <button type="button" disabled={!v} onClick={() => setDraft({ ...draft, [s.variant_id]: v - 1 })} className="h-8 w-8 disabled:opacity-30" aria-label="Меньше">−</button>
@@ -99,6 +103,10 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
               {changed ? (units ? `В корзину: ${units} шт. · ${rub(sum)}` : "Убрать из корзины") : units ? "В корзине" : "Выберите количество"}
             </button>
             {cart.units > 0 && <Link href="/cart" className="pill">Корзина · {cart.units}</Link>}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {drop && <Link href={`/drop/new?product=${encodeURIComponent(p.handle)}`} className="pill pill-sm">Дроп-заказ с этим товаром</Link>}
+            {p.images.length > 0 && <a href={`/photos/${encodeURIComponent(p.handle)}`} className="pill pill-sm">Скачать фото · {p.images.length}</a>}
           </div>
 
           {p.description && <div className="mt-8 whitespace-pre-line text-[14px] leading-relaxed">{p.description}</div>}

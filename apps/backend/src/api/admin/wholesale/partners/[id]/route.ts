@@ -4,7 +4,10 @@ import { layout, site } from "../../../../../lib/notify/templates"
 import { sendMail } from "../../../../../lib/notify/mailer"
 import { ws } from "../../../../../lib/wholesale/core"
 
-type Body = { status?: "pending" | "approved" | "rejected" | "blocked"; manager_note?: string | null; company?: string; inn?: string | null; contact_name?: string; phone?: string; city?: string }
+type Body = {
+  status?: "pending" | "approved" | "rejected" | "blocked"; manager_note?: string | null; company?: string; inn?: string | null; contact_name?: string; phone?: string; city?: string
+  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null
+}
 const STATUSES = ["pending", "approved", "rejected", "blocked"]
 
 /** Изменить партнёра: одобрить, отклонить, закрыть доступ, поправить реквизиты и заметку */
@@ -17,6 +20,14 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   for (const k of ["company", "contact_name", "phone", "city"] as const) if (typeof b[k] === "string" && b[k]!.trim()) patch[k] = b[k]!.trim().slice(0, 200)
   if (b.inn !== undefined) patch.inn = (b.inn ?? "").replace(/\D/g, "").slice(0, 12) || null
   if (b.manager_note !== undefined) patch.manager_note = b.manager_note?.trim().slice(0, 4000) || null
+  // Дропшиппинг: условия для каждого партнёра свои
+  if (typeof b.dropship === "boolean") patch.dropship = b.dropship
+  if (b.drop_payment === "prepay" || b.drop_payment === "deferred") patch.drop_payment = b.drop_payment
+  if (b.drop_days !== undefined) patch.drop_days = Math.max(0, Math.min(365, Math.floor(Number(b.drop_days)) || 0))
+  if (b.drop_limit !== undefined) patch.drop_limit = b.drop_limit === null || !(Number(b.drop_limit) > 0) ? null : Math.round(Number(b.drop_limit))
+  if (typeof b.drop_cdek === "boolean") patch.drop_cdek = b.drop_cdek
+  if (b.drop_sender !== undefined) patch.drop_sender = b.drop_sender?.trim().slice(0, 120) || null
+  if (b.ms_channel !== undefined) patch.ms_channel = b.ms_channel?.trim().slice(0, 120) || null
   if (b.status && STATUSES.includes(b.status) && b.status !== cur.status) {
     patch.status = b.status
     if (b.status === "approved") patch.approved_at = new Date()

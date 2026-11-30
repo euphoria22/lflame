@@ -13,16 +13,21 @@ type Partner = {
   id: string; email: string; company: string; inn: string | null; contact_name: string; phone: string; city: string; links: string | null
   about: string | null; status: "pending" | "approved" | "rejected" | "blocked"; manager_note: string | null; created_at: string
   orders?: number; paid_total?: number; ms_counterparty_id: string | null
+  dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean; drop_sender: string | null; ms_channel: string | null
 }
-type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number }
+type Scope = "wholesale" | "dropship"
+type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null }
+type Recipient = { name: string; phone: string; email: string | null; delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null }
 type Item = { id: string; title: string; brand: string | null; size: string | null; sku: string | null; image: string | null; qty: number; price: number; retail_price: number | null; ms_assortment: string | null; variant_id: string | null }
 type Order = {
   id: string; number: number; partner_id: string; status: Status; payment: Pay; comment: string | null; manager_note: string | null
   total: number; units: number; ms_order_id: string | null; ms_error: string | null; created_at: string
   history?: { at: string; who: string; text: string }[] | null; partner?: { company: string; city: string } | null
+  kind: "wholesale" | "dropship"; recipient: Recipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
+  track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
-type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number }
+type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number }
 type Found = { id: string; title: string; brand: { name: string } | null; image: string | null; cost: number | null; preorder: boolean; sizes: Size[] }
 
 const STATUS: Record<Status, { label: string; color: "orange" | "blue" | "purple" | "green" | "grey" | "red" }> = {
@@ -37,6 +42,8 @@ const NEXT: Partial<Record<Status, { to: Status; label: string }>> = {
   confirmed: { to: "paid", label: "Оплата получена" }, paid: { to: "shipped", label: "Отгружено" },
 }
 const PAY: Record<Pay, string> = { cash: "Наличные", transfer: "Перевод на счёт юрлица" }
+const SCOPE: Record<Scope, string> = { wholesale: "только опт", dropship: "только дроп" }
+const DROP_STATUS: Record<Status, string> = { new: "Новый", approved: "Принят, резерв", confirmed: "Принят, резерв", paid: "Оплачен", shipped: "Отправлен", canceled: "Отменён" }
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 const date = (s: string) => new Date(s).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 
@@ -62,7 +69,7 @@ function useTaxonomy() {
 function Rules({ partnerId }: { partnerId: string | null }) {
   const { brands, cats } = useTaxonomy()
   const [rules, setRules] = useState<Rule[]>([])
-  const [draft, setDraft] = useState({ brand: "", category: "", mode: "markup_cost" as Rule["mode"], value: "" })
+  const [draft, setDraft] = useState({ brand: "", category: "", mode: "markup_cost" as Rule["mode"], value: "", scope: "" as "" | Scope })
   const load = useCallback(() => {
     api<{ rules: Rule[] }>(`/admin/wholesale/rules${partnerId ? `?partner_id=${partnerId}` : ""}`).then((d) => setRules(d.rules.filter((r) => (partnerId ? r.partner_id === partnerId : !r.partner_id)))).catch((e) => toast.error(e.message))
   }, [partnerId])
@@ -70,14 +77,14 @@ function Rules({ partnerId }: { partnerId: string | null }) {
   const name = (list: { handle: string; name: string }[], h: string | null) => (h ? list.find((x) => x.handle === h)?.name ?? h : null)
   const add = async () => {
     try {
-      await api("/admin/wholesale/rules", { method: "POST", body: { partner_id: partnerId, brand: draft.brand || null, category: draft.category || null, mode: draft.mode, value: Number(draft.value.replace(",", ".")) } })
+      await api("/admin/wholesale/rules", { method: "POST", body: { partner_id: partnerId, brand: draft.brand || null, category: draft.category || null, mode: draft.mode, value: Number(draft.value.replace(",", ".")), scope: draft.scope || null } })
       setDraft({ ...draft, value: "" })
       load()
       toast.success("Правило сохранено")
     } catch (e) { toast.error((e as Error).message) }
   }
   const remove = async (id: string) => { await api(`/admin/wholesale/rules/${id}`, { method: "DELETE" }); load() }
-  const sorted = [...rules].sort((a, b) => Number(!!a.brand) + Number(!!a.category) - (Number(!!b.brand) + Number(!!b.category)))
+  const sorted = [...rules].sort((a, b) => Number(!!a.scope) * 4 + Number(!!a.brand) + Number(!!a.category) - (Number(!!b.scope) * 4 + Number(!!b.brand) + Number(!!b.category)))
   return (
     <div className="flex flex-col gap-3">
       {!sorted.length && <Text size="small" className="text-ui-fg-subtle">{partnerId ? "Своих правил нет — действуют общие." : "Общих правил нет — действует скидка 30% от розницы."}</Text>}
@@ -85,12 +92,17 @@ function Rules({ partnerId }: { partnerId: string | null }) {
         <div key={r.id} className="flex items-center justify-between gap-3 rounded-md border border-ui-border-base px-3 py-2 text-sm">
           <span>
             <b>{[name(brands, r.brand), name(cats, r.category)].filter(Boolean).join(" · ") || "Все товары"}</b>
+            {r.scope && <Badge size="2xsmall" color={r.scope === "dropship" ? "purple" : "blue"} className="ml-2">{SCOPE[r.scope]}</Badge>}
             <span className="text-ui-fg-subtle"> — {r.mode === "markup_cost" ? `закупка + ${r.value}%` : `розница − ${r.value}%`}</span>
           </span>
           <Button size="small" variant="transparent" onClick={() => remove(r.id)}>Удалить</Button>
         </div>
       ))}
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+        <Select value={draft.scope || "_"} onValueChange={(v) => setDraft({ ...draft, scope: v === "_" ? "" : (v as Scope) })}>
+          <Select.Trigger><Select.Value /></Select.Trigger>
+          <Select.Content><Select.Item value="_">Опт и дроп</Select.Item><Select.Item value="wholesale">Только опт</Select.Item><Select.Item value="dropship">Только дроп</Select.Item></Select.Content>
+        </Select>
         <Select value={draft.brand || "_"} onValueChange={(v) => setDraft({ ...draft, brand: v === "_" ? "" : v })}>
           <Select.Trigger><Select.Value placeholder="Бренд" /></Select.Trigger>
           <Select.Content><Select.Item value="_">Все бренды</Select.Item>{brands.map((b) => <Select.Item key={b.handle} value={b.handle}>{b.name}</Select.Item>)}</Select.Content>
@@ -107,7 +119,7 @@ function Rules({ partnerId }: { partnerId: string | null }) {
         <Button variant="secondary" disabled={!draft.value} onClick={add}>Добавить</Button>
       </div>
       <Text size="xsmall" className="text-ui-fg-muted">
-        Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}бренд + категория → бренд → категория → все товары. Цена не ниже закупки и не выше розницы.
+        Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; дальше бренд + категория → бренд → категория → все товары. Цена не ниже закупки и не выше розницы.
         Если у товара нет закупки в МоёмСкладе, наценка заменяется скидкой от розницы из настроек.
       </Text>
     </div>
@@ -191,7 +203,7 @@ function PriceCheck({ partnerId }: { partnerId: string | null }) {
           <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
             <span className="truncate">{i.brand?.name} · {i.title}</span>
             <span className="shrink-0 text-ui-fg-subtle">
-              закупка {i.cost ? rub(i.cost) : "—"} · розница {rub(s.retail)} · <b className="text-ui-fg-base">нал {rub(s.cash)}</b> · перевод {rub(s.transfer)}
+              закупка {i.cost ? rub(i.cost) : "—"} · розница {rub(s.retail)} · <b className="text-ui-fg-base">нал {rub(s.cash)}</b> · перевод {rub(s.transfer)}{s.drop !== undefined ? <> · дроп <b className="text-ui-fg-base">{rub(s.drop)}</b></> : null}
             </span>
           </div>
         )
@@ -200,21 +212,83 @@ function PriceCheck({ partnerId }: { partnerId: string | null }) {
   )
 }
 
+// ——— Дроп-заказ: получатель, накладная, СДЭК, трек, оплата ———
+
+function DropPanel({ order, partner, label, busy, act }: {
+  order: Order; partner: Partner; label: { name: string } | null; busy: boolean
+  act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
+}) {
+  const r = order.recipient
+  const [track, setTrack] = useState(order.track_number ?? "")
+  const base = `/admin/wholesale/orders/${order.id}`
+  const due = order.due_at ? new Date(order.due_at) : null
+  return (
+    <div className="grid gap-4 px-6 py-4 text-sm md:grid-cols-3">
+      <div>
+        <Text size="small" weight="plus">Получатель</Text>
+        {r ? (
+          <div className="mt-1 text-ui-fg-subtle">
+            <div className="text-ui-fg-base">{r.name}</div>
+            <div>{r.phone}{r.email ? ` · ${r.email}` : ""}</div>
+            {r.city && <div>{r.city}</div>}
+            {order.shipping === "cdek" && <div>{r.delivery === "door" ? `Курьер: ${r.address ?? ""}` : `ПВЗ ${r.pvz_code ?? ""}${r.pvz_address ? `, ${r.pvz_address}` : ""}`}</div>}
+          </div>
+        ) : <Text size="small" className="text-ui-fg-subtle">нет данных</Text>}
+        {order.partner_ref && <Text size="small" className="mt-1">Номер у партнёра: {order.partner_ref}</Text>}
+      </div>
+      <div>
+        <Text size="small" weight="plus">Отправка</Text>
+        <Text size="small" className="mt-1 text-ui-fg-subtle">
+          {order.shipping === "cdek" ? `СДЭК от магазина, отправитель «${partner.drop_sender || partner.company}» · доставка ${rub(order.delivery_cost)}` : "Накладная партнёра"}
+        </Text>
+        <Text size="xsmall" className="text-ui-fg-muted">Без чека и фирменной упаковки LAFLAMME</Text>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {order.shipping !== "cdek" && (label
+            ? <a className="text-ui-fg-interactive" href={`${base}/label`} target="_blank" rel="noreferrer">Накладная: {label.name} ↗</a>
+            : <Badge size="2xsmall" color="orange">Ждём накладную от партнёра</Badge>)}
+          {order.shipping === "cdek" && !order.cdek_uuid && order.status !== "canceled" && (
+            <Button size="small" variant="secondary" isLoading={busy} disabled={order.status === "new"} onClick={() => act(() => api(`${base}/cdek`, { method: "POST" }), "Заказ в СДЭК создан")}>Создать накладную СДЭК</Button>
+          )}
+          {order.cdek_uuid && <a className="text-ui-fg-interactive" href={`${base}/cdek-label`} target="_blank" rel="noreferrer">Ярлык СДЭК (PDF) ↗</a>}
+        </div>
+        <div className="mt-2 flex gap-2">
+          <Input size="small" placeholder="Трек-номер" value={track} onChange={(e) => setTrack(e.target.value)} />
+          <Button size="small" variant="secondary" disabled={busy || track === (order.track_number ?? "")} onClick={() => act(() => api(`${base}/track`, { method: "POST", body: { track } }), "Трек сохранён")}>Сохранить</Button>
+        </div>
+      </div>
+      <div>
+        <Text size="small" weight="plus">Оплата</Text>
+        <Text size="small" className="mt-1 text-ui-fg-subtle">
+          {partner.drop_payment === "deferred" ? `Отсрочка ${partner.drop_days} дн.` : "Предоплата"} · к оплате {rub(order.total + order.delivery_cost)}
+        </Text>
+        {order.paid_at
+          ? <Badge size="2xsmall" color="green" className="mt-1">Оплачено {new Date(order.paid_at).toLocaleDateString("ru-RU")}</Badge>
+          : due ? <Badge size="2xsmall" color={due < new Date() ? "red" : "orange"} className="mt-1">Оплатить до {due.toLocaleDateString("ru-RU")}</Badge> : null}
+        <div className="mt-2">
+          {order.status !== "canceled" && (order.paid_at
+            ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку об оплате?") && act(() => api(`${base}/paid`, { method: "POST", body: { paid: false } }), "Отметка снята")}>Снять отметку</Button>
+            : <Button size="small" variant="secondary" disabled={busy || order.status === "new"} onClick={() => act(() => api(`${base}/paid`, { method: "POST", body: { paid: true } }), "Оплата отмечена")}>Оплата получена</Button>)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ——— Заявка ———
 
 function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
-  const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner } | null>(null)
+  const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner; label?: { name: string } | null } | null>(null)
   const [rows, setRows] = useState<{ id?: string; variant_id?: string; title: string; size: string | null; qty: number; price: number; stock?: number; image?: string | null; brand?: string | null; ms?: boolean }[]>([])
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState("")
   const [found, setFound] = useState<Found[]>([])
-  const fill = useCallback((x: { order: Order; items: Item[]; partner: Partner }) => {
-    setD(x)
+  const fill = useCallback((x: { order: Order; items: Item[]; partner: Partner; label?: { name: string } | null }) => {
+    setD((prev) => ({ ...x, label: x.label !== undefined ? x.label : prev?.label ?? null }))
     setRows(x.items.map((i) => ({ id: i.id, title: i.title, size: i.size, qty: i.qty, price: i.price, image: i.image, brand: i.brand, ms: !!i.ms_assortment })))
     setNote(x.order.manager_note ?? "")
   }, [])
-  useEffect(() => { api<{ order: Order; items: Item[]; partner: Partner }>(`/admin/wholesale/orders/${id}`).then(fill).catch((e) => toast.error(e.message)) }, [id, fill])
+  useEffect(() => { api<{ order: Order; items: Item[]; partner: Partner; label: { name: string } | null }>(`/admin/wholesale/orders/${id}`).then(fill).catch((e) => toast.error(e.message)) }, [id, fill])
   if (!d) return <Container className="p-6"><Text>Загрузка…</Text></Container>
   const { order, partner } = d
   const editable = ["new", "approved", "confirmed"].includes(order.status)
@@ -235,13 +309,18 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
   const payment = (p: Pay) => act(() => api(`/admin/wholesale/orders/${id}`, { method: "POST", body: { payment: p } }), "Способ оплаты изменён")
   const ms = (action: "push" | "pull") => act(() => api(`/admin/wholesale/orders/${id}/ms`, { method: "POST", body: { action } }), action === "push" ? "Отправлено в МойСклад" : "Изменения из МоегоСклада забраны")
   const search = async () => setFound((await api<{ items: Found[] }>(`/admin/wholesale/search?q=${encodeURIComponent(q)}&partner_id=${order.partner_id}`)).items)
-  const next = NEXT[order.status]
+  const drop = order.kind === "dropship"
+  // Дроп: предоплата — принять → оплата → отправка; отсрочка — принять → отправка, оплата потом
+  const next: { to: Status; label: string } | undefined = !drop ? NEXT[order.status]
+    : order.status === "new" ? { to: "approved", label: "Принять и зарезервировать" }
+    : order.status === "paid" || ((order.status === "approved" || order.status === "confirmed") && (order.paid_at || partner.drop_payment === "deferred")) ? { to: "shipped", label: "Отправлено" }
+    : undefined
 
   return (
     <Container className="divide-y p-0">
       <div className="flex flex-wrap items-start justify-between gap-3 px-6 py-4">
         <div>
-          <Heading level="h2">Заявка № {order.number} <Badge size="2xsmall" color={STATUS[order.status].color} className="ml-2 align-middle">{STATUS[order.status].label}</Badge></Heading>
+          <Heading level="h2">{drop ? "Дроп-заказ" : "Заявка"} № {order.number} <Badge size="2xsmall" color={STATUS[order.status].color} className="ml-2 align-middle">{drop ? DROP_STATUS[order.status] : STATUS[order.status].label}</Badge></Heading>
           <Text size="small" className="text-ui-fg-subtle">{date(order.created_at)} · {partner.company}{partner.inn ? `, ИНН ${partner.inn}` : ""} · {partner.contact_name}, {partner.phone}, {partner.email} · {partner.city}</Text>
           {order.comment && <Text size="small" className="mt-1">Комментарий партнёра: {order.comment}</Text>}
         </div>
@@ -250,12 +329,15 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
           {order.status !== "canceled" && order.status !== "shipped" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Отменить заявку? Резерв в МоёмСкладе снимется.") && status("canceled")}>Отменить</Button>}
         </div>
       </div>
+      {drop && <DropPanel order={order} partner={partner} label={d.label ?? null} busy={busy} act={act} />}
       <div className="flex flex-wrap items-center gap-3 px-6 py-3 text-sm">
-        <span className="text-ui-fg-subtle">Оплата:</span>
-        <Select value={order.payment} onValueChange={(v) => payment(v as Pay)} disabled={!editable || busy}>
-          <Select.Trigger className="w-64"><Select.Value /></Select.Trigger>
-          <Select.Content><Select.Item value="cash">{PAY.cash}</Select.Item><Select.Item value="transfer">{PAY.transfer}</Select.Item></Select.Content>
-        </Select>
+        {!drop && <>
+          <span className="text-ui-fg-subtle">Оплата:</span>
+          <Select value={order.payment} onValueChange={(v) => payment(v as Pay)} disabled={!editable || busy}>
+            <Select.Trigger className="w-64"><Select.Value /></Select.Trigger>
+            <Select.Content><Select.Item value="cash">{PAY.cash}</Select.Item><Select.Item value="transfer">{PAY.transfer}</Select.Item></Select.Content>
+          </Select>
+        </>}
         <span className="ml-auto text-ui-fg-subtle">МойСклад:</span>
         {order.ms_order_id
           ? <a className="text-ui-fg-interactive" href={`https://online.moysklad.ru/app/#customerorder/edit?id=${order.ms_order_id}`} target="_blank" rel="noreferrer">заказ открыт ↗</a>
@@ -295,7 +377,7 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
               <div key={f.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="w-72 truncate">{f.brand?.name} · {f.title}</span>
                 {f.sizes.map((s) => (
-                  <Button key={s.variant_id} size="small" variant="secondary" onClick={() => setRows([...rows, { variant_id: s.variant_id, title: f.title, size: s.size, qty: 1, price: order.payment === "cash" ? s.cash : s.transfer, image: f.image, brand: f.brand?.name ?? null }])}>
+                  <Button key={s.variant_id} size="small" variant="secondary" onClick={() => setRows([...rows, { variant_id: s.variant_id, title: f.title, size: s.size, qty: 1, price: drop ? s.drop ?? s.cash : order.payment === "cash" ? s.cash : s.transfer, image: f.image, brand: f.brand?.name ?? null }])}>
                     {s.size} · {s.stock} шт
                   </Button>
                 ))}
@@ -324,16 +406,21 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
 function Orders({ initial }: { initial: string | null }) {
   const [orders, setOrders] = useState<Order[]>([])
   const [filter, setFilter] = useState<"" | Status>("")
+  const [kind, setKind] = useState<"" | Order["kind"]>("")
   const [open, setOpen] = useState<string | null>(initial)
   const load = useCallback(() => { api<{ orders: Order[] }>("/admin/wholesale/orders").then((d) => setOrders(d.orders)).catch((e) => toast.error(e.message)) }, [])
   useEffect(load, [load])
-  const list = orders.filter((o) => !filter || o.status === filter)
+  const list = orders.filter((o) => (!filter || o.status === filter) && (!kind || o.kind === kind))
   const counts = useMemo(() => Object.fromEntries((Object.keys(STATUS) as Status[]).map((s) => [s, orders.filter((o) => o.status === s).length])), [orders])
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
         <Button size="small" variant={!filter ? "primary" : "secondary"} onClick={() => setFilter("")}>Все · {orders.length}</Button>
         {(Object.keys(STATUS) as Status[]).map((s) => <Button key={s} size="small" variant={filter === s ? "primary" : "secondary"} onClick={() => setFilter(s)}>{STATUS[s].label} · {counts[s]}</Button>)}
+        <span className="mx-1 w-px self-stretch bg-ui-border-base" />
+        <Button size="small" variant={!kind ? "primary" : "secondary"} onClick={() => setKind("")}>Опт и дроп</Button>
+        <Button size="small" variant={kind === "wholesale" ? "primary" : "secondary"} onClick={() => setKind("wholesale")}>Опт</Button>
+        <Button size="small" variant={kind === "dropship" ? "primary" : "secondary"} onClick={() => setKind("dropship")}>Дроп</Button>
       </div>
       <Container className="p-0">
         {!list.length && <div className="px-6 py-6"><Text size="small" className="text-ui-fg-subtle">Заявок нет</Text></div>}
@@ -341,8 +428,9 @@ function Orders({ initial }: { initial: string | null }) {
           <button key={o.id} type="button" onClick={() => setOpen(open === o.id ? null : o.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === o.id ? "bg-ui-bg-base-hover" : ""}`}>
             <span className="w-16 font-medium">№ {o.number}</span>
             <Badge size="2xsmall" color={STATUS[o.status].color}>{STATUS[o.status].label}</Badge>
-            <span className="flex-1 truncate">{o.partner?.company} <span className="text-ui-fg-subtle">· {o.partner?.city}</span></span>
-            <span className="text-ui-fg-subtle">{PAY[o.payment]}</span>
+            {o.kind === "dropship" && <Badge size="2xsmall" color="purple">Дроп</Badge>}
+            <span className="flex-1 truncate">{o.partner?.company} <span className="text-ui-fg-subtle">· {o.kind === "dropship" ? `${o.recipient?.city || "получатель"}${o.partner_ref ? ` · № ${o.partner_ref}` : ""}` : o.partner?.city}</span></span>
+            <span className="text-ui-fg-subtle">{o.kind === "dropship" ? (o.paid_at ? "оплачен" : o.due_at && new Date(o.due_at) < new Date() ? "просрочена оплата" : "не оплачен") : PAY[o.payment]}</span>
             <span className="w-20 text-right text-ui-fg-subtle">{o.units} шт</span>
             <span className="w-28 text-right font-medium">{rub(o.total)}</span>
             <span className="w-32 text-right text-ui-fg-subtle">{date(o.created_at)}</span>
@@ -356,6 +444,51 @@ function Orders({ initial }: { initial: string | null }) {
 }
 
 // ——— Партнёры ———
+
+/** Условия дропшиппинга партнёра: включён ли, оплата, отсрочка и лимит, отправка СДЭК от магазина, канал в МС */
+function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
+  const init = () => ({ dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "" })
+  const [f, setF] = useState(init)
+  const dirty = JSON.stringify(f) !== JSON.stringify(init())
+  const save = async () => {
+    try {
+      await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body: { ...f, drop_days: Number(f.drop_days) || 0, drop_limit: f.drop_limit ? Number(f.drop_limit.replace(/\s/g, "")) : null } })
+      onSaved(); toast.success("Условия сохранены")
+    } catch (e) { toast.error((e as Error).message) }
+  }
+  const check = (k: "dropship" | "drop_cdek", label: string) => (
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />{label}</label>
+  )
+  return (
+    <div className="flex flex-col gap-3">
+      {check("dropship", "Дропшиппинг включён: в кабинете появятся раздел «Дроп», фид товаров и заказы с адресом покупателя")}
+      {f.dropship && (
+        <>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <Label size="small">Оплата</Label>
+              <Select value={f.drop_payment} onValueChange={(v) => setF({ ...f, drop_payment: v as Partner["drop_payment"] })}>
+                <Select.Trigger className="mt-1"><Select.Value /></Select.Trigger>
+                <Select.Content><Select.Item value="prepay">Предоплата — отправляем после оплаты</Select.Item><Select.Item value="deferred">Отсрочка — отправляем сразу</Select.Item></Select.Content>
+              </Select>
+            </div>
+            {f.drop_payment === "deferred" && <>
+              <div><Label size="small">Оплатить в течение, дней</Label><Input className="mt-1" inputMode="numeric" value={f.drop_days} onChange={(e) => setF({ ...f, drop_days: e.target.value.replace(/\D/g, "") })} /></div>
+              <div><Label size="small">Лимит неоплаченного, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без лимита" value={f.drop_limit} onChange={(e) => setF({ ...f, drop_limit: e.target.value.replace(/[^\d]/g, "") })} /></div>
+            </>}
+          </div>
+          {check("drop_cdek", "Можно заказать отправку СДЭК от магазина (иначе партнёр прикладывает свою накладную)")}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {f.drop_cdek && <div><Label size="small">Отправитель в накладной СДЭК</Label><Input className="mt-1" placeholder={p.company} value={f.drop_sender} onChange={(e) => setF({ ...f, drop_sender: e.target.value })} /></div>}
+            <div><Label size="small">Канал продаж в МоёмСкладе</Label><Input className="mt-1" placeholder={p.company} value={f.ms_channel} onChange={(e) => setF({ ...f, ms_channel: e.target.value })} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Как в МоёмСкладе (Справочники → Каналы продаж)</Text></div>
+          </div>
+          <Text size="xsmall" className="text-ui-fg-muted">Цены дропа — в «Индивидуальных ценах» ниже: правило «Только дроп», например «Все товары — скидка от розницы 22%».</Text>
+        </>
+      )}
+      <div className="flex justify-end"><Button size="small" disabled={!dirty} onClick={save}>Сохранить условия</Button></div>
+    </div>
+  )
+}
 
 function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
   const [note, setNote] = useState(p.manager_note ?? "")
@@ -380,6 +513,10 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
       <div className="px-6 py-4">
         <Label size="small">Заметка менеджера</Label>
         <div className="mt-1 flex gap-2"><Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} /><Button variant="secondary" disabled={note === (p.manager_note ?? "")} onClick={() => set({ manager_note: note }, "Сохранено")}>Сохранить</Button></div>
+      </div>
+      <div className="px-6 py-4">
+        <Heading level="h3">Дропшиппинг</Heading>
+        <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}`} p={p} onSaved={onChanged} /></div>
       </div>
       <div className="px-6 py-4">
         <Heading level="h3">Индивидуальные цены</Heading>
@@ -413,6 +550,7 @@ function Partners() {
           <button key={p.id} type="button" onClick={() => setOpen(open === p.id ? null : p.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === p.id ? "bg-ui-bg-base-hover" : ""}`}>
             <Badge size="2xsmall" color={PSTATUS[p.status].color}>{PSTATUS[p.status].label}</Badge>
             <span className="flex-1 truncate font-medium">{p.company} <span className="font-normal text-ui-fg-subtle">· {p.city} · {p.contact_name}</span></span>
+            {p.dropship && <Badge size="2xsmall" color="purple">Дроп</Badge>}
             <span className="text-ui-fg-subtle">{p.orders ?? 0} заявок</span>
             <span className="w-32 text-right">{p.paid_total ? rub(p.paid_total) : "—"}</span>
           </button>
@@ -472,8 +610,8 @@ const WholesalePage = () => {
     <div className="flex flex-col gap-y-3">
       <Container className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
         <div>
-          <Heading level="h1">Опт</Heading>
-          <Text size="small" className="text-ui-fg-subtle">Кабинет партнёров — b2b.laflamme.ru. Заявка → одобрение и резерв в МоёмСкладе → согласование → оплата → отгрузка.</Text>
+          <Heading level="h1">Опт и дропшиппинг</Heading>
+          <Text size="small" className="text-ui-fg-subtle">Кабинет партнёров — b2b.laflamme.ru. Опт: заявка → резерв в МоёмСкладе → согласование → оплата → отгрузка. Дроп: заказ с адресом покупателя → резерв → оплата (или отсрочка) → отправка.</Text>
         </div>
         <div className="flex gap-2">
           <Button size="small" variant={tab === "orders" ? "primary" : "secondary"} onClick={() => setTab("orders")}>Заявки</Button>

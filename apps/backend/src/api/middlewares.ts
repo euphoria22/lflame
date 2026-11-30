@@ -40,6 +40,12 @@ export default defineMiddlewares({
       bodyParser: { sizeLimit: "8mb" },
     },
     {
+      // Дропшиппинг: накладная партнёра (PDF или фото до 5 МБ) — при заказе или отдельно
+      method: ["POST"],
+      matcher: "/store/wholesale/drop/orders*",
+      bodyParser: { sizeLimit: "8mb" },
+    },
+    {
       method: ["POST"],
       matcher: "/admin/merch/upload",
       bodyParser: { sizeLimit: "8mb" },

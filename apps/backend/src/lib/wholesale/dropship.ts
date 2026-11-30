@@ -1,0 +1,188 @@
+import { randomBytes } from "crypto"
+
+import { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+
+import { cdekConfig, cdekQuote, cdekRequest } from "../delivery/cdek-client"
+import { buildCdekOrder, cdekLabelPdf, cdekTrackingUrl } from "../delivery/cdek-orders"
+import { estimateParcel } from "../delivery/parcel"
+import { esc, sendTelegram } from "../notify/telegram"
+import { getShopSettings } from "../settings/shop-settings"
+import { PartnerRow, ws } from "./core"
+import { buildItems, ItemInput, note, OrderRow, orderWithItems, totals } from "./orders"
+
+/**
+ * Дропшиппинг: партнёр продаёт наши товары у себя, а заказ его покупателя отправляем мы.
+ * Заказ → резерв в МоёмСкладе → оплата (предоплата) или отправка сразу (отсрочка, оплата в течение N дней) → отправка.
+ * Отправка: накладной партнёра (он прикладывает файл) или СДЭК от магазина — в накладной отправитель партнёр, без LAFLAMME.
+ */
+export type Recipient = {
+  name: string; phone: string; email: string | null
+  delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null
+}
+export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shipping: "own" | "cdek"; partner_ref?: string; comment?: string }
+
+const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
+const adminUrl = (id: string) => `${(process.env.MEDUSA_BACKEND_URL || "http://localhost:9000").replace(/\/+$/, "")}/app/wholesale?order=${id}`
+const str = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "")
+
+export function cleanRecipient(r: Partial<Recipient>, shipping: "own" | "cdek"): Recipient {
+  const phone = str(r.phone, 30)
+  const out: Recipient = {
+    name: str(r.name), phone, email: str(r.email, 200) || null,
+    delivery: r.delivery === "door" ? "door" : "pvz",
+    city: str(r.city), city_code: Number(r.city_code) || null,
+    pvz_code: str(r.pvz_code, 40) || null, pvz_address: str(r.pvz_address, 300) || null, address: str(r.address, 300) || null,
+  }
+  if (out.name.length < 2) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите имя и фамилию получателя")
+  if (phone.replace(/\D/g, "").length < 10) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите телефон получателя")
+  if (shipping === "cdek") {
+    if (!out.city_code) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Выберите город получателя из списка")
+    if (out.delivery === "pvz" && !out.pvz_code) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Выберите пункт выдачи СДЭК")
+    if (out.delivery === "door" && !out.address) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите адрес доставки")
+  }
+  return out
+}
+
+/** Стоимость доставки СДЭК от магазина: те же тарифы и вес посылки, что на сайте */
+export async function quoteDrop(items: { title: string; qty: number }[], r: Pick<Recipient, "delivery" | "city_code">): Promise<{ amount: number; days_min: number; days_max: number }> {
+  if (!r.city_code) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Выберите город получателя")
+  const s = await getShopSettings()
+  const parcel = estimateParcel(items.map((i) => ({ title: i.title, quantity: i.qty })), s.parcel)
+  const q = await cdekQuote(r.delivery === "door" ? s.cdek_tariff_door : s.cdek_tariff_pvz, r.city_code, parcel)
+    .catch(() => { throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, "СДЭК не посчитал доставку — попробуйте ещё раз или выберите свою накладную") })
+  return { amount: Math.ceil(q.amount), days_min: q.days_min, days_max: q.days_max }
+}
+
+/** Неоплаченные дроп-заказы партнёра (для лимита отсрочки и подсказки в кабинете) */
+export async function dropDebt(container: MedusaContainer, partnerId: string): Promise<{ total: number; overdue: number }> {
+  const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const row = (await pg.raw(
+    `select coalesce(sum(total + delivery_cost), 0)::float as total,
+            coalesce(sum(total + delivery_cost) filter (where due_at is not null and due_at < now()), 0)::float as overdue
+     from wholesale_order where deleted_at is null and kind = 'dropship' and status <> 'canceled' and paid_at is null and partner_id = ?`,
+    [partnerId],
+  )).rows[0] as { total: number; overdue: number }
+  return row
+}
+
+export async function createDropOrder(container: MedusaContainer, partner: PartnerRow, body: DropInput) {
+  if (partner.status !== "approved" || !partner.dropship) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Дропшиппинг для вас ещё не подключён — напишите менеджеру")
+  const shipping = body.shipping === "cdek" ? "cdek" : "own"
+  if (shipping === "cdek" && !partner.drop_cdek) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Отправка СДЭК от магазина для вас не подключена — приложите свою накладную")
+  const recipient = cleanRecipient(body.recipient ?? {}, shipping)
+  const { items } = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+  if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
+  const t = totals(items)
+  const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
+  if (partner.drop_payment === "deferred" && partner.drop_limit) {
+    const debt = await dropDebt(container, partner.id)
+    if (debt.total + t.total + delivery > partner.drop_limit) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Превышен лимит отсрочки ${rub(partner.drop_limit)}: не оплачено ${rub(debt.total)}. Оплатите прошлые заказы или напишите менеджеру`)
+    }
+  }
+  const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)
+  const ref = str(body.partner_ref, 60) || null
+  const order = await ws(container).createWholesaleOrders({
+    number: next, partner_id: partner.id, kind: "dropship", status: "new", payment: "cash",
+    comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
+    recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery,
+    history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
+  })
+  await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
+  await sendTelegram([
+    `<b>Дроп-заказ № ${next}</b>${ref ? ` (у партнёра ${esc(ref)})` : ""}`,
+    esc(partner.company),
+    `${t.units} шт. на ${rub(t.total)}${delivery ? ` + СДЭК ${rub(delivery)}` : ""} · ${partner.drop_payment === "deferred" ? `отсрочка ${partner.drop_days} дн.` : "предоплата"}`,
+    `Получатель: ${esc(recipient.city || "")}${shipping === "cdek" ? " · СДЭК от магазина" : " · накладная партнёра"}`,
+    `<a href="${adminUrl(order.id)}">Открыть в админке</a>`,
+  ].join("\n"), container.resolve(ContainerRegistrationKeys.LOGGER))
+  return order
+}
+
+/** Накладная партнёра (PDF, JPG, PNG до 5 МБ). Можно приложить при заказе или позже, пока заказ не отправлен */
+const LABEL_TYPES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }
+
+export async function attachLabel(container: MedusaContainer, orderId: string, file: { data?: string; name?: string }, who: string, partnerId?: string) {
+  const cur = await orderWithItems(container, orderId)
+  if (!cur || cur.order.kind !== "dropship" || (partnerId && cur.order.partner_id !== partnerId)) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  if (["shipped", "canceled"].includes(cur.order.status)) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже отправлен или отменён")
+  const m = /^data:([a-z/]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(file.data ?? ""))
+  if (!m || !LABEL_TYPES[m[1]]) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Нужен файл PDF, JPG или PNG")
+  if (m[2].length > 7_000_000) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Файл больше 5 МБ")
+  const name = (str(file.name, 120).replace(/[^\p{L}\p{N}._ -]/gu, "") || `nakladnaya-${cur.order.number}`).replace(/\.[a-z0-9]+$/i, "") + `.${LABEL_TYPES[m[1]]}`
+  const old = await ws(container).listWholesaleLabels({ order_id: orderId })
+  if (old.length) await ws(container).deleteWholesaleLabels(old.map((l) => l.id))
+  await ws(container).createWholesaleLabels({ order_id: orderId, name, mime: m[1], data: m[2] })
+  await ws(container).updateWholesaleOrders({ id: orderId, history: note(cur.order, who, old.length ? "Накладная заменена" : "Накладная приложена") })
+}
+
+export async function getLabel(container: MedusaContainer, orderId: string) {
+  const [l] = await ws(container).listWholesaleLabels({ order_id: orderId })
+  return l ? { name: l.name, mime: l.mime, data: Buffer.from(l.data, "base64") } : null
+}
+
+/** Заказ в СДЭК от магазина: номер без префикса магазина, отправитель — партнёр, без наложенного платежа */
+export async function createDropCdek(container: MedusaContainer, orderId: string) {
+  const cur = await orderWithItems(container, orderId)
+  if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order, items } = cur
+  if (order.cdek_uuid) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ в СДЭК уже создан")
+  const r = order.recipient as Recipient | null
+  if (!r?.city_code) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Нет города получателя")
+  const [partner] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
+  const s = await getShopSettings()
+  const cfg = cdekConfig()
+  const isTest = cfg.baseUrl.includes(".edu.")
+  const base = buildCdekOrder({
+    displayId: order.number, kind: r.delivery, cityCode: r.city_code, pvzCode: r.pvz_code, address: r.address,
+    recipient: { name: r.name, phone: r.phone, email: r.email },
+    items: items.map((i) => ({ id: i.id, sku: i.sku, title: `${i.brand ? `${i.brand} ` : ""}${i.title}${i.size ? `, ${i.size}` : ""}`, quantity: i.qty, unit_price: i.price })),
+    cod: false, shippingAmount: 0, comment: null,
+  }, isTest, {
+    shipmentPoint: s.cdek_shipment_point, tariffPvz: s.cdek_tariff_pvz, tariffDoor: s.cdek_tariff_door,
+    pvzMode: s.cdek_tariff_pvz_mode, doorMode: s.cdek_tariff_door_mode, senderAddress: s.sender_address,
+    fromCityCode: cfg.fromCityCode, parcel: s.parcel,
+  })
+  const sender = partner?.drop_sender?.trim() || partner?.company || "Отправитель"
+  const body = {
+    ...base,
+    number: `D-${order.number}${isTest ? `-${Date.now().toString(36)}` : ""}`,
+    sender: { company: sender, name: sender },
+    seller: { name: sender },
+  }
+  const created = await cdekRequest<{ entity?: { uuid: string }; requests?: { errors?: { message: string }[] }[] }>("/orders", { method: "POST", body })
+  const uuid = created.entity?.uuid
+  if (!uuid) throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `СДЭК не принял заказ: ${created.requests?.flatMap((x) => x.errors ?? []).map((e) => e.message).join("; ") || "неизвестная ошибка"}`)
+  let num: string | null = null
+  for (let i = 0; i < 10 && !num; i++) {
+    await new Promise((res) => setTimeout(res, 2000))
+    const info = await cdekRequest<{ entity?: { cdek_number?: string }; requests?: { type: string; state: string; errors?: { message: string }[] }[] }>(`/orders/${uuid}`)
+    const req = info.requests?.find((x) => x.type === "CREATE")
+    if (req?.state === "INVALID") throw new MedusaError(MedusaError.Types.INVALID_DATA, `СДЭК отклонил заказ: ${req.errors?.map((e) => e.message).join("; ") || "ошибка в данных"}`)
+    num = info.entity?.cdek_number ?? null
+  }
+  await ws(container).updateWholesaleOrders({ id: orderId, cdek_uuid: uuid, track_number: num, history: note(order, "СДЭК", num ? `Накладная СДЭК ${num}` : "Заказ в СДЭК создан, номер придёт позже") })
+  return orderWithItems(container, orderId)
+}
+
+/** Номер накладной СДЭК, если при создании не успел прийти */
+export async function refreshDropTrack(container: MedusaContainer, order: OrderRow) {
+  if (!order.cdek_uuid || order.track_number) return order.track_number
+  const info = await cdekRequest<{ entity?: { cdek_number?: string } }>(`/orders/${order.cdek_uuid}`).catch(() => null)
+  const num = info?.entity?.cdek_number ?? null
+  if (num) await ws(container).updateWholesaleOrders({ id: order.id, track_number: num })
+  return num
+}
+
+export const dropLabelPdf = (uuid: string) => cdekLabelPdf(uuid)
+export const trackUrl = (num: string | null) => (num && /^\d{8,}$/.test(num) ? cdekTrackingUrl(num) : null)
+
+/** Ссылка на фид: секрет создаётся при первом запросе и меняется по кнопке «Новая ссылка» */
+export async function feedToken(container: MedusaContainer, partner: PartnerRow, renew = false): Promise<string> {
+  if (partner.feed_token && !renew) return partner.feed_token
+  const token = randomBytes(18).toString("base64url")
+  await ws(container).updateWholesalePartners({ id: partner.id, feed_token: token })
+  return token
+}

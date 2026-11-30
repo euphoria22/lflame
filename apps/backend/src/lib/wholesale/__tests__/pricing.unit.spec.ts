@@ -39,4 +39,10 @@ describe("оптовая цена", () => {
     expect(p.cash).toBe(7000)
     expect(p.transfer).toBe(7700)
   })
+  it("дропшиппинг: правило «только дроп» важнее общего, на опт не влияет", () => {
+    const rules = [r({ mode: "discount_retail", value: 30 }), r({ partner_id: "p1", mode: "discount_retail", value: 35 }), r({ partner_id: "p1", scope: "dropship", mode: "discount_retail", value: 22 }), r({ scope: "dropship", brand: "misbhv", value: 99 })]
+    expect(wholesalePrice({ retail: 10000, cost: null, brand: "diesel", category: null }, "p1", rules, cfg, "dropship").cash).toBe(7800)
+    expect(wholesalePrice({ retail: 10000, cost: null, brand: "diesel", category: null }, "p1", rules, cfg).cash).toBe(6500)
+    expect(wholesalePrice({ retail: 10000, cost: null, brand: "diesel", category: null }, "p2", rules, cfg, "dropship").cash).toBe(7000)
+  })
 })

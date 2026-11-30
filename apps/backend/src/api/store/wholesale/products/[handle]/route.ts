@@ -11,5 +11,5 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
   const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(req.scope), rulesFor(req.scope, p.id), getConfig(req.scope), hiddenFor(req.scope, p.id)])
   const item = base.find((b) => b.handle === handle)
   if (!item || isHidden(item, hidden)) { res.status(404).json({ message: "Товар не найден" }); return }
-  res.json({ product: forPartner(item, p.id, rules, cfg, true), config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
+  res.json({ product: forPartner(item, p.id, rules, cfg, true, p.dropship), config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
 }

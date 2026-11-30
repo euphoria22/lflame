@@ -19,7 +19,7 @@ async function Header() {
   const me = await b2bMe()
   // null — не вошёл (без кнопок), "" — вошёл без доступа к каталогу (только «Выйти»)
   const company = !me ? null : me.partner?.status === "approved" ? me.partner.company : ""
-  return <B2bHeader company={company} />
+  return <B2bHeader company={company} drop={Boolean(me?.partner?.dropship)} />
 }
 
 export default function B2bLayout({ children }: { children: React.ReactNode }) {
