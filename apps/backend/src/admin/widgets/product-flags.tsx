@@ -3,7 +3,7 @@ import type { AdminProduct, DetailWidgetProps } from "@medusajs/framework/types"
 import { Button, Container, Heading, Input, Label, Select, Switch, Text, Textarea, toast } from "@medusajs/ui"
 import { useState } from "react"
 
-type Flags = { preorder: boolean; no_loyalty: boolean; no_discounts: boolean; preorder_date: string | null; outlet: boolean; outlet_note: string | null; is_new: boolean; pinned: boolean; warmth: string | null }
+type Flags = { preorder: boolean; no_loyalty: boolean; no_discounts: boolean; preorder_date: string | null; outlet: boolean; outlet_note: string | null; is_new: boolean; new_until?: string | null; pinned: boolean; warmth: string | null }
 type Patch = Partial<Flags>
 
 /** Флажки товара для сайта: предзаказ (с ожидаемой датой поступления), Outlet (с описанием дефекта) и исключение из программы лояльности. */
@@ -15,6 +15,8 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
   const [date, setDate] = useState(typeof m.preorder_date === "string" ? m.preorder_date : "")
   const [savedDate, setSavedDate] = useState(date)
   const [isNew, setIsNew] = useState(m.is_new === true)
+  // До какого дня «Новинка»: 45 дней с отметки, потом снимается сама
+  const [newUntil, setNewUntil] = useState<string | null>(m.is_new === true && typeof m.new_since === "string" ? new Date(Date.parse(m.new_since) + 45 * 86_400_000).toISOString().slice(0, 10) : null)
   const [pinned, setPinned] = useState(m.pinned === true)
   const [outlet, setOutlet] = useState(Boolean(m.outlet))
   const [note, setNote] = useState(typeof m.outlet_note === "string" ? m.outlet_note : "")
@@ -36,6 +38,7 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
       setDate(d.preorder_date ?? "")
       setSavedDate(d.preorder_date ?? "")
       setIsNew(d.is_new)
+      setNewUntil(d.new_until ?? null)
       setPinned(d.pinned)
       setOutlet(d.outlet)
       setNote(d.outlet_note ?? "")
@@ -82,7 +85,10 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
           <Switch id="lf-new" className="mt-0.5 shrink-0" checked={isNew} disabled={busy} onCheckedChange={(v) => save({ is_new: v })} />
           <div className="min-w-0 flex-1">
             <Label htmlFor="lf-new" weight="plus">Новинка</Label>
-            <Text size="small" className="text-ui-fg-subtle">Товар в разделе «Новинки» и с пометкой New, пока флажок включён. Новые поступления из МоегоСклада попадают в новинки сами на 45 дней.</Text>
+            <Text size="small" className="text-ui-fg-subtle">
+              Товар в разделе «Новинки» и с пометкой New — 45 дней с момента отметки, потом флажок снимается сам, а над списком товаров появится оповещение. Новые поступления из МоегоСклада попадают в новинки сами на 45 дней.
+              {isNew && newUntil && <b className="font-medium text-ui-fg-base"> Новинка до {newUntil.split("-").reverse().join(".")}.</b>}
+            </Text>
           </div>
         </div>
         <div className="flex items-start gap-3">

@@ -1,6 +1,7 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
+import { applyNewFlag, newUntil } from "../../../../lib/catalog/new-flag"
 import { applyPromoAttributes } from "../../../../lib/catalog/promo-attributes"
 
 type Body = { preorder?: boolean; no_loyalty?: boolean; no_discounts?: boolean; preorder_date?: string | null; outlet?: boolean; outlet_note?: string | null; is_new?: boolean; pinned?: boolean; specs?: string | null; warmth?: string | null }
@@ -29,7 +30,8 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
     }
     meta.preorder_date = d || null
   }
-  if (typeof b.is_new === "boolean") meta.is_new = b.is_new
+  // «Новинка» — 45 дней с момента отметки, потом снимается сама (lib/catalog/new-flag.ts)
+  if (typeof b.is_new === "boolean") applyNewFlag(meta, b.is_new)
   if (typeof b.pinned === "boolean") meta.pinned = b.pinned
   // Утеплённость для умной сортировки (важнее категории): warm — утеплённая, demi — демисезон, light — лёгкая
   if (b.warmth !== undefined) meta.warmth = ["warm", "demi", "light"].includes(String(b.warmth)) ? b.warmth : null
@@ -58,7 +60,7 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   await applyPromoAttributes(req.scope, [p.id]).catch(() => null)
   res.json({
     preorder: Boolean(meta.preorder), no_loyalty: Boolean(meta.no_loyalty), no_discounts: !discountable, preorder_date: (meta.preorder_date as string | null) ?? null,
-    outlet: Boolean(meta.outlet), outlet_note: (meta.outlet_note as string | null) ?? null, is_new: meta.is_new === true, pinned: meta.pinned === true,
+    outlet: Boolean(meta.outlet), outlet_note: (meta.outlet_note as string | null) ?? null, is_new: meta.is_new === true, new_until: newUntil(meta), pinned: meta.pinned === true,
     specs: (meta.old_site_specs as string | null) ?? null, warmth: (meta.warmth as string | null) ?? null,
   })
 }
