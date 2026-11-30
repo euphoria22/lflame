@@ -21,7 +21,7 @@ export type CartLoyalty = { level: string; pct: number; saved: number } | null
  * без входа (или без уровня) — возвращается обычная цена.
  * С промокодом не суммируется: какую скидку применить, решает cart-pricing.ts.
  */
-export async function applyCartLoyalty(c: MedusaContainer, cartId: string, customerId: string | null, opts: { off?: boolean; dryRun?: boolean } = {}): Promise<CartLoyalty> {
+export async function applyCartLoyalty(c: MedusaContainer, cartId: string, customerId: string | null, opts: { off?: boolean; dryRun?: boolean; force?: { pct: number; code: string } } = {}): Promise<CartLoyalty> {
   const query = c.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "cart",
@@ -34,7 +34,10 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
   // Скидка — только владельцу корзины
   let discount: Awaited<ReturnType<typeof discountFor>> = null
   // off — скидку уровня не ставить (действует промокод); dryRun — только посчитать, ничего не менять
-  if (customerId && cart.customer_id === customerId && !opts.off) {
+  // force — промокод партнёра: та же механика (цена строки), но свой процент, без аутлета; вместо скидки уровня
+  if (opts.force) {
+    discount = { pct: opts.force.pct, tier: { name: opts.force.code } } as never
+  } else if (customerId && cart.customer_id === customerId && !opts.off) {
     const customer = await c.resolve(Modules.CUSTOMER).retrieveCustomer(customerId)
     discount = await discountFor(c, { email: customer.email, phone: customer.phone })
   }
@@ -58,7 +61,8 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
     const brand = v.product?.brand?.name?.toLowerCase() ?? ""
     // Исключения: бренды из настроек, товары с флажком «Не действуют скидки лояльности»
     // и товары, на которые действует автоматическая акция (не суммируется со скидкой уровня, как и промокод)
-    const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && v.product?.discountable !== false && !hasAutoPromo(item, cart.metadata) ? discount.pct : 0
+    const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && v.product?.discountable !== false && !hasAutoPromo(item, cart.metadata)
+      && !(opts.force && v.product?.metadata?.outlet) ? discount.pct : 0
     const target = loyaltyPrice(price, compareAt, pct)
     const meta = { ...(item.metadata ?? {}) }
     const want = pct && target < price ? { level: discount!.tier.name, pct, base: price } : null
@@ -67,10 +71,14 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
     const current = Number(item.unit_price)
     // Зачёркнутая цена товара — для сводки «Товаров на / Скидки на товары» (Store API не отдаёт metadata варианта)
     const compare = compareAt && compareAt > price ? compareAt : null
-    const sameMeta = JSON.stringify(meta.loyalty ?? null) === JSON.stringify(want) && (meta.compare_at ?? null) === compare
+    // Скидка уровня пишется в metadata.loyalty, промокод партнёра — в metadata.promo
+    const key = opts.force ? "promo" : "loyalty"
+    const other = opts.force ? "loyalty" : "promo"
+    const sameMeta = JSON.stringify(meta[key] ?? null) === JSON.stringify(want) && !meta[other] && (meta.compare_at ?? null) === compare
     // Ничего не меняем, если цена и отметки уже верные (и обычная цена не была переопределена)
     if (current === target && sameMeta && (want || !item.is_custom_price)) continue
-    meta.loyalty = want
+    meta[key] = want
+    meta[other] = null
     meta.compare_at = compare
     // Цену ставим, только если она меняется или была переопределена — иначе обновляем лишь отметки
     const priceChange = current !== target || (!!item.is_custom_price && !want)

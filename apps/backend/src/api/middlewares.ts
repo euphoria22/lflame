@@ -23,6 +23,11 @@ export default defineMiddlewares({
       middlewares: [authenticate("customer", ["bearer", "session"])],
     },
     {
+      // Партнёрская программа: кабинет — только вошедшему по коду
+      matcher: "/store/affiliate/*",
+      middlewares: [authenticate("customer", ["bearer", "session"])],
+    },
+    {
       // Скидка уровня: вход не обязателен (без входа — обычные цены)
       matcher: "/store/loyalty/cart",
       middlewares: [authenticate("customer", ["bearer"], { allowUnauthenticated: true })],
