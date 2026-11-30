@@ -39,9 +39,9 @@ TOKEN = token()
 def get(path: str, params: dict) -> dict:
     url = f"{API}/{path}?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {TOKEN}", "Accept-Encoding": "gzip"})
-    for attempt in range(5):
+    for attempt in range(6):
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=180) as r:
                 raw = r.read()
                 if r.headers.get("Content-Encoding") == "gzip":
                     raw = gzip.decompress(raw)
@@ -57,18 +57,24 @@ def get(path: str, params: dict) -> dict:
             except OSError:
                 pass
             sys.exit(f"МойСклад ответил {e.code} на {path}: {body[:300].decode('utf-8', 'replace')}")
+        except (TimeoutError, ConnectionError, urllib.error.URLError, OSError):
+            # МойСклад иногда долго считает отчёт — ждём и пробуем ещё раз
+            if attempt < 5:
+                time.sleep(5 + attempt * 5)
+                continue
+            raise
     sys.exit("МойСклад не отвечает")
 
 
 def rows(path: str, params: dict):
     offset = 0
     while True:
-        data = get(path, {**params, "limit": 1000, "offset": offset})
+        data = get(path, {**params, "limit": 500, "offset": offset})
         items = data.get("rows", [])
         yield from items
-        if len(items) < 1000:
+        if len(items) < 500:
             return
-        offset += 1000
+        offset += 500
 
 
 def fmt(t: dt.date) -> str:
