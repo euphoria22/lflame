@@ -106,6 +106,8 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     number: next, partner_id: partner.id, kind: "dropship", status: "new", payment: "cash",
     comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
     recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
+    // Заказ с сайта у партнёра «без комиссии» — должен полную цену покупателя
+    no_commission: fromSite && partner.site_no_commission && salePct === null,
     sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_k ?? 2,
     history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
   })

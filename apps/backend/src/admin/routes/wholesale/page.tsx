@@ -14,7 +14,7 @@ type Partner = {
   about: string | null; status: "pending" | "approved" | "rejected" | "blocked"; manager_note: string | null; created_at: string
   orders?: number; paid_total?: number; ms_counterparty_id: string | null
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean; drop_sender: string | null; ms_channel: string | null
-  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_k: number
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_k: number; site_no_commission: boolean
 }
 type Scope = "wholesale" | "dropship"
 type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null }
@@ -27,7 +27,7 @@ type Order = {
   kind: "wholesale" | "dropship"; recipient: Recipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
   returned_total: number; refunded_at: string | null
-  deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null
+  deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
 type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number }
@@ -58,6 +58,7 @@ function dropMoney(o: Order, items: Item[]) {
     drop += q * i.price
     retail += q * (o.sale_pct === null && i.retail_price && i.retail_price > i.price ? i.retail_price : i.price)
   }
+  if (o.no_commission) drop = retail
   const delivery = drop > 0 ? o.delivery_cost : 0
   return { retail, drop, commission: retail - drop, delivery, due: (o.deferred ? drop : retail) + delivery, deposit: o.sale_pct === null ? 0 : drop * (o.deposit_k ?? 2) }
 }
@@ -280,6 +281,10 @@ function DropPanel({ order, items, partner, label, busy, act }: {
           <Text size="small" className="mt-1 text-ui-fg-subtle">
             {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}. Комиссии нет — депозит партнёра +{rub(m.deposit)} (× {order.deposit_k ?? 2}) после отправки
           </Text>
+        ) : order.no_commission ? (
+          <Text size="small" className="mt-1 text-ui-fg-subtle">
+            Без комиссии: {order.deferred ? "партнёр должен" : "покупатель платит нам"} полную цену <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}
+          </Text>
         ) : order.deferred ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
             Отсрочка {partner.drop_days} дн. Деньги у партнёра: он должен цену дропа {rub(m.drop)}{m.delivery ? ` + СДЭК ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b> во взаимозачёт
@@ -288,6 +293,12 @@ function DropPanel({ order, items, partner, label, busy, act }: {
           <Text size="small" className="mt-1 text-ui-fg-subtle">
             Предоплата: покупатель платит нам розницу {rub(m.retail)}{m.delivery ? ` + СДЭК ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Комиссия партнёру {rub(m.commission)} — во взаимозачёт
           </Text>
+        )}
+        {order.sale_pct === null && !order.settled_at && order.status !== "canceled" && (
+          <label className="mt-1 flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={!order.no_commission} disabled={busy} onChange={(e) => act(() => api(`${base}/commission`, { method: "POST", body: { no_commission: !e.target.checked } }), e.target.checked ? "С комиссией" : "Без комиссии")} />
+            Комиссия партнёру{order.no_commission ? " не начисляется" : ""}
+          </label>
         )}
         {order.settled_at && <Badge size="2xsmall" color="grey" className="mt-1">Во взаимозачёте {new Date(order.settled_at).toLocaleDateString("ru-RU")}</Badge>}
         {order.paid_at
@@ -690,7 +701,7 @@ function SettlementView({ partnerId }: { partnerId: string }) {
 
 /** Условия дропшиппинга партнёра: включён ли, оплата, отсрочка и лимит, отправка СДЭК от магазина, канал в МС */
 function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
-  const init = () => ({ sale_enabled: p.sale_enabled, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred })
+  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred })
   const [f, setF] = useState(init)
   const dirty = JSON.stringify(f) !== JSON.stringify(init())
   const save = async () => {
@@ -699,7 +710,7 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
       onSaved(); toast.success("Условия сохранены")
     } catch (e) { toast.error((e as Error).message) }
   }
-  const check = (k: "dropship" | "drop_cdek" | "drop_auto" | "drop_site_deferred" | "sale_enabled", label: string) => (
+  const check = (k: "dropship" | "drop_cdek" | "drop_auto" | "drop_site_deferred" | "sale_enabled" | "site_no_commission", label: string) => (
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />{label}</label>
   )
   return (
@@ -721,6 +732,13 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
             </>}
           </div>
           {f.drop_payment === "prepay" && check("drop_site_deferred", "Галочка «Заказ с сайта» в заказе: такие заказы — с отсрочкой (деньги у партнёра, во взаимозачёт), остальные — по предоплате")}
+          {(f.drop_site_deferred || f.drop_payment === "deferred") && (
+            <div className="ml-6 flex flex-col gap-1">
+              <Text size="xsmall" className="text-ui-fg-subtle">Заказы с сайта (деньги у партнёра):</Text>
+              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={!f.site_no_commission} onChange={() => setF({ ...f, site_no_commission: false })} />С комиссией — партнёр должен свою цену дропа (розница минус его скидка)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={f.site_no_commission} onChange={() => setF({ ...f, site_no_commission: true })} />Без комиссии — партнёр должен полную цену, которую заплатил покупатель</label>
+            </div>
+          )}
           {check("sale_enabled", "Распродажа: партнёр может дать покупателю скидку 10–30% или свою. Комиссии нет, но депозит на выкуп пополняется")}
           {f.sale_enabled && <div className="w-64"><Label size="small">Депозит с распродажи: сумма заказа ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => setF({ ...f, deposit_k: e.target.value.replace(/[^\d.,]/g, "") })} /></div>}
           {check("drop_auto", "Принимать заказы автоматически: сразу резерв и заказ в МоёмСкладе, без ручной проверки")}
@@ -763,7 +781,7 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
       </div>
       <div className="px-6 py-4">
         <Heading level="h3">Дропшиппинг</Heading>
-        <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_k}`} p={p} onSaved={onChanged} /></div>
+        <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_k}-${p.site_no_commission}`} p={p} onSaved={onChanged} /></div>
       </div>
       {p.dropship && (
         <div className="px-6 py-4">

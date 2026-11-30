@@ -13,6 +13,7 @@ import type { OrderItemRow, OrderRow } from "./orders"
  * «Заказ с сайта» (отсрочка): деньги у партнёра, он должен нам свою цену дропа.
  * Взаимозачёт: заказы с сайта минус комиссия по обычным заказам. Больше нуля — переводит партнёр, меньше — мы.
  * Доставка СДЭК от магазина: по обычному заказу её платит покупатель вместе с розницей, по заказу с сайта — партнёр.
+ * Без комиссии (настройка партнёра для заказов с сайта или отметка в заказе): партнёр должен полную цену покупателя.
  * Распродажа (скидка покупателю от розницы): комиссии партнёру нет, зато его депозит на выкуп пополняется на сумму заказа × множитель.
  * Возвращённое в расчёт не входит.
  */
@@ -27,7 +28,7 @@ export type OrderMoney = {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
-export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
+export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
   const sale = o.sale_pct ?? null
   let retail = 0, drop = 0
   for (const i of items) {
@@ -37,6 +38,8 @@ export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Par
     // Распродажа: покупатель платит цену со скидкой, она же — цена в расчёте; комиссии нет
     retail += q * (sale === null && i.retail_price && i.retail_price > i.price ? i.retail_price : i.price)
   }
+  // Без комиссии: партнёр (или покупатель) платит полную цену — цена партнёра равна рознице
+  if (o.no_commission) drop = retail
   // Всё вернули — и доставку в расчёт не берём
   const delivery = drop > 0 ? o.delivery_cost ?? 0 : 0
   return {

@@ -30,7 +30,7 @@ const SALE_STEPS = [10, 15, 20, 25, 30]
 /** Цена со скидкой распродажи — как на сервере: от розницы, до 10 ₽ */
 const salePrice = (retail: number, pct: number) => Math.max(0, Math.round((retail * (1 - pct / 100)) / 10) * 10)
 
-export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; sale: boolean; depositK: number; start: string | null }) {
+export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK, siteNoCommission, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; sale: boolean; depositK: number; siteNoCommission: boolean; start: string | null }) {
   const router = useRouter()
   const first = start ? items.find((i) => i.handle === start) : undefined
   const [q, setQ] = useState(first ? first.title : "")
@@ -120,6 +120,8 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
   const retail = salePct === null ? lines.reduce((a, l) => a + l.qty * Math.max(l.retail, l.price), 0) : goods
   const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
   const deferred = !prepay || (siteDeferred && fromSite)
+  // Заказ с сайта у партнёра «без комиссии»: должен полную цену покупателя
+  const noCommission = siteDeferred && fromSite && siteNoCommission && salePct === null
 
   const submit = async () => {
     setError(null)
@@ -277,7 +279,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
           {siteDeferred && prepay && (
             <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3">
               <input type="checkbox" checked={fromSite} onChange={(e) => setFromSite(e.target.checked)} className="mt-1 accent-black" />
-              <span><span className="block text-[14px]">Заказ с сайта</span><span className="block text-[12px] text-muted">Покупатель уже заплатил вам — заказ уйдёт во взаимозачёт по вашей цене. Без галочки покупатель платит нам розницу, а ваша комиссия — во взаимозачёт</span></span>
+              <span><span className="block text-[14px]">Заказ с сайта</span><span className="block text-[12px] text-muted">Покупатель уже заплатил вам — заказ уйдёт во взаимозачёт {siteNoCommission ? "по полной цене, без комиссии" : "по вашей цене"}. Без галочки покупатель платит нам розницу, а ваша комиссия — во взаимозачёт</span></span>
             </label>
           )}
           <div className="grid gap-3 md:grid-cols-[200px_minmax(0,1fr)]">
@@ -296,6 +298,13 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
               <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>{deferred ? "Во взаимозачёт" : "Покупатель платит"}</dt><dd className="font-mono">{rub(goods + ship)}</dd></div>
               <div className="flex justify-between text-[14px]"><dt className="text-muted">Комиссия</dt><dd className="font-mono">нет</dd></div>
               <div className="flex justify-between text-[14px]"><dt className="text-muted">На депозит после отправки</dt><dd className="font-mono">+{rub(goods * depositK)}</dd></div>
+            </dl>
+          ) : noCommission ? (
+            <dl className="space-y-2 text-[14px]">
+              <div className="flex justify-between"><dt className="text-muted">Полная цена, {lines.reduce((a, l) => a + l.qty, 0)} шт</dt><dd className="font-mono">{rub(retail)}</dd></div>
+              {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
+              <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>Во взаимозачёт</dt><dd className="font-mono">{rub(retail + ship)}</dd></div>
+              <div className="flex justify-between text-[14px]"><dt className="text-muted">Комиссия</dt><dd className="font-mono">нет</dd></div>
             </dl>
           ) : deferred ? (
             <dl className="space-y-2 text-[14px]">

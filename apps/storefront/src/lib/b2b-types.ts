@@ -1,5 +1,5 @@
 /** Оптовый кабинет: типы данных (общие для сервера и браузера) */
-export type B2bDropTerms = { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit_k: number; feed: boolean }
+export type B2bDropTerms = { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit_k: number; site_no_commission: boolean; feed: boolean }
 /** Деньги дроп-заказа: розница, цена партнёра, комиссия, доставка; due — сколько платит покупатель (обычный) или партнёр (с сайта) */
 export type B2bMoney = { retail: number; drop: number; commission: number; delivery: number; due: number; sale_pct: number | null; deposit: number }
 export type B2bPartner = { company: string; inn: string | null; contact_name: string; phone: string; city: string; email: string; status: "pending" | "approved" | "rejected" | "blocked"; owner: boolean; dropship: B2bDropTerms | null }
@@ -35,7 +35,7 @@ export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
 /** Раздел «Дроп» в кабинете: условия, неоплаченное, секрет ссылки на фид */
 export type B2bDrop = {
-  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit_k: number }
+  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit_k: number; site_no_commission: boolean }
   /** Остаток депозита на выкуп */
   deposit: number
   debt: { total: number; overdue: number }

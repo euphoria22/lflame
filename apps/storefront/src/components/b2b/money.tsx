@@ -13,6 +13,9 @@ function why(o: B2bSettlementRow) {
       ? `Распродажа −${o.sale_pct}%, деньги у вас: вы должны ${rub(o.drop)}${ship}. Комиссии нет, на депозит +${rub(o.deposit)}`
       : `Распродажа −${o.sale_pct}%, покупатель заплатил нам. Комиссии нет, на депозит +${rub(o.deposit)}`
   }
+  if (o.commission === 0 && o.retail > 0) {
+    return o.deferred ? `Заказ с сайта без комиссии: вы должны полную цену ${rub(o.retail)}${ship}` : `Покупатель заплатил нам ${rub(o.retail)}${ship}, без комиссии`
+  }
   return o.deferred
     ? `Заказ с сайта, деньги у вас: вы должны свою цену ${rub(o.drop)}${ship}`
     : `Покупатель заплатил нам розницу ${rub(o.retail)}${ship}: ваша комиссия ${rub(o.commission)}`
