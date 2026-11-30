@@ -17,5 +17,5 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
       return words.length > 0 && words.every((w) => hay.includes(w))
     })
     .slice(0, 30)
-  res.json({ items: hits.map((p) => ({ ...forPartner(p, partner_id || "—", rules, cfg), cost: p.cost })) })
+  res.json({ items: hits.map((p) => ({ ...forPartner(p, partner_id || "—", rules, cfg, false, true), cost: p.cost })) })
 }

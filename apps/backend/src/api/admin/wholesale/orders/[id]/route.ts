@@ -1,6 +1,7 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 
 import { ws } from "../../../../../lib/wholesale/core"
+import { refreshDropTrack } from "../../../../../lib/wholesale/dropship"
 import { orderWithItems, updateOrder } from "../../../../../lib/wholesale/orders"
 import { Payment } from "../../../../../lib/wholesale/pricing"
 
@@ -10,7 +11,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const d = await orderWithItems(req.scope, (req.params as { id: string }).id)
   if (!d) { res.status(404).json({ message: "Заявка не найдена" }); return }
   const [partner] = await ws(req.scope).listWholesalePartners({ id: d.order.partner_id })
-  res.json({ ...d, partner })
+  const [label] = d.order.kind === "dropship" ? await ws(req.scope).listWholesaleLabels({ order_id: d.order.id }, { select: ["name"] }) : []
+  if (d.order.kind === "dropship") await refreshDropTrack(req.scope, d.order).catch(() => null)
+  res.json({ ...d, partner, label: label ? { name: label.name } : null })
 }
 
 /** Правка состава, цен, способа оплаты, заметки. Изменения уходят в МойСклад, если заявка уже там */

@@ -4,7 +4,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { esc, sendTelegram } from "../notify/telegram"
 import { forPartner, loadWholesaleBase, resetWholesaleCatalog } from "./catalog"
 import { getConfig, hiddenFor, isHidden, PartnerRow, rulesFor, ws } from "./core"
-import { Payment, priceFor } from "./pricing"
+import { Payment, priceFor, Scope } from "./pricing"
 import { pushOrderToMs } from "./moysklad"
 
 /**
@@ -29,6 +29,12 @@ export type OrderRow = {
   id: string; number: number; partner_id: string; status: OrderStatus; payment: Payment; comment: string | null
   manager_note: string | null; total: number; units: number; ms_order_id: string | null; ms_updated: string | null
   ms_error: string | null; history: { at: string; who: string; text: string }[] | null; created_at: Date; updated_at: Date
+  kind: "wholesale" | "dropship"; recipient: Record<string, unknown> | null; shipping: "own" | "cdek" | null; partner_ref: string | null
+  delivery_cost: number; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
+}
+/** Шаги дроп-заказа для партнёра */
+export const DROP_STATUS_LABEL: Record<OrderStatus, string> = {
+  new: "Новый", approved: "Принят, резерв", confirmed: "Принят, резерв", paid: "Оплачен", shipped: "Отправлен", canceled: "Отменён",
 }
 
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
@@ -42,8 +48,8 @@ export async function orderWithItems(container: MedusaContainer, id: string): Pr
   return { order: order as unknown as OrderRow, items }
 }
 
-/** Позиции из каталога: цена по способу оплаты, проверка остатка (кроме предзаказа) */
-async function buildItems(container: MedusaContainer, partnerId: string, payment: Payment, input: ItemInput[], checkStock: boolean) {
+/** Позиции из каталога: цена по способу оплаты (у дропа — цена дропшиппинга), проверка остатка (кроме предзаказа) */
+export async function buildItems(container: MedusaContainer, partnerId: string, payment: Payment, input: ItemInput[], checkStock: boolean, scope: Scope = "wholesale") {
   const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(container), rulesFor(container, partnerId), getConfig(container), hiddenFor(container, partnerId)])
   const byVariant = new Map(base.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)))
   const merged = new Map<string, number>()
@@ -62,23 +68,23 @@ async function buildItems(container: MedusaContainer, partnerId: string, payment
     if (checkStock && !p.preorder && v.stock < qty) {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}, ${v.size}: в наличии ${v.stock} шт.`)
     }
-    const priced = forPartner(p, partnerId, rules, cfg).sizes.find((s) => s.variant_id === v.id)!
+    const priced = forPartner(p, partnerId, rules, cfg, false, scope === "dropship").sizes.find((s) => s.variant_id === v.id)!
     items.push({
       variant_id: v.id, product_id: p.id, handle: p.handle, title: p.title, brand: p.brand?.name ?? null, size: v.size, sku: v.sku,
-      image: p.images[0] ?? null, qty, price: priceFor(priced, payment), retail_price: v.retail,
+      image: p.images[0] ?? null, qty, price: scope === "dropship" ? priced.drop! : priceFor(priced, payment), retail_price: v.retail,
       ms_assortment: v.ms_id ? `${v.ms_type}:${v.ms_id}` : null,
     })
   }
   return { items, cfg }
 }
 
-const totals = (items: { qty: number; price: number }[]) => ({
+export const totals = (items: { qty: number; price: number }[]) => ({
   total: Math.round(items.reduce((a, i) => a + i.qty * i.price, 0) * 100) / 100,
   units: items.reduce((a, i) => a + i.qty, 0),
 })
 
 // История — массив в jsonb (тип поля в модели — объект, поэтому приведение)
-const note = (o: OrderRow, who: string, text: string) => [...(o.history ?? []), { at: new Date().toISOString(), who, text }].slice(-200) as never
+export const note = (o: OrderRow, who: string, text: string) => [...(o.history ?? []), { at: new Date().toISOString(), who, text }].slice(-200) as never
 
 export async function createOrder(container: MedusaContainer, partner: PartnerRow, body: { payment: Payment; comment?: string; items: ItemInput[] }) {
   if (partner.status !== "approved") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Доступ к оптовым заказам ещё не открыт")
@@ -143,7 +149,7 @@ export async function updateOrder(
       for (const i of removed) changes.push(`Убрано: ${i.title} ${i.size ?? ""}`.trim())
     }
     if (add.length) {
-      const { items } = await buildItems(container, order.partner_id, patch.payment ?? order.payment, add, false)
+      const { items } = await buildItems(container, order.partner_id, patch.payment ?? order.payment, add, false, order.kind === "dropship" ? "dropship" : "wholesale")
       await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: id })))
       for (const i of items) changes.push(`Добавлено: ${i.title} ${i.size ?? ""} × ${i.qty}`)
     }
@@ -181,9 +187,38 @@ export async function setStatus(container: MedusaContainer, id: string, status: 
   const { order } = cur
   if (order.status === status) return cur
   if (order.status === "canceled") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заявка отменена")
-  await ws(container).updateWholesaleOrders({ id, status, history: note(order, who, `Статус: ${STATUS_LABEL[status]}`) })
+  const extra: Record<string, unknown> = {}
+  if (order.kind === "dropship") {
+    const [partner] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
+    if (status === "paid" && !order.paid_at) extra.paid_at = new Date()
+    if (status === "shipped") {
+      if (partner?.drop_payment !== "deferred" && !order.paid_at && !extra.paid_at) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Партнёр работает по предоплате — сначала отметьте оплату")
+      if (!order.paid_at) extra.due_at = new Date(Date.now() + (partner?.drop_days ?? 7) * 86_400_000)
+    }
+  }
+  await ws(container).updateWholesaleOrders({ id, status, ...extra, history: note(order, who, `Статус: ${(order.kind === "dropship" ? DROP_STATUS_LABEL : STATUS_LABEL)[status]}`) })
   if (status === "approved" || status === "canceled" || order.ms_order_id) await pushOrderToMs(container, id)
   resetWholesaleCatalog()
+  return orderWithItems(container, id)
+}
+
+/** Дроп: оплата получена (при отсрочке — после отправки) или отметка снята */
+export async function setPaid(container: MedusaContainer, id: string, paid: boolean, who: string) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  const status = paid && ["new", "approved", "confirmed"].includes(order.status) ? "paid" : !paid && order.status === "paid" ? "approved" : order.status
+  await ws(container).updateWholesaleOrders({ id, paid_at: paid ? new Date() : null, status, history: note(order, who, paid ? "Оплата получена" : "Отметка об оплате снята") })
+  if (status !== order.status && order.ms_order_id) await pushOrderToMs(container, id)
+  return orderWithItems(container, id)
+}
+
+/** Дроп: номер отслеживания вручную (накладная партнёра или исправление) */
+export async function setTrack(container: MedusaContainer, id: string, track: string | null, who: string) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const t = track?.trim().slice(0, 60) || null
+  await ws(container).updateWholesaleOrders({ id, track_number: t, history: note(cur.order, who, t ? `Трек-номер: ${t}` : "Трек-номер удалён") })
   return orderWithItems(container, id)
 }
 

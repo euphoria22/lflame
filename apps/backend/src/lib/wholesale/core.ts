@@ -10,6 +10,8 @@ export type PartnerRow = {
   id: string; email: string; company: string; inn: string | null; contact_name: string; phone: string; city: string
   links: string | null; about: string | null; status: "pending" | "approved" | "rejected" | "blocked"
   manager_note: string | null; approved_at: Date | null; ms_counterparty_id: string | null; created_at: Date
+  dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean
+  drop_sender: string | null; ms_channel: string | null; feed_token: string | null
 }
 
 export const ws = (container: MedusaContainer) => container.resolve<WholesaleModuleService>(WHOLESALE_MODULE)
@@ -39,12 +41,17 @@ export async function partnerByEmail(container: MedusaContainer, email: string):
 /** Правила для расчёта цен партнёра: общие и его собственные */
 export async function rulesFor(container: MedusaContainer, partnerId: string): Promise<PriceRule[]> {
   const rows = await ws(container).listWholesalePriceRules({ $or: [{ partner_id: null }, { partner_id: partnerId }] } as never, { take: 5000 })
-  return rows.map((r) => ({ partner_id: r.partner_id, brand: r.brand, category: r.category, mode: r.mode as PriceRule["mode"], value: r.value }))
+  return rows.map((r) => ({ partner_id: r.partner_id, brand: r.brand, category: r.category, mode: r.mode as PriceRule["mode"], value: r.value, scope: (r.scope ?? null) as PriceRule["scope"] }))
 }
 
 /** Партнёр в оптовом кабинете — без служебных полей */
 export function publicPartner(p: PartnerRow) {
-  return { company: p.company, inn: p.inn, contact_name: p.contact_name, phone: p.phone, city: p.city, email: p.email, status: p.status }
+  return {
+    company: p.company, inn: p.inn, contact_name: p.contact_name, phone: p.phone, city: p.city, email: p.email, status: p.status,
+    dropship: p.status === "approved" && p.dropship
+      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, feed: Boolean(p.feed_token) }
+      : null,
+  }
 }
 
 /** Скрытое в оптовом кабинете для партнёра: общее (для всех) и его собственное */

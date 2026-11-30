@@ -1,0 +1,275 @@
+"use client"
+
+import { useRouter } from "next/navigation"
+import { useEffect, useMemo, useRef, useState } from "react"
+
+import { rub, type B2bItem, type B2bSize } from "@/lib/b2b-types"
+import { LABEL_ACCEPT, readFile } from "./drop"
+
+type Line = { variant_id: string; title: string; brand: string | null; size: string; image: string | null; price: number; stock: number; preorder: boolean; qty: number }
+type City = { code: number; city: string; full_name: string }
+type Point = { code: string; name: string; address: string; full_address: string; work_time: string }
+
+const field = "h-11 w-full rounded-xl border border-line bg-transparent px-3 text-[14px] outline-none focus:border-foreground"
+// Переключатель: выбранный — чёрный (класс .pill задаёт цвет текста сам, поэтому здесь свои классы)
+const choice = (on: boolean, small = false) =>
+  `inline-flex items-center rounded-full border ${small ? "px-[11px] py-[5px] text-[12px]" : "px-[14px] py-[7px] text-[13px]"} ${on ? "border-foreground bg-foreground text-background" : "border-line bg-transparent hover:border-foreground"}`
+const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е")
+
+function Section({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="border-t border-line py-6">
+      <h2 className="flex items-baseline gap-3 text-[17px] tracking-tight"><span className="font-mono text-[12px] text-muted">{n}</span>{title}</h2>
+      <div className="mt-4">{children}</div>
+    </section>
+  )
+}
+
+/** Новый дроп-заказ: товары → получатель → отправка (своя накладная или СДЭК от магазина) */
+export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; start: string | null }) {
+  const router = useRouter()
+  const first = start ? items.find((i) => i.handle === start) : undefined
+  const [q, setQ] = useState(first ? first.title : "")
+  const [lines, setLines] = useState<Line[]>([])
+  const [rcp, setRcp] = useState({ name: "", phone: "", email: "" })
+  const [shipping, setShipping] = useState<"own" | "cdek">("own")
+  const [delivery, setDelivery] = useState<"pvz" | "door">("pvz")
+  const [cityQ, setCityQ] = useState("")
+  const [cities, setCities] = useState<City[]>([])
+  const [city, setCity] = useState<City | null>(null)
+  const [points, setPoints] = useState<Point[]>([])
+  const [pointQ, setPointQ] = useState("")
+  const [point, setPoint] = useState<Point | null>(null)
+  const [address, setAddress] = useState("")
+  const [quote, setQuote] = useState<{ amount: number; days_min: number; days_max: number } | null>(null)
+  const [quoteErr, setQuoteErr] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [ref, setRef] = useState("")
+  const [comment, setComment] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const found = useMemo(() => {
+    const words = norm(q).split(/\s+/).filter(Boolean)
+    if (!words.length) return []
+    return items.filter((i) => {
+      const hay = norm(`${i.brand?.name ?? ""} ${i.title} ${i.sizes.map((s) => s.sku ?? "").join(" ")}`)
+      return words.every((w) => hay.includes(w))
+    }).slice(0, 8)
+  }, [q, items])
+
+  const add = (i: B2bItem, s: B2bSize) => {
+    setLines((cur) => {
+      const has = cur.find((l) => l.variant_id === s.variant_id)
+      if (has) return cur.map((l) => (l.variant_id === s.variant_id ? { ...l, qty: Math.min(i.preorder ? 99 : s.stock, l.qty + 1) } : l))
+      return [...cur, { variant_id: s.variant_id, title: i.title, brand: i.brand?.name ?? null, size: s.size, image: i.image, price: s.drop ?? s.cash, stock: s.stock, preorder: i.preorder, qty: 1 }]
+    })
+  }
+  const setQty = (id: string, qty: number) => setLines((cur) => cur.flatMap((l) => (l.variant_id !== id ? [l] : qty > 0 ? [{ ...l, qty: Math.min(l.preorder ? 99 : l.stock, qty) }] : [])))
+
+  // Город СДЭК: подсказки по мере ввода
+  useEffect(() => {
+    if (shipping !== "cdek" || cityQ.trim().length < 2 || city?.full_name === cityQ) return
+    const t = setTimeout(async () => {
+      const r = await fetch(`/api/delivery/cities?q=${encodeURIComponent(cityQ.trim())}`).catch(() => null)
+      const d = (await r?.json().catch(() => ({}))) as { cities?: City[] }
+      setCities(d.cities ?? [])
+    }, 250)
+    return () => clearTimeout(t)
+  }, [cityQ, shipping, city])
+
+  useEffect(() => {
+    if (!city) return
+    let alive = true
+    fetch(`/api/delivery/points?city_code=${city.code}`).then((r) => r.json()).then((d: { points?: Point[] }) => { if (alive) setPoints(d.points ?? []) }).catch(() => null)
+    return () => { alive = false }
+  }, [city])
+
+  // Стоимость СДЭК — когда известны город, способ и товары
+  const quoteKey = shipping === "cdek" && city && lines.length ? `${city.code}:${delivery}:${lines.map((l) => `${l.variant_id}x${l.qty}`).join(",")}` : ""
+  useEffect(() => {
+    if (!quoteKey || !city) return
+    let alive = true
+    const t = setTimeout(async () => {
+      const r = await fetch("/api/b2b/drop/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: lines.map((l) => ({ variant_id: l.variant_id, qty: l.qty })), recipient: { city_code: city.code, delivery } }) }).catch(() => null)
+      const d = (await r?.json().catch(() => ({}))) as { amount?: number; days_min?: number; days_max?: number; error?: string }
+      if (!alive) return
+      if (r?.ok && typeof d.amount === "number") { setQuote({ amount: d.amount, days_min: d.days_min ?? 0, days_max: d.days_max ?? 0 }); setQuoteErr(null) } else { setQuote(null); setQuoteErr(d.error ?? "СДЭК не посчитал доставку") }
+    }, 300)
+    return () => { alive = false; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- пересчёт только при смене ключа
+  }, [quoteKey])
+
+  const shownPoints = useMemo(() => {
+    const w = norm(pointQ).split(/\s+/).filter(Boolean)
+    return points.filter((p) => w.every((x) => norm(`${p.address} ${p.name}`).includes(x))).slice(0, 30)
+  }, [points, pointQ])
+
+  const goods = lines.reduce((a, l) => a + l.qty * l.price, 0)
+  const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
+
+  const submit = async () => {
+    setError(null)
+    if (!lines.length) { setError("Добавьте товары"); return }
+    setBusy(true)
+    const label = shipping === "own" && file ? { data: await readFile(file).catch(() => ""), name: file.name } : undefined
+    const body = {
+      items: lines.map((l) => ({ variant_id: l.variant_id, qty: l.qty })),
+      recipient: {
+        ...rcp, delivery: shipping === "cdek" ? delivery : "pvz",
+        city: city?.full_name ?? "", city_code: city?.code ?? null,
+        pvz_code: point?.code ?? null, pvz_address: point?.address ?? null, address: delivery === "door" ? address : null,
+      },
+      shipping, partner_ref: ref, comment, label,
+    }
+    const r = await fetch("/api/b2b/drop/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
+    const d = (await r?.json().catch(() => ({}))) as { order?: { number: number }; error?: string; label_error?: string | null }
+    setBusy(false)
+    if (!r?.ok || !d.order) { setError(d.error ?? "Не получилось отправить. Попробуйте ещё раз"); return }
+    router.push(`/drop?sent=${d.order.number}`)
+    router.refresh()
+  }
+
+  return (
+    <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pb-24 pt-6 md:px-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div>
+        <h1 className="text-[24px] tracking-tight">Новый дроп-заказ</h1>
+        <p className="mt-1 text-[13px] text-muted">Отправим вашему покупателю без чеков и упаковки Laflamme.</p>
+
+        <Section n={1} title="Товары">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Бренд, название или артикул" className={field} />
+          {found.length > 0 && (
+            <div className="mt-2 divide-y divide-line rounded-xl border border-line">
+              {found.map((i) => (
+                <div key={i.id} className="flex gap-3 px-3 py-2.5">
+                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{i.image && <img src={i.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}</div>
+                  <div className="min-w-0 flex-1">
+                  <p className="text-[13px]"><span className="font-mono text-[11px] uppercase text-muted">{i.brand?.name} </span>{i.title}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {i.sizes.map((s) => {
+                      const off = !i.preorder && s.stock < 1
+                      return (
+                        <button key={s.variant_id} type="button" disabled={off} onClick={() => add(i, s)} className="rounded-full border border-line px-2.5 py-1 font-mono text-[11px] hover:border-foreground disabled:opacity-30">
+                          {s.size} · {rub(s.drop ?? s.cash)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {lines.length > 0 && (
+            <div className="mt-4 divide-y divide-line border-y border-line">
+              {lines.map((l) => (
+                <div key={l.variant_id} className="flex items-center gap-3 py-2.5">
+                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{l.image && <img src={l.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}</div>
+                  <div className="min-w-0 flex-1 text-[13px]">
+                    <p className="font-mono text-[11px] uppercase text-muted">{l.brand}</p>
+                    <p className="line-clamp-1">{l.title}</p>
+                    <p className="font-mono text-[11px] text-muted">размер {l.size} · {l.preorder ? "предзаказ" : `в наличии ${l.stock}`}</p>
+                  </div>
+                  <div className="flex items-center rounded-full border border-line font-mono text-[13px]">
+                    <button type="button" onClick={() => setQty(l.variant_id, l.qty - 1)} className="h-8 w-8" aria-label="Меньше">−</button>
+                    <span className="w-6 text-center">{l.qty}</span>
+                    <button type="button" disabled={!l.preorder && l.qty >= l.stock} onClick={() => setQty(l.variant_id, l.qty + 1)} className="h-8 w-8 disabled:opacity-30" aria-label="Больше">+</button>
+                  </div>
+                  <span className="w-24 text-right font-mono text-[13px]">{rub(l.qty * l.price)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+
+        <Section n={2} title="Получатель">
+          <div className="grid gap-3 md:grid-cols-3">
+            <input value={rcp.name} onChange={(e) => setRcp({ ...rcp, name: e.target.value })} placeholder="Имя и фамилия" autoComplete="off" className={field} />
+            <input value={rcp.phone} onChange={(e) => setRcp({ ...rcp, phone: e.target.value })} placeholder="Телефон" inputMode="tel" autoComplete="off" className={field} />
+            <input value={rcp.email} onChange={(e) => setRcp({ ...rcp, email: e.target.value })} placeholder="Почта — необязательно" inputMode="email" autoComplete="off" className={field} />
+          </div>
+        </Section>
+
+        <Section n={3} title="Отправка">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setShipping("own")} className={choice(shipping === "own")}>Моя накладная</button>
+            {cdek && <button type="button" onClick={() => setShipping("cdek")} className={choice(shipping === "cdek")}>СДЭК от магазина</button>}
+          </div>
+          {shipping === "own" ? (
+            <div className="mt-4">
+              <p className="text-[13px] text-muted">Оформите отправку в своём кабинете службы доставки и приложите накладную (PDF, JPG или PNG). Можно и позже — в списке заказов.</p>
+              <input ref={fileInput} type="file" accept={LABEL_ACCEPT} className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <div className="mt-3 flex items-center gap-3">
+                <button type="button" onClick={() => fileInput.current?.click()} className="pill pill-sm">{file ? "Заменить файл" : "Выбрать файл"}</button>
+                {file && <span className="truncate text-[13px]">{file.name}</span>}
+              </div>
+              {file && file.size > 5 * 1024 * 1024 && <p className="mt-2 text-[12px] text-sale">Файл больше 5 МБ — сожмите или приложите позже</p>}
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <p className="text-[13px] text-muted">В накладной отправителем будете вы, без упоминания Laflamme. Стоимость доставки добавится к заказу.</p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setDelivery("pvz")} className={choice(delivery === "pvz", true)}>В пункт выдачи</button>
+                <button type="button" onClick={() => setDelivery("door")} className={choice(delivery === "door", true)}>Курьером</button>
+              </div>
+              <div className="relative">
+                <input value={cityQ} onChange={(e) => { setCityQ(e.target.value); setCity(null); setPoint(null); setPoints([]); setQuote(null) }} placeholder="Город" autoComplete="off" className={field} />
+                {!city && cities.length > 0 && cityQ.trim().length >= 2 && (
+                  <div className="absolute inset-x-0 top-12 z-10 max-h-64 overflow-auto rounded-xl border border-line bg-background shadow-lg">
+                    {cities.slice(0, 10).map((c) => (
+                      <button key={c.code} type="button" onClick={() => { setCity(c); setCityQ(c.full_name); setCities([]) }} className="block w-full px-3 py-2 text-left text-[13px] hover:bg-black/5">{c.full_name}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {city && delivery === "pvz" && (
+                <div>
+                  <input value={pointQ} onChange={(e) => setPointQ(e.target.value)} placeholder={points.length ? `Улица или название пункта · всего ${points.length}` : "Загружаем пункты…"} className={field} />
+                  {point
+                    ? <p className="mt-2 text-[13px]">Пункт: {point.address} <button type="button" onClick={() => setPoint(null)} className="ml-2 text-muted underline underline-offset-4">изменить</button></p>
+                    : (
+                      <div className="mt-2 max-h-64 divide-y divide-line overflow-auto rounded-xl border border-line">
+                        {shownPoints.map((p) => (
+                          <button key={p.code} type="button" onClick={() => setPoint(p)} className="block w-full px-3 py-2 text-left hover:bg-black/5">
+                            <span className="text-[13px]">{p.address}</span>
+                            <span className="block text-[11px] text-muted">{p.work_time}</span>
+                          </button>
+                        ))}
+                        {!shownPoints.length && points.length > 0 && <p className="px-3 py-2 text-[13px] text-muted">Ничего не нашлось</p>}
+                      </div>
+                    )}
+                </div>
+              )}
+              {city && delivery === "door" && <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Улица, дом, квартира" className={field} />}
+              {quote && <p className="text-[13px]">Доставка: <span className="font-mono">{rub(quote.amount)}</span>{quote.days_max ? <span className="text-muted"> · {quote.days_min === quote.days_max ? quote.days_max : `${quote.days_min}–${quote.days_max}`} дн.</span> : null}</p>}
+              {quoteErr && <p className="text-[12px] text-sale">{quoteErr}</p>}
+            </div>
+          )}
+        </Section>
+
+        <Section n={4} title="Для себя">
+          <div className="grid gap-3 md:grid-cols-[200px_minmax(0,1fr)]">
+            <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Номер заказа у вас" className={field} />
+            <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Комментарий менеджеру" className={field} />
+          </div>
+        </Section>
+      </div>
+
+      <aside className="lg:sticky lg:top-20 lg:self-start">
+        <div className="rounded-2xl border border-line p-5">
+          <dl className="space-y-2 text-[14px]">
+            <div className="flex justify-between"><dt className="text-muted">Товары, {lines.reduce((a, l) => a + l.qty, 0)} шт</dt><dd className="font-mono">{rub(goods)}</dd></div>
+            {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
+            <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>К оплате</dt><dd className="font-mono">{rub(goods + ship)}</dd></div>
+          </dl>
+          <p className="mt-3 text-[12px] leading-relaxed text-muted">{prepay ? "Предоплата: менеджер подтвердит наличие и пришлёт реквизиты, после оплаты отправим." : "Отправим сразу после подтверждения, оплата — по вашим условиям отсрочки."}</p>
+          {error && <p className="mt-3 text-[13px] text-sale">{error}</p>}
+          <button type="button" disabled={busy || !lines.length} onClick={submit} className="mt-4 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">
+            {busy ? "Отправляем…" : "Отправить заказ"}
+          </button>
+        </div>
+      </aside>
+    </div>
+  )
+}

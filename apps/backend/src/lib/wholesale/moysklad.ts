@@ -31,6 +31,22 @@ function byName<T extends { name: string }>(rows: T[], name: string): T | undefi
 }
 
 function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[]) {
+  if (o.kind === "dropship") {
+    const r = (o.recipient ?? {}) as { name?: string; phone?: string; email?: string | null; city?: string; delivery?: string; pvz_code?: string | null; pvz_address?: string | null; address?: string | null }
+    return [
+      o.status === "canceled" ? "ЗАКАЗ ОТМЕНЁН" : null,
+      `Дропшиппинг с сайта № ${o.number}${o.partner_ref ? ` (у партнёра № ${o.partner_ref})` : ""}`,
+      `Партнёр: ${p.company}${p.inn ? `, ИНН ${p.inn}` : ""}; ${p.contact_name}, ${p.phone}`,
+      `Оплата: ${p.drop_payment === "deferred" ? `отсрочка ${p.drop_days} дн.` : "предоплата"}${o.paid_at ? ", оплачено" : ""}`,
+      `Получатель: ${r.name ?? ""}, ${r.phone ?? ""}${r.email ? `, ${r.email}` : ""}`,
+      o.shipping === "cdek"
+        ? `Доставка: СДЭК от магазина, ${r.city ?? ""}, ${r.delivery === "door" ? `адрес: ${r.address ?? ""}` : `ПВЗ ${r.pvz_code ?? ""} ${r.pvz_address ?? ""}`}; стоимость ${o.delivery_cost} ₽ — выставить партнёру`
+        : "Доставка: накладная партнёра (файл в админке сайта)",
+      "Без чека и фирменной упаковки LAFLAMME",
+      o.comment ? `Комментарий партнёра: ${o.comment}` : null,
+      ...missing.map((i) => `НЕТ В МС: ${i.title} ${i.size ?? ""} × ${i.qty} по ${i.price} ₽`),
+    ].filter(Boolean).join("\n")
+  }
   return [
     o.status === "canceled" ? "ЗАЯВКА ОТМЕНЕНА" : null,
     `Оптовая заявка с сайта № ${o.number}`,
@@ -84,7 +100,8 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
     })
     const desc = description(order, partner, items.filter((i) => !i.ms_assortment))
     // Канал продаж «Опт» (MOYSKLAD_WHOLESALE_CHANNEL): ставим и при создании, и при каждом обновлении
-    const channelName = process.env.MOYSKLAD_WHOLESALE_CHANNEL || "Опт"
+    // Дроп-заказы — канал партнёра (например «Neylonov»), если задан в его карточке; иначе по названию партнёра
+    const channelName = order.kind === "dropship" ? (partner.ms_channel?.trim() || partner.company) : (process.env.MOYSKLAD_WHOLESALE_CHANNEL || "Опт")
     const channel = byName(await ms.api.listAll<MsRow>("entity/saleschannel").catch(() => []), channelName)
     if (!channel) logger.warn(`Опт: канал продаж «${channelName}» не найден в МоёмСкладе — заявка № ${order.number} без канала`)
     const salesChannel = channel ? { salesChannel: { meta: channel.meta } } : {}
@@ -101,7 +118,7 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
         agent: meta("counterparty", agent),
         ...(store ? { store: { meta: store.meta } } : {}),
         ...salesChannel,
-        externalCode: `wholesale-${order.id}`,
+        externalCode: `${order.kind === "dropship" ? "dropship" : "wholesale"}-${order.id}`,
         description: desc,
         positions,
       })

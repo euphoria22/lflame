@@ -1,6 +1,6 @@
 import "server-only"
 
-import type { B2bConfig, B2bItem, B2bOrder, B2bPartner, B2bProduct } from "./b2b-types"
+import type { B2bConfig, B2bDrop, B2bItem, B2bOrder, B2bPartner, B2bProduct } from "./b2b-types"
 import { getAuthToken, storeFetch } from "./store-api"
 
 export * from "./b2b-types"
@@ -28,4 +28,10 @@ export async function b2bOrders(): Promise<B2bOrder[] | null> {
   const token = await getAuthToken()
   if (!token) return null
   return storeFetch<{ orders: B2bOrder[] }>("/store/wholesale/orders", { token }).then((d) => d.orders).catch(() => null)
+}
+
+export async function b2bDrop(): Promise<B2bDrop | null> {
+  const token = await getAuthToken()
+  if (!token) return null
+  return storeFetch<B2bDrop>("/store/wholesale/drop", { token }).catch(() => null)
 }

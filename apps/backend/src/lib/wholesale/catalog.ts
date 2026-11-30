@@ -2,7 +2,7 @@ import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, getVariantAvailability } from "@medusajs/framework/utils"
 
 import { sortSizes } from "../catalog/sizes"
-import { PriceRule, PricingConfig, wholesalePrice } from "./pricing"
+import { PriceRule, PricingConfig, Scope, wholesalePrice } from "./pricing"
 
 /**
  * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
@@ -108,15 +108,18 @@ export async function loadWholesaleBase(container: MedusaContainer): Promise<Bas
 }
 
 /** Цена размера для партнёра. Закупка у модели одна на все размеры */
-export function variantPrice(p: BaseProduct, v: BaseVariant, partnerId: string, rules: PriceRule[], cfg: PricingConfig) {
-  return wholesalePrice({ retail: v.retail, cost: p.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null }, partnerId, rules, cfg)
+export function variantPrice(p: BaseProduct, v: BaseVariant, partnerId: string, rules: PriceRule[], cfg: PricingConfig, scope: Scope = "wholesale") {
+  return wholesalePrice({ retail: v.retail, cost: p.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null }, partnerId, rules, cfg, scope)
 }
 
-/** Товар для партнёра: без закупки и служебных полей */
-export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[], cfg: PricingConfig, full = false) {
+/** Товар для партнёра: без закупки и служебных полей. drop — ещё и цена дропшиппинга (для партнёров с дропом) */
+export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[], cfg: PricingConfig, full = false, drop = false) {
   const sizes = p.variants.map((v) => {
     const w = variantPrice(p, v, partnerId, rules, cfg)
-    return { variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer }
+    return {
+      variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer,
+      ...(drop ? { drop: variantPrice(p, v, partnerId, rules, cfg, "dropship").cash } : {}),
+    }
   })
   const pool = sizes.filter((s) => s.stock > 0).length ? sizes.filter((s) => s.stock > 0) : sizes
   const min = pool.reduce((a, s) => (s.cash < a.cash ? s : a), pool[0])
@@ -124,7 +127,7 @@ export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[]
     id: p.id, handle: p.handle, title: p.title, brand: p.brand, category: p.category, gender: p.gender, color_name: p.color_name,
     image: p.images[0] ?? null, images_count: p.images.length, preorder: p.preorder, preorder_date: p.preorder_date, outlet: p.outlet,
     created_at: p.created_at,
-    retail: min.retail, compare_at: min.compare_at, cash: min.cash, transfer: min.transfer,
+    retail: min.retail, compare_at: min.compare_at, cash: min.cash, transfer: min.transfer, ...(drop ? { drop: min.drop } : {}),
     stock: sizes.reduce((a, s) => a + s.stock, 0),
     sizes,
     ...(full ? { images: p.images, description: p.description, specs: p.specs } : {}),

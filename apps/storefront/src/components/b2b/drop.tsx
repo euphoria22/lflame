@@ -1,0 +1,196 @@
+"use client"
+
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
+
+import { rub, type B2bDrop, type B2bOrder } from "@/lib/b2b-types"
+
+const TONE: Record<string, string> = {
+  new: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", confirmed: "bg-sky-100 text-sky-900",
+  paid: "bg-emerald-100 text-emerald-900", shipped: "bg-black/5 text-foreground", canceled: "bg-black/5 text-muted",
+}
+const date = (s: string) => new Date(s).toLocaleDateString("ru-RU")
+
+/** Файл → data:…;base64 для отправки */
+export function readFile(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(new Error("Не получилось прочитать файл"))
+    r.readAsDataURL(f)
+  })
+}
+export const LABEL_ACCEPT = "application/pdf,image/jpeg,image/png"
+
+/** Фид товаров: ссылки на YML и таблицу, замена секрета */
+function Feed({ origin, initial }: { origin: string; initial: string | null }) {
+  const [token, setToken] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+  const get = async (renew: boolean) => {
+    if (renew && !confirm("Старая ссылка перестанет работать. Заменить?")) return
+    setBusy(true)
+    const r = await fetch("/api/b2b/drop/feed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ renew }) }).catch(() => null)
+    const d = (await r?.json().catch(() => ({}))) as { feed_token?: string }
+    setBusy(false)
+    if (d.feed_token) setToken(d.feed_token)
+  }
+  const copy = async (url: string) => { await navigator.clipboard.writeText(url).catch(() => null); setCopied(url); setTimeout(() => setCopied(null), 1500) }
+  if (!token) {
+    return (
+      <div>
+        <p className="text-[13px] leading-relaxed text-muted">Ссылка на весь каталог с остатками, фото, вашими ценами и рекомендованной розницей. Обновляется сама — подключите её к своему сайту или маркетплейсу.</p>
+        <button type="button" disabled={busy} onClick={() => get(false)} className="pill mt-3">Получить ссылку</button>
+      </div>
+    )
+  }
+  const yml = `${origin}/feed/${token}.xml`
+  const csv = `${origin}/feed/${token}.csv`
+  const row = (label: string, url: string, hint: string) => (
+    <div className="py-2.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[13px]">{label}</span>
+        <button type="button" onClick={() => copy(url)} className="shrink-0 text-[12px] text-muted underline underline-offset-4 hover:text-foreground">{copied === url ? "Скопировано" : "Скопировать"}</button>
+      </div>
+      <p className="mt-1 break-all font-mono text-[11px] text-muted">{url}</p>
+      <p className="mt-1 text-[12px] text-muted">{hint}</p>
+    </div>
+  )
+  return (
+    <div>
+      <div className="divide-y divide-line">
+        {row("YML-фид", yml, "Для сайта, Яндекса и маркетплейсов: цена — рекомендованная розница, закупочная — ваша, остаток по размерам")}
+        {row("Таблица для Excel", csv, "Тот же каталог строками: артикул, размер, остаток, ваша цена, розница, ссылки на фото")}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <a href={csv} className="pill pill-sm">Скачать таблицу</a>
+        <button type="button" disabled={busy} onClick={() => get(true)} className="pill pill-sm">Новая ссылка</button>
+      </div>
+    </div>
+  )
+}
+
+function LabelUpload({ orderId }: { orderId: string }) {
+  const router = useRouter()
+  const input = useRef<HTMLInputElement>(null)
+  const [state, setState] = useState<string | null>(null)
+  const send = async (f: File | undefined) => {
+    if (!f) return
+    if (f.size > 5 * 1024 * 1024) { setState("Файл больше 5 МБ"); return }
+    setState("Загружаем…")
+    const r = await fetch(`/api/b2b/drop/orders/${orderId}/label`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: await readFile(f), name: f.name }) }).catch(() => null)
+    const d = (await r?.json().catch(() => ({}))) as { error?: string }
+    if (!r?.ok) { setState(d.error ?? "Не получилось загрузить"); return }
+    setState(null)
+    router.refresh()
+  }
+  return (
+    <span className="inline-flex items-center gap-2">
+      <input ref={input} type="file" accept={LABEL_ACCEPT} className="hidden" onChange={(e) => send(e.target.files?.[0])} />
+      <button type="button" onClick={() => input.current?.click()} className="pill pill-sm">Приложить накладную</button>
+      {state && <span className="text-[12px] text-muted">{state}</span>}
+    </span>
+  )
+}
+
+function payState(o: B2bOrder, prepay: boolean) {
+  const d = o.drop!
+  if (o.status === "canceled") return null
+  if (d.paid_at) return <span className="text-emerald-800">оплачен</span>
+  if (d.due_at) return <span className={new Date(d.due_at) < new Date() ? "text-sale" : ""}>оплатить до {date(d.due_at)}</span>
+  return prepay ? <span>ждёт оплаты</span> : <span>оплата после отправки</span>
+}
+
+/** Раздел «Дроп»: условия, фид, заказы покупателей */
+export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; orders: B2bOrder[]; origin: string; sent: string | null }) {
+  const t = drop.terms
+  const prepay = t.payment === "prepay"
+  const [open, setOpen] = useState<string | null>(orders[0]?.id ?? null)
+  return (
+    <div className="mx-auto max-w-[1100px] px-4 pb-24 pt-6 md:px-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] tracking-tight">Дропшиппинг</h1>
+          <p className="mt-1 text-[13px] text-muted">Продаёте у себя — отправляем вашему покупателю напрямую, без чеков и упаковки Laflamme.</p>
+        </div>
+        <Link href="/drop/new" className="rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Новый заказ</Link>
+      </div>
+      {sent && <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-[14px] text-emerald-900">Заказ № {sent} отправлен. {prepay ? "Менеджер подтвердит наличие и пришлёт реквизиты для оплаты." : "Менеджер подтвердит наличие и отправит заказ."}</p>}
+
+      <div className="mt-6 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+        <section className="rounded-2xl border border-line p-4">
+          <h2 className="eyebrow text-muted">Ваши условия</h2>
+          <dl className="mt-3 space-y-2 text-[13px]">
+            <div className="flex justify-between gap-3"><dt className="text-muted">Оплата</dt><dd className="text-right">{prepay ? "предоплата — отправляем после оплаты" : `после отправки, ${t.days} дн.`}</dd></div>
+            {!prepay && t.limit && <div className="flex justify-between gap-3"><dt className="text-muted">Лимит неоплаченного</dt><dd>{rub(t.limit)}</dd></div>}
+            <div className="flex justify-between gap-3"><dt className="text-muted">Отправка</dt><dd className="text-right">{t.cdek ? "ваша накладная или СДЭК от нас" : "по вашей накладной"}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Не оплачено</dt><dd className="font-mono">{rub(drop.debt.total)}{drop.debt.overdue > 0 && <span className="text-sale"> · просрочено {rub(drop.debt.overdue)}</span>}</dd></div>
+          </dl>
+          <p className="mt-3 text-[12px] leading-relaxed text-muted">Цены дропа видны в каталоге и в карточке товара. Фото товара одним архивом — кнопка «Скачать фото» в карточке.</p>
+        </section>
+        <section className="rounded-2xl border border-line p-4">
+          <h2 className="eyebrow text-muted">Каталог для вашей площадки</h2>
+          <div className="mt-3"><Feed origin={origin} initial={drop.feed_token} /></div>
+        </section>
+      </div>
+
+      <h2 className="mt-10 text-[18px] tracking-tight">Заказы</h2>
+      {!orders.length && <p className="mt-3 text-[14px] text-muted">Заказов пока нет.</p>}
+      <div className="mt-3 space-y-3">
+        {orders.map((o) => {
+          const d = o.drop!
+          const r = d.recipient
+          return (
+            <div key={o.id} className="rounded-2xl border border-line">
+              <button type="button" onClick={() => setOpen(open === o.id ? null : o.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left">
+                <span className="text-[15px]">№ {o.number}{d.partner_ref && <span className="text-muted"> · у вас {d.partner_ref}</span>}</span>
+                <span className="text-[12px] text-muted">{date(o.created_at)}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${TONE[o.status] ?? ""}`}>{o.status_label}</span>
+                <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
+                <span className="ml-auto font-mono text-[14px]">{rub(o.total + d.delivery_cost)}</span>
+                <span className="text-[12px] text-muted">{payState(o, prepay)}</span>
+              </button>
+              {open === o.id && (
+                <div className="border-t border-line px-4 py-3 text-[13px]">
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <p className="eyebrow text-muted">Получатель</p>
+                      <p className="mt-1">{r?.name}, {r?.phone}{r?.email ? `, ${r.email}` : ""}</p>
+                      {d.shipping === "cdek" && r && <p className="text-muted">{r.city}, {r.delivery === "door" ? r.address : `ПВЗ ${r.pvz_address ?? r.pvz_code ?? ""}`}</p>}
+                    </div>
+                    <div>
+                      <p className="eyebrow text-muted">Отправка</p>
+                      <p className="mt-1">{d.shipping === "cdek" ? `СДЭК от магазина · ${rub(d.delivery_cost)}` : "По вашей накладной"}</p>
+                      {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
+                      {d.shipping === "own" && o.status !== "canceled" && o.status !== "shipped" && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {d.has_label ? <span className="text-emerald-800">Накладная получена</span> : <span className="text-sale">Нужна накладная</span>}
+                          <LabelUpload orderId={o.id} />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-3 divide-y divide-line border-t border-line">
+                    {o.items.map((i, k) => (
+                      <div key={k} className="flex items-center gap-3 py-2">
+                        <div className="h-12 w-9 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{i.image && <img src={i.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}</div>
+                        <div className="min-w-0 flex-1">
+                          <span className="font-mono text-[11px] uppercase text-muted">{i.brand} </span>
+                          {i.handle ? <Link href={`/product/${i.handle}`} className="hover:underline">{i.title}</Link> : i.title}
+                          {i.size && <span className="text-muted"> · {i.size}</span>}
+                        </div>
+                        <span className="font-mono">{i.qty} × {rub(i.price)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {o.comment && <p className="mt-2 text-[12px] text-muted">Комментарий: {o.comment}</p>}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

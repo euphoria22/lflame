@@ -21,6 +21,30 @@ export const WholesaleOrder = model.define("wholesale_order", {
   ms_error: model.text().nullable(),
   /** История: [{ at, who, text }] */
   history: model.json().nullable(),
+  /** wholesale — оптовая заявка, dropship — заказ покупателя партнёра, отправляем мы */
+  kind: model.enum(["wholesale", "dropship"]).default("wholesale"),
+  /** Дроп: получатель { name, phone, email, city, city_code, pvz_code, pvz_address, address, delivery: pvz|door } */
+  recipient: model.json().nullable(),
+  /** Дроп: own — накладная партнёра, cdek — отправка СДЭК от магазина */
+  shipping: model.enum(["own", "cdek"]).nullable(),
+  /** Номер заказа у партнёра */
+  partner_ref: model.text().nullable(),
+  /** Стоимость доставки СДЭК, которую оплачивает партнёр, ₽ */
+  delivery_cost: model.float().default(0),
+  track_number: model.text().nullable(),
+  cdek_uuid: model.text().nullable(),
+  /** Когда партнёр оплатил; до какого числа оплатить (отсрочка) */
+  paid_at: model.dateTime().nullable(),
+  due_at: model.dateTime().nullable(),
+})
+
+/** Накладная партнёра к дроп-заказу (PDF или картинка). Отдельно от заказа: файл с данными получателя не публикуется */
+export const WholesaleLabel = model.define("wholesale_label", {
+  id: model.id({ prefix: "wl" }).primaryKey(),
+  order_id: model.text().index(),
+  name: model.text(),
+  mime: model.text(),
+  data: model.text(),
 })
 
 export const WholesaleOrderItem = model.define("wholesale_order_item", {

@@ -13,5 +13,5 @@ export default async function B2bOrdersPage({ searchParams }: { searchParams: Pr
   await requireB2b()
   const orders = await b2bOrders()
   const sent = (await searchParams).sent?.replace(/\D/g, "") || null
-  return <B2bOrdersList orders={orders ?? []} sent={sent} />
+  return <B2bOrdersList orders={(orders ?? []).filter((o) => o.kind !== "dropship")} sent={sent} />
 }

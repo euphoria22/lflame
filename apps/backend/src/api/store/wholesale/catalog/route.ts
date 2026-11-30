@@ -8,5 +8,5 @@ import { getConfig, hiddenFor, isHidden, rulesFor } from "../../../../lib/wholes
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const p = await approvedPartner(req)
   const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(req.scope), rulesFor(req.scope, p.id), getConfig(req.scope), hiddenFor(req.scope, p.id)])
-  res.json({ items: base.filter((b) => !isHidden(b, hidden)).map((b) => forPartner(b, p.id, rules, cfg)), config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
+  res.json({ items: base.filter((b) => !isHidden(b, hidden)).map((b) => forPartner(b, p.id, rules, cfg, false, p.dropship)), config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
 }

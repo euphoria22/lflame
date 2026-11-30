@@ -19,6 +19,21 @@ const WholesalePartner = model.define("wholesale_partner", {
   approved_at: model.dateTime().nullable(),
   /** Контрагент в МоёмСкладе (создаётся при первой одобренной заявке) */
   ms_counterparty_id: model.text().nullable(),
+  /** Дропшиппинг: партнёр продаёт у себя, мы отправляем его покупателям */
+  dropship: model.boolean().default(false),
+  /** Оплата дроп-заказов: prepay — до отправки, deferred — после отправки, в течение drop_days дней */
+  drop_payment: model.enum(["prepay", "deferred"]).default("prepay"),
+  drop_days: model.number().default(7),
+  /** Лимит неоплаченных дроп-заказов при отсрочке, ₽ (пусто — без лимита) */
+  drop_limit: model.float().nullable(),
+  /** Можно заказать отправку СДЭК от магазина (без упоминания LAFLAMME) */
+  drop_cdek: model.boolean().default(false),
+  /** Отправитель в накладной СДЭК (по умолчанию — название партнёра) */
+  drop_sender: model.text().nullable(),
+  /** Канал продаж в МоёмСкладе для дроп-заказов (по умолчанию — название партнёра) */
+  ms_channel: model.text().nullable(),
+  /** Секрет ссылки на фид товаров */
+  feed_token: model.text().nullable(),
 })
 
 export default WholesalePartner
