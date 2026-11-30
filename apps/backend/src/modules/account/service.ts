@@ -32,6 +32,17 @@ class AccountModuleService extends MedusaService({ LoginCode, NewsletterSubscrib
     return code
   }
 
+  /**
+   * Вход менеджера в кабинет партнёра из админки: одноразовый длинный код (24 цифры) на 5 минут.
+   * Отдельный адрес «admin:почта» — не мешает обычному коду, который партнёр мог запросить себе.
+   */
+  async issueAdminCode(email: string): Promise<string> {
+    const t = `admin:${email.trim().toLowerCase()}`
+    const code = Array.from({ length: 24 }, () => randomInt(0, 10)).join("")
+    await this.createLoginCodes({ target: t, code_hash: hash(t, code), expires_at: new Date(Date.now() + 5 * 60_000) })
+    return code
+  }
+
   /** true — код верный (и больше не действует). */
   async consumeCode(target: string, code: string): Promise<boolean> {
     const t = target.trim().toLowerCase()

@@ -824,6 +824,14 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
         <div className="flex flex-wrap gap-2">
           {p.status !== "approved" && <Button size="small" onClick={() => set({ status: "approved" }, "Доступ открыт, партнёру ушло письмо")}>Одобрить</Button>}
           {p.status === "pending" && <Button size="small" variant="secondary" onClick={() => set({ status: "rejected" }, "Заявка отклонена")}>Отклонить</Button>}
+          {p.status === "approved" && <Button size="small" variant="secondary" onClick={async () => {
+            // Окно открываем сразу (иначе браузер его заблокирует), адрес — когда придёт одноразовая ссылка
+            const w = window.open("about:blank", "_blank")
+            try {
+              const { url } = await api<{ url: string }>(`/admin/wholesale/partners/${p.id}/login`, { method: "POST" })
+              if (w) w.location.href = url; else window.location.href = url
+            } catch (e) { w?.close(); toast.error((e as Error).message) }
+          }}>Войти в кабинет</Button>}
           {p.status === "approved" && <Button size="small" variant="danger" onClick={() => confirm("Закрыть доступ к опту?") && set({ status: "blocked" }, "Доступ закрыт")}>Закрыть доступ</Button>}
         </div>
       </div>
