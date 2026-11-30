@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { rub, type B2bItem, type B2bSize } from "@/lib/b2b-types"
 import { LABEL_ACCEPT, readFile } from "./drop"
 
-type Line = { variant_id: string; title: string; brand: string | null; size: string; image: string | null; price: number; stock: number; preorder: boolean; qty: number }
+type Line = { variant_id: string; title: string; brand: string | null; size: string; image: string | null; price: number; retail: number; stock: number; preorder: boolean; qty: number }
 type City = { code: number; city: string; full_name: string }
 type Point = { code: string; name: string; address: string; full_address: string; work_time: string }
 
@@ -26,7 +26,7 @@ function Section({ n, title, children }: { n: number; title: string; children: R
 }
 
 /** Новый дроп-заказ: товары → получатель → отправка (своя накладная или СДЭК от магазина) */
-export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; start: string | null }) {
+export function B2bDropForm({ items, cdek, prepay, siteDeferred, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; start: string | null }) {
   const router = useRouter()
   const first = start ? items.find((i) => i.handle === start) : undefined
   const [q, setQ] = useState(first ? first.title : "")
@@ -45,6 +45,8 @@ export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; 
   const [quoteErr, setQuoteErr] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [ref, setRef] = useState("")
+  // «Заказ с сайта»: деньги у партнёра, заказ уходит во взаимозачёт (если эта галочка ему включена)
+  const [fromSite, setFromSite] = useState(false)
   const [comment, setComment] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,7 +65,7 @@ export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; 
     setLines((cur) => {
       const has = cur.find((l) => l.variant_id === s.variant_id)
       if (has) return cur.map((l) => (l.variant_id === s.variant_id ? { ...l, qty: Math.min(i.preorder ? 99 : s.stock, l.qty + 1) } : l))
-      return [...cur, { variant_id: s.variant_id, title: i.title, brand: i.brand?.name ?? null, size: s.size, image: i.image, price: s.drop ?? s.cash, stock: s.stock, preorder: i.preorder, qty: 1 }]
+      return [...cur, { variant_id: s.variant_id, title: i.title, brand: i.brand?.name ?? null, size: s.size, image: i.image, price: s.drop ?? s.cash, retail: s.retail, stock: s.stock, preorder: i.preorder, qty: 1 }]
     })
   }
   const setQty = (id: string, qty: number) => setLines((cur) => cur.flatMap((l) => (l.variant_id !== id ? [l] : qty > 0 ? [{ ...l, qty: Math.min(l.preorder ? 99 : l.stock, qty) }] : [])))
@@ -107,7 +109,9 @@ export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; 
   }, [points, pointQ])
 
   const goods = lines.reduce((a, l) => a + l.qty * l.price, 0)
+  const retail = lines.reduce((a, l) => a + l.qty * Math.max(l.retail, l.price), 0)
   const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
+  const deferred = !prepay || (siteDeferred && fromSite)
 
   const submit = async () => {
     setError(null)
@@ -121,7 +125,7 @@ export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; 
         city: city?.full_name ?? "", city_code: city?.code ?? null,
         pvz_code: point?.code ?? null, pvz_address: point?.address ?? null, address: delivery === "door" ? address : null,
       },
-      shipping, partner_ref: ref, comment, label,
+      shipping, partner_ref: ref, comment, label, from_site: siteDeferred && fromSite,
     }
     const r = await fetch("/api/b2b/drop/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
     const d = (await r?.json().catch(() => ({}))) as { order?: { number: number }; error?: string; label_error?: string | null }
@@ -249,6 +253,12 @@ export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; 
         </Section>
 
         <Section n={4} title="Для себя">
+          {siteDeferred && prepay && (
+            <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3">
+              <input type="checkbox" checked={fromSite} onChange={(e) => setFromSite(e.target.checked)} className="mt-1 accent-black" />
+              <span><span className="block text-[14px]">Заказ с сайта</span><span className="block text-[12px] text-muted">Покупатель уже заплатил вам — заказ уйдёт во взаимозачёт по вашей цене. Без галочки покупатель платит нам розницу, а ваша комиссия — во взаимозачёт</span></span>
+            </label>
+          )}
           <div className="grid gap-3 md:grid-cols-[200px_minmax(0,1fr)]">
             <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Номер заказа у вас" className={field} />
             <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Комментарий менеджеру" className={field} />
@@ -258,12 +268,21 @@ export function B2bDropForm({ items, cdek, prepay, start }: { items: B2bItem[]; 
 
       <aside className="lg:sticky lg:top-20 lg:self-start">
         <div className="rounded-2xl border border-line p-5">
-          <dl className="space-y-2 text-[14px]">
-            <div className="flex justify-between"><dt className="text-muted">Товары, {lines.reduce((a, l) => a + l.qty, 0)} шт</dt><dd className="font-mono">{rub(goods)}</dd></div>
-            {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
-            <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>К оплате</dt><dd className="font-mono">{rub(goods + ship)}</dd></div>
-          </dl>
-          <p className="mt-3 text-[12px] leading-relaxed text-muted">{prepay ? "Предоплата: менеджер подтвердит наличие и пришлёт реквизиты, после оплаты отправим." : "Отправим сразу после подтверждения, оплата — по вашим условиям отсрочки."}</p>
+          {deferred ? (
+            <dl className="space-y-2 text-[14px]">
+              <div className="flex justify-between"><dt className="text-muted">Ваша цена, {lines.reduce((a, l) => a + l.qty, 0)} шт</dt><dd className="font-mono">{rub(goods)}</dd></div>
+              {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
+              <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>Во взаимозачёт</dt><dd className="font-mono">{rub(goods + ship)}</dd></div>
+            </dl>
+          ) : (
+            <dl className="space-y-2 text-[14px]">
+              <div className="flex justify-between"><dt className="text-muted">Розница, {lines.reduce((a, l) => a + l.qty, 0)} шт</dt><dd className="font-mono">{rub(retail)}</dd></div>
+              {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
+              <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>Покупатель платит</dt><dd className="font-mono">{rub(retail + ship)}</dd></div>
+              <div className="flex justify-between text-[14px]"><dt className="text-muted">Ваша комиссия</dt><dd className="font-mono">{rub(retail - goods)}</dd></div>
+            </dl>
+          )}
+          <p className="mt-3 text-[12px] leading-relaxed text-muted">{deferred ? "Отправим после подтверждения. Сумма войдёт в ежемесячный взаимозачёт." : "Менеджер подтвердит наличие и пришлёт реквизиты для оплаты покупателем, после оплаты отправим. Комиссия войдёт в ежемесячный взаимозачёт."}</p>
           {error && <p className="mt-3 text-[13px] text-sale">{error}</p>}
           <button type="button" disabled={busy || !lines.length} onClick={submit} className="mt-4 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">
             {busy ? "Отправляем…" : "Отправить заказ"}

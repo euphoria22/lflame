@@ -11,6 +11,7 @@ export type PartnerRow = {
   links: string | null; about: string | null; status: "pending" | "approved" | "rejected" | "blocked"
   manager_note: string | null; approved_at: Date | null; ms_counterparty_id: string | null; created_at: Date
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean
+  drop_auto: boolean; drop_site_deferred: boolean
   drop_sender: string | null; ms_channel: string | null; feed_token: string | null
 }
 
@@ -49,7 +50,7 @@ export function publicPartner(p: PartnerRow) {
   return {
     company: p.company, inn: p.inn, contact_name: p.contact_name, phone: p.phone, city: p.city, email: p.email, status: p.status,
     dropship: p.status === "approved" && p.dropship
-      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, feed: Boolean(p.feed_token) }
+      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, feed: Boolean(p.feed_token) }
       : null,
   }
 }

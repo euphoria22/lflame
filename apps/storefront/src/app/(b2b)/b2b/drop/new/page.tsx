@@ -15,5 +15,5 @@ export default async function DropNewPage({ searchParams }: { searchParams: Prom
   const [drop, catalog] = await Promise.all([b2bDrop(), b2bCatalog()])
   if (!drop || !catalog) redirect("/")
   const start = (await searchParams).product?.slice(0, 200) ?? null
-  return <B2bDropForm items={catalog.items} cdek={drop.terms.cdek} prepay={drop.terms.payment === "prepay"} start={start} />
+  return <B2bDropForm items={catalog.items} cdek={drop.terms.cdek} prepay={drop.terms.payment === "prepay"} siteDeferred={drop.terms.site_deferred} start={start} />
 }

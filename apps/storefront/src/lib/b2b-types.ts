@@ -1,5 +1,7 @@
 /** Оптовый кабинет: типы данных (общие для сервера и браузера) */
-export type B2bDropTerms = { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; feed: boolean }
+export type B2bDropTerms = { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; feed: boolean }
+/** Деньги дроп-заказа: розница, цена партнёра, комиссия, доставка; due — сколько платит покупатель (обычный) или партнёр (с сайта) */
+export type B2bMoney = { retail: number; drop: number; commission: number; delivery: number; due: number }
 export type B2bPartner = { company: string; inn: string | null; contact_name: string; phone: string; city: string; email: string; status: "pending" | "approved" | "rejected" | "blocked"; dropship: B2bDropTerms | null }
 export type B2bConfig = { transfer_pct: number; min_order: number }
 /** drop — цена дропшиппинга (есть только у партнёров с дропом) */
@@ -14,6 +16,7 @@ export type B2bRecipient = { name: string; phone: string; email: string | null; 
 export type B2bDropInfo = {
   recipient: B2bRecipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; track_url: string | null; paid_at: string | null; due_at: string | null; has_label: boolean
+  deferred: boolean; from_site: boolean; settled_at: string | null; money: B2bMoney
 }
 export type B2bOrder = {
   id: string; number: number; kind: "wholesale" | "dropship"; drop?: B2bDropInfo; status: string; status_label: string; payment: "cash" | "transfer"; payment_label: string
@@ -31,4 +34,10 @@ export type Pay = "cash" | "transfer"
 export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
 /** Раздел «Дроп» в кабинете: условия, неоплаченное, секрет ссылки на фид */
-export type B2bDrop = { terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean }; debt: { total: number; overdue: number }; feed_token: string | null }
+export type B2bDrop = {
+  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean }
+  debt: { total: number; overdue: number }
+  /** Текущий взаиморасчёт: заказы с сайта (вы должны), комиссия по обычным заказам (должны вам), итог */
+  settlement: { site_owed: number; commission: number; net: number; orders: number }
+  feed_token: string | null
+}

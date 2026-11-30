@@ -37,7 +37,7 @@ function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[], items:
       o.status === "canceled" ? "ЗАКАЗ ОТМЕНЁН" : null,
       `Дропшиппинг с сайта № ${o.number}${o.partner_ref ? ` (у партнёра № ${o.partner_ref})` : ""}`,
       `Партнёр: ${p.company}${p.inn ? `, ИНН ${p.inn}` : ""}; ${p.contact_name}, ${p.phone}`,
-      `Оплата: ${p.drop_payment === "deferred" ? `отсрочка ${p.drop_days} дн.` : "предоплата"}${o.paid_at ? ", оплачено" : ""}`,
+      `${o.from_site ? "Заказ с сайта. " : ""}Оплата: ${o.deferred ? `отсрочка ${p.drop_days} дн.` : "предоплата"}${o.paid_at ? ", оплачено" : ""}`,
       `Получатель: ${r.name ?? ""}, ${r.phone ?? ""}${r.email ? `, ${r.email}` : ""}`,
       o.shipping === "cdek"
         ? `Доставка: СДЭК от магазина, ${r.city ?? ""}, ${r.delivery === "door" ? `адрес: ${r.address ?? ""}` : `ПВЗ ${r.pvz_code ?? ""} ${r.pvz_address ?? ""}`}; стоимость ${o.delivery_cost} ₽ — выставить партнёру`

@@ -36,6 +36,13 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Когда партнёр оплатил; до какого числа оплатить (отсрочка) */
   paid_at: model.dateTime().nullable(),
   due_at: model.dateTime().nullable(),
+  /** Дроп: оплата после отправки (отсрочка); иначе предоплата. Ставится при заказе по условиям партнёра */
+  deferred: model.boolean().default(false),
+  /** Дроп: партнёр отметил «Заказ с сайта» */
+  from_site: model.boolean().default(false),
+  /** Когда отправили (для взаиморасчёта за период) и когда заказ вошёл во взаимозачёт с партнёром */
+  shipped_at: model.dateTime().nullable(),
+  settled_at: model.dateTime().nullable(),
   /** Возвраты: сумма возвращённого товара, ₽; когда партнёру вернули деньги (если заказ был оплачен) */
   returned_total: model.float().default(0),
   refunded_at: model.dateTime().nullable(),

@@ -26,6 +26,10 @@ const WholesalePartner = model.define("wholesale_partner", {
   drop_days: model.number().default(7),
   /** Лимит неоплаченных дроп-заказов при отсрочке, ₽ (пусто — без лимита) */
   drop_limit: model.float().nullable(),
+  /** Дроп-заказы сразу принимаются и уходят в МойСклад с резервом, без ручной проверки */
+  drop_auto: model.boolean().default(false),
+  /** В заказе есть галочка «Заказ с сайта»: такие заказы — с отсрочкой (drop_days), остальные — по предоплате */
+  drop_site_deferred: model.boolean().default(false),
   /** Можно заказать отправку СДЭК от магазина (без упоминания LAFLAMME) */
   drop_cdek: model.boolean().default(false),
   /** Отправитель в накладной СДЭК (по умолчанию — название партнёра) */

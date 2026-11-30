@@ -94,18 +94,20 @@ function LabelUpload({ orderId }: { orderId: string }) {
   )
 }
 
-function payState(o: B2bOrder, prepay: boolean) {
+function payState(o: B2bOrder) {
   const d = o.drop!
   if (o.status === "canceled") return null
-  if (d.paid_at) return <span className="text-emerald-800">оплачен</span>
-  if (d.due_at) return <span className={new Date(d.due_at) < new Date() ? "text-sale" : ""}>оплатить до {date(d.due_at)}</span>
-  return prepay ? <span>ждёт оплаты</span> : <span>оплата после отправки</span>
+  if (d.settled_at) return <span>во взаимозачёте {date(d.settled_at)}</span>
+  if (d.deferred) return <span>с сайта · во взаимозачёт</span>
+  if (d.paid_at) return <span className="text-emerald-800">покупатель оплатил</span>
+  return <span>ждёт оплаты покупателя</span>
 }
 
 /** Раздел «Дроп»: условия, фид, заказы покупателей */
 export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; orders: B2bOrder[]; origin: string; sent: string | null }) {
   const t = drop.terms
   const prepay = t.payment === "prepay"
+  const s = drop.settlement
   const [open, setOpen] = useState<string | null>(orders[0]?.id ?? null)
   return (
     <div className="mx-auto max-w-[1100px] px-4 pb-24 pt-6 md:px-6">
@@ -116,18 +118,23 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
         </div>
         <Link href="/drop/new" className="rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Новый заказ</Link>
       </div>
-      {sent && <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-[14px] text-emerald-900">Заказ № {sent} отправлен. {prepay ? "Менеджер подтвердит наличие и пришлёт реквизиты для оплаты." : "Менеджер подтвердит наличие и отправит заказ."}</p>}
+      {sent && <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-[14px] text-emerald-900">Заказ № {sent} отправлен. Менеджер подтвердит наличие{prepay ? ", для обычного заказа — пришлёт реквизиты для оплаты покупателем" : ""}.</p>}
 
       <div className="mt-6 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <section className="rounded-2xl border border-line p-4">
           <h2 className="eyebrow text-muted">Ваши условия</h2>
           <dl className="mt-3 space-y-2 text-[13px]">
-            <div className="flex justify-between gap-3"><dt className="text-muted">Оплата</dt><dd className="text-right">{prepay ? "предоплата — отправляем после оплаты" : `после отправки, ${t.days} дн.`}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Оплата</dt><dd className="text-right">{!prepay ? `все заказы — во взаимозачёт, ${t.days} дн.` : t.site_deferred ? "заказы с сайта — во взаимозачёт, остальные оплачивает покупатель" : "покупатель оплачивает заказ до отправки"}</dd></div>
             {!prepay && t.limit && <div className="flex justify-between gap-3"><dt className="text-muted">Лимит неоплаченного</dt><dd>{rub(t.limit)}</dd></div>}
             <div className="flex justify-between gap-3"><dt className="text-muted">Отправка</dt><dd className="text-right">{t.cdek ? "ваша накладная или СДЭК от нас" : "по вашей накладной"}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-muted">Не оплачено</dt><dd className="font-mono">{rub(drop.debt.total)}{drop.debt.overdue > 0 && <span className="text-sale"> · просрочено {rub(drop.debt.overdue)}</span>}</dd></div>
           </dl>
-          <p className="mt-3 text-[12px] leading-relaxed text-muted">Цены дропа видны в каталоге и в карточке товара. Фото товара одним архивом — кнопка «Скачать фото» в карточке.</p>
+          <h2 className="eyebrow mt-5 text-muted">Взаиморасчёт сейчас{s.orders ? ` · ${s.orders} заказ.` : ""}</h2>
+          <dl className="mt-3 space-y-2 text-[13px]">
+            <div className="flex justify-between gap-3"><dt className="text-muted">Заказы с сайта — вы должны</dt><dd className="font-mono">{rub(s.site_owed)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Ваша комиссия — должны вам</dt><dd className="font-mono">{rub(s.commission)}</dd></div>
+            <div className="flex justify-between gap-3 border-t border-line pt-2"><dt>{s.net >= 0 ? "Итого вы переводите" : "Итого переводим вам"}</dt><dd className="font-mono">{rub(Math.abs(s.net))}</dd></div>
+          </dl>
+          <p className="mt-3 text-[12px] leading-relaxed text-muted">Взаимозачёт — раз в месяц по отправленным заказам. Цены дропа видны в каталоге и в карточке товара. Фото товара одним архивом — кнопка «Скачать фото» в карточке.</p>
         </section>
         <section className="rounded-2xl border border-line p-4">
           <h2 className="eyebrow text-muted">Каталог для вашей площадки</h2>
@@ -149,8 +156,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                 <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${TONE[o.status] ?? ""}`}>{o.status_label}</span>
                 <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
                 {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
-                <span className="ml-auto font-mono text-[14px]">{rub(o.total + d.delivery_cost - o.returned_total)}</span>
-                <span className="text-[12px] text-muted">{payState(o, prepay)}</span>
+                <span className="ml-auto font-mono text-[14px]">{rub(d.money.due)}</span>
+                <span className="text-[12px] text-muted">{payState(o)}</span>
               </button>
               {open === o.id && (
                 <div className="border-t border-line px-4 py-3 text-[13px]">
@@ -164,6 +171,10 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                       <p className="eyebrow text-muted">Отправка</p>
                       <p className="mt-1">{d.shipping === "cdek" ? `СДЭК от магазина · ${rub(d.delivery_cost)}` : "По вашей накладной"}</p>
                       {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
+                      <p className="eyebrow mt-3 text-muted">Деньги</p>
+                      {d.deferred
+                        ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
+                        : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}
                       {d.shipping === "own" && o.status !== "canceled" && o.status !== "shipped" && (
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           {d.has_label ? <span className="text-emerald-800">Накладная получена</span> : <span className="text-sale">Нужна накладная</span>}
