@@ -628,14 +628,14 @@ function DepositView({ partnerId }: { partnerId: string }) {
 }
 
 function ImportView({ partnerId }: { partnerId: string }) {
-  const [f, setF] = useState(() => { const d = new Date(); return { from: `${d.getFullYear() - 1}-${String(d.getMonth() + 1).padStart(2, "0")}-01`, to: d.toISOString().slice(0, 10), deferred: false, settled: true } })
+  const [f, setF] = useState(() => { const d = new Date(); return { from: `${d.getFullYear() - 1}-${String(d.getMonth() + 1).padStart(2, "0")}-01`, to: d.toISOString().slice(0, 10), deferred: false, settled: true, refresh: false } })
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<string | null>(null)
   const run = async () => {
     setBusy(true); setRes(null)
     try {
-      const r = await api<{ found: number; already: number; created: number; empty: number; channel: string }>(`/admin/wholesale/partners/${partnerId}/import`, { method: "POST", body: f })
-      setRes(`Канал «${r.channel}»: найдено ${r.found}, загружено ${r.created}, уже были ${r.already}${r.empty ? `, пустых ${r.empty}` : ""}`)
+      const r = await api<{ found: number; already: number; created: number; updated: number; empty: number; with_returns: number; preorders: number; channel: string }>(`/admin/wholesale/partners/${partnerId}/import`, { method: "POST", body: f })
+      setRes(`Канал «${r.channel}»: найдено ${r.found}, загружено ${r.created}${r.updated ? `, пересчитано ${r.updated}` : ""}, уже были ${r.already}${r.with_returns ? `; с возвратами ${r.with_returns}` : ""}${r.preorders ? `; без отгрузок (предзаказ) ${r.preorders}` : ""}${r.empty ? `; пустых ${r.empty}` : ""}`)
     } catch (e) { setRes((e as Error).message) } finally { setBusy(false) }
   }
   return (
@@ -646,6 +646,8 @@ function ImportView({ partnerId }: { partnerId: string }) {
       </div>
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.deferred} onChange={(e) => setF({ ...f, deferred: e.target.checked })} />Это заказы с сайта партнёра (деньги у партнёра)</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.settled} onChange={(e) => setF({ ...f, settled: e.target.checked })} />Уже рассчитаны — не включать во взаимозачёт</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={f.refresh} onChange={(e) => setF({ ...f, refresh: e.target.checked })} />Пересчитать уже загруженные — по отгрузкам и возвратам (номер и отметки расчёта останутся)</label>
+      <Text size="xsmall" className="text-ui-fg-muted">Состав — по отгрузкам заказа минус возвраты покупателя к ним. Заказ без отгрузок (предзаказ) — по позициям заказа, статус «принят».</Text>
       <div className="flex items-center gap-3"><Button size="small" variant="secondary" isLoading={busy} onClick={run}>Загрузить из МоегоСклада</Button>{res && <Text size="small">{res}</Text>}</div>
     </div>
   )

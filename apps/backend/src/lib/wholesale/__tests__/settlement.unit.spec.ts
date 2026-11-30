@@ -24,3 +24,22 @@ describe("деньги дроп-заказа", () => {
     expect(m.deposit).toBe(20400)
   })
 })
+
+import { netLines } from "../import"
+
+describe("загрузка из МС: отгрузки минус возвраты", () => {
+  it("4 худи, одно вернули, дозаказали другой размер — 3 + 1", () => {
+    const l = netLines(
+      [{ key: "variant:m", retail: 10000, qty: 4 }, { key: "variant:l", retail: 10000, qty: 1 }],
+      [{ key: "variant:m", retail: 10000, qty: 1 }],
+    )
+    expect(l.map((x) => [x.key, x.qty - x.returned])).toEqual([["variant:m", 3], ["variant:l", 1]])
+  })
+  it("возврат по другой цене списывается с того же товара; чужой возврат не учитывается", () => {
+    const l = netLines([{ key: "a", retail: 100, qty: 2 }], [{ key: "a", retail: 90, qty: 1 }, { key: "b", retail: 50, qty: 1 }])
+    expect(l).toEqual([{ key: "a", retail: 100, qty: 2, returned: 1 }])
+  })
+  it("одинаковые позиции из двух отгрузок складываются", () => {
+    expect(netLines([{ key: "a", retail: 100, qty: 1 }, { key: "a", retail: 100, qty: 2 }], [])).toEqual([{ key: "a", retail: 100, qty: 3, returned: 0 }])
+  })
+})
