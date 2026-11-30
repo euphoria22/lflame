@@ -48,8 +48,8 @@ def get(path: str, params: dict) -> dict:
                 time.sleep(0.15)
                 return json.loads(raw)
         except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 4:
-                time.sleep(2 + attempt * 2)
+            if (e.code == 429 or e.code >= 500) and attempt < 5:
+                time.sleep(5 + attempt * 10)
                 continue
             body = e.read()
             try:
@@ -88,7 +88,12 @@ def months(n=12):
         prev = (first - dt.timedelta(days=1)).replace(day=1)
         out.append((prev, first))
         first = prev
-    return list(reversed(out))
+    out = list(reversed(out))
+    # Можно продолжить с нужного месяца: python3 - 2026-05
+    if len(sys.argv) > 1:
+        start = dt.date.fromisoformat(sys.argv[1] + "-01")
+        out = [m for m in out if m[0] >= start] or out
+    return out
 
 
 rub = lambda kop: kop / 100
