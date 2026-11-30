@@ -62,7 +62,7 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
       // Цена в МС — с учётом скидки позиции; это розница, которую заплатил покупатель
       const retail = Math.round((pos.price / 100) * (1 - (pos.discount ?? 0) / 100) * 100) / 100
       const drop = hit
-        ? wholesalePrice({ retail, cost: hit.p.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null }, partner.id, rules, cfg, "dropship").cash
+        ? wholesalePrice({ retail, cost: hit.p.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null, preorder: hit.p.preorder }, partner.id, rules, cfg, "dropship").cash
         : retail
       return {
         variant_id: hit?.v.id ?? null, product_id: hit?.p.id ?? null, handle: hit?.p.handle ?? null,

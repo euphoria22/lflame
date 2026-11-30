@@ -17,7 +17,7 @@ type Partner = {
   drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_k: number; site_no_commission: boolean
 }
 type Scope = "wholesale" | "dropship"
-type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null }
+type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null; preorder: boolean }
 type Recipient = { name: string; phone: string; email: string | null; delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null }
 type Item = { id: string; title: string; brand: string | null; size: string | null; sku: string | null; image: string | null; qty: number; price: number; retail_price: number | null; ms_assortment: string | null; variant_id: string | null; returned_qty: number; cost?: number | null }
 type Order = {
@@ -87,7 +87,7 @@ function useTaxonomy() {
 function Rules({ partnerId }: { partnerId: string | null }) {
   const { brands, cats } = useTaxonomy()
   const [rules, setRules] = useState<Rule[]>([])
-  const [draft, setDraft] = useState({ brand: "", category: "", mode: "markup_cost" as Rule["mode"], value: "", scope: "" as "" | Scope })
+  const [draft, setDraft] = useState({ brand: "", category: "", mode: "markup_cost" as Rule["mode"], value: "", scope: "" as "" | Scope, preorder: false })
   const load = useCallback(() => {
     api<{ rules: Rule[] }>(`/admin/wholesale/rules${partnerId ? `?partner_id=${partnerId}` : ""}`).then((d) => setRules(d.rules.filter((r) => (partnerId ? r.partner_id === partnerId : !r.partner_id)))).catch((e) => toast.error(e.message))
   }, [partnerId])
@@ -95,14 +95,15 @@ function Rules({ partnerId }: { partnerId: string | null }) {
   const name = (list: { handle: string; name: string }[], h: string | null) => (h ? list.find((x) => x.handle === h)?.name ?? h : null)
   const add = async () => {
     try {
-      await api("/admin/wholesale/rules", { method: "POST", body: { partner_id: partnerId, brand: draft.brand || null, category: draft.category || null, mode: draft.mode, value: Number(draft.value.replace(",", ".")), scope: draft.scope || null } })
+      await api("/admin/wholesale/rules", { method: "POST", body: { partner_id: partnerId, brand: draft.brand || null, category: draft.category || null, mode: draft.mode, value: Number(draft.value.replace(",", ".")), scope: draft.scope || null, preorder: draft.preorder } })
       setDraft({ ...draft, value: "" })
       load()
       toast.success("Правило сохранено")
     } catch (e) { toast.error((e as Error).message) }
   }
   const remove = async (id: string) => { await api(`/admin/wholesale/rules/${id}`, { method: "DELETE" }); load() }
-  const sorted = [...rules].sort((a, b) => Number(!!a.scope) * 4 + Number(!!a.brand) + Number(!!a.category) - (Number(!!b.scope) * 4 + Number(!!b.brand) + Number(!!b.category)))
+  const w = (r: Rule) => Number(!!r.scope) * 8 + Number(!!r.preorder) * 5 + Number(!!r.brand) * 2 + Number(!!r.category)
+  const sorted = [...rules].sort((a, b) => w(a) - w(b))
   return (
     <div className="flex flex-col gap-3">
       {!sorted.length && <Text size="small" className="text-ui-fg-subtle">{partnerId ? "Своих правил нет — действуют общие." : "Общих правил нет — действует скидка 30% от розницы."}</Text>}
@@ -111,15 +112,20 @@ function Rules({ partnerId }: { partnerId: string | null }) {
           <span>
             <b>{[name(brands, r.brand), name(cats, r.category)].filter(Boolean).join(" · ") || "Все товары"}</b>
             {r.scope && <Badge size="2xsmall" color={r.scope === "dropship" ? "purple" : "blue"} className="ml-2">{SCOPE[r.scope]}</Badge>}
+            {r.preorder && <Badge size="2xsmall" color="orange" className="ml-2">Предзаказ</Badge>}
             <span className="text-ui-fg-subtle"> — {r.mode === "markup_cost" ? `себестоимость + ${r.value}%` : `розница − ${r.value}%`}</span>
           </span>
           <Button size="small" variant="transparent" onClick={() => remove(r.id)}>Удалить</Button>
         </div>
       ))}
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-7">
         <Select value={draft.scope || "_"} onValueChange={(v) => setDraft({ ...draft, scope: v === "_" ? "" : (v as Scope) })}>
           <Select.Trigger><Select.Value /></Select.Trigger>
           <Select.Content><Select.Item value="_">Опт и дроп</Select.Item><Select.Item value="wholesale">Только опт</Select.Item><Select.Item value="dropship">Только дроп</Select.Item></Select.Content>
+        </Select>
+        <Select value={draft.preorder ? "pre" : "_"} onValueChange={(v) => setDraft({ ...draft, preorder: v === "pre" })}>
+          <Select.Trigger><Select.Value /></Select.Trigger>
+          <Select.Content><Select.Item value="_">Все товары</Select.Item><Select.Item value="pre">Только предзаказ</Select.Item></Select.Content>
         </Select>
         <Select value={draft.brand || "_"} onValueChange={(v) => setDraft({ ...draft, brand: v === "_" ? "" : v })}>
           <Select.Trigger><Select.Value placeholder="Бренд" /></Select.Trigger>
@@ -137,7 +143,7 @@ function Rules({ partnerId }: { partnerId: string | null }) {
         <Button variant="secondary" disabled={!draft.value} onClick={add}>Добавить</Button>
       </div>
       <Text size="xsmall" className="text-ui-fg-muted">
-        Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; дальше бренд + категория → бренд → категория → все товары. Цена не ниже себестоимости и не выше розницы.
+        Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; для товаров на предзаказ правило «только предзаказ» важнее остальных; дальше бренд + категория → бренд → категория → все товары. Цена не ниже себестоимости и не выше розницы.
         Себестоимость — из МоегоСклада, графа «Себестоимость» в остатках. Если её нет, партнёр видит «Требует уточнения» и не может заказать этот товар.
       </Text>
     </div>
