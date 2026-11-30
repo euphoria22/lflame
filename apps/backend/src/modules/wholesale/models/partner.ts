@@ -30,6 +30,10 @@ const WholesalePartner = model.define("wholesale_partner", {
   drop_auto: model.boolean().default(false),
   /** В заказе есть галочка «Заказ с сайта»: такие заказы — с отсрочкой (drop_days), остальные — по предоплате */
   drop_site_deferred: model.boolean().default(false),
+  /** Заказы по распродаже (скидка покупателю 10–30% или своя): без комиссии партнёру, но с пополнением депозита на выкуп */
+  sale_enabled: model.boolean().default(false),
+  /** Пополнение депозита с заказа по распродаже: сумма заказа × этот множитель */
+  deposit_k: model.float().default(2),
   /** Можно заказать отправку СДЭК от магазина (без упоминания LAFLAMME) */
   drop_cdek: model.boolean().default(false),
   /** Отправитель в накладной СДЭК (по умолчанию — название партнёра) */

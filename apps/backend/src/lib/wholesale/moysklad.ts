@@ -91,6 +91,8 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const [order] = (await svc.listWholesaleOrders({ id: orderId })) as unknown as OrderRow[]
   if (!order) return
+  // Старый заказ, загруженный из МС: там он настоящий (цены — розница покупателя), сайт его не меняет
+  if (order.imported) return
   if (!ordersExportEnabled()) {
     await svc.updateWholesaleOrders({ id: orderId, ms_error: "Выгрузка заказов в МойСклад выключена на сервере" })
     return
@@ -144,7 +146,7 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
 export async function pullOrderFromMs(container: MedusaContainer, orderId: string): Promise<boolean> {
   const svc = ws(container)
   const [order] = (await svc.listWholesaleOrders({ id: orderId })) as unknown as OrderRow[]
-  if (!order?.ms_order_id || !ordersExportEnabled()) return false
+  if (!order?.ms_order_id || order.imported || !ordersExportEnabled()) return false
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   const head = await ms.api.get<MsRow>(`entity/customerorder/${order.ms_order_id}`)
   if (head.updated && head.updated === order.ms_updated) return false

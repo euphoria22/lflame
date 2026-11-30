@@ -1,7 +1,7 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 
 import { PartnerRow, ws } from "../../../../../../lib/wholesale/core"
-import { closeSettlement, settlement } from "../../../../../../lib/wholesale/settlement"
+import { closeSettlement, settlement, settlementsOf } from "../../../../../../lib/wholesale/settlement"
 
 const day = (s: unknown) => {
   const d = typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00`) : new Date()
@@ -10,7 +10,8 @@ const day = (s: unknown) => {
 
 /** Взаиморасчёт с партнёром по дроп-заказам: ?to=ГГГГ-ММ-ДД — отправленные по эту дату и ещё не закрытые */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  res.json(await settlement(req.scope, (req.params as { id: string }).id, day((req.query as { to?: string }).to)))
+  const id = (req.params as { id: string }).id
+  res.json({ ...(await settlement(req.scope, id, day((req.query as { to?: string }).to))), history: await settlementsOf(req.scope, id) })
 }
 
 /** Провести взаимозачёт по выбранным заказам */

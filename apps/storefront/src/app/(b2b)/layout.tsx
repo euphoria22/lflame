@@ -12,7 +12,7 @@ const onest = Onest({ variable: "--font-onest", subsets: ["latin", "cyrillic"], 
 const martian = Martian_Mono({ variable: "--font-martian", subsets: ["latin", "cyrillic"], axes: ["wdth"], display: "swap" })
 
 /** Оптовый кабинет b2b.<домен>: отдельный макет, без шапки и подвала магазина, закрыт от поиска */
-export const metadata: Metadata = { title: { default: "Laflamme — опт", template: "%s · Laflamme опт" }, ...NOINDEX }
+export const metadata: Metadata = { title: { default: "Laflamme b2b", template: "%s · Laflamme b2b" }, ...NOINDEX }
 export const viewport: Viewport = { themeColor: "#ffffff" }
 
 async function Header() {

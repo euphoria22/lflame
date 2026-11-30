@@ -133,6 +133,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
             <div className="flex justify-between gap-3"><dt className="text-muted">Заказы с сайта — вы должны</dt><dd className="font-mono">{rub(s.site_owed)}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-muted">Ваша комиссия — должны вам</dt><dd className="font-mono">{rub(s.commission)}</dd></div>
             <div className="flex justify-between gap-3 border-t border-line pt-2"><dt>{s.net >= 0 ? "Итого вы переводите" : "Итого переводим вам"}</dt><dd className="font-mono">{rub(Math.abs(s.net))}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Депозит на выкуп</dt><dd className="font-mono">{rub(drop.deposit)}</dd></div>
+            <div><Link href="/money" className="text-[12px] text-muted underline underline-offset-4 hover:text-foreground">Подробно: кто кому должен и почему</Link></div>
           </dl>
           <p className="mt-3 text-[12px] leading-relaxed text-muted">Взаимозачёт — раз в месяц по отправленным заказам. Цены дропа видны в каталоге и в карточке товара. Фото товара одним архивом — кнопка «Скачать фото» в карточке.</p>
         </section>
@@ -155,6 +157,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                 <span className="text-[12px] text-muted">{date(o.created_at)}</span>
                 <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${TONE[o.status] ?? ""}`}>{o.status_label}</span>
                 <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
+                {d.money.sale_pct !== null && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа −{d.money.sale_pct}%</span>}
                 {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
                 <span className="ml-auto font-mono text-[14px]">{rub(d.money.due)}</span>
                 <span className="text-[12px] text-muted">{payState(o)}</span>
@@ -172,7 +175,9 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                       <p className="mt-1">{d.shipping === "cdek" ? `СДЭК от магазина · ${rub(d.delivery_cost)}` : "По вашей накладной"}</p>
                       {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
-                      {d.deferred
+                      {d.money.sale_pct !== null
+                        ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет, на депозит +{rub(d.money.deposit)} после отправки</p>
+                        : d.deferred
                         ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
                         : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}
                       {d.shipping === "own" && o.status !== "canceled" && o.status !== "shipped" && (

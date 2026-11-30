@@ -70,12 +70,12 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
               </thead>
               <tbody className="font-mono">
                 {p.sizes.map((s) => {
-                  const max = p.preorder ? 999 : s.stock
+                  const max = s.stock
                   const v = draft[s.variant_id] ?? 0
                   return (
                     <tr key={s.variant_id} className="border-t border-line">
                       <td className="px-3 py-2">{s.size}</td>
-                      <td className={`px-3 py-2 text-right ${s.stock ? "" : "text-muted"}`}>{s.stock || (p.preorder ? "пред." : "—")}</td>
+                      <td className={`px-3 py-2 text-right ${s.stock ? "" : "text-muted"}`}>{s.stock || "—"}</td>
                       <td className="px-3 py-2 text-right text-muted"><s>{rub(oldPrice(s))}</s></td>
                       <td className="px-3 py-2 text-right font-medium">{rub(cart.pay === "cash" ? s.cash : s.transfer)}</td>
                       {drop && <td className="px-3 py-2 text-right">{s.drop !== undefined ? rub(s.drop) : "—"}</td>}

@@ -13,10 +13,13 @@ import type { OrderItemRow, OrderRow } from "./orders"
  * «Заказ с сайта» (отсрочка): деньги у партнёра, он должен нам свою цену дропа.
  * Взаимозачёт: заказы с сайта минус комиссия по обычным заказам. Больше нуля — переводит партнёр, меньше — мы.
  * Доставка СДЭК от магазина: по обычному заказу её платит покупатель вместе с розницей, по заказу с сайта — партнёр.
+ * Распродажа (скидка покупателю от розницы): комиссии партнёру нет, зато его депозит на выкуп пополняется на сумму заказа × множитель.
  * Возвращённое в расчёт не входит.
  */
 export type OrderMoney = {
   retail: number; drop: number; commission: number; delivery: number
+  /** Распродажа: скидка, % и пополнение депозита партнёра */
+  sale_pct: number | null; deposit: number
   /** Сколько нам должен заплатить покупатель (обычный заказ) или партнёр (заказ с сайта) */
   due: number
 }
@@ -24,21 +27,26 @@ export type OrderMoney = {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
-export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost">, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
+export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
+  const sale = o.sale_pct ?? null
   let retail = 0, drop = 0
   for (const i of items) {
     const q = i.qty - (i.returned_qty ?? 0)
     if (q <= 0) continue
     drop += q * i.price
-    retail += q * (i.retail_price && i.retail_price > i.price ? i.retail_price : i.price)
+    // Распродажа: покупатель платит цену со скидкой, она же — цена в расчёте; комиссии нет
+    retail += q * (sale === null && i.retail_price && i.retail_price > i.price ? i.retail_price : i.price)
   }
   // Всё вернули — и доставку в расчёт не берём
   const delivery = drop > 0 ? o.delivery_cost ?? 0 : 0
-  return { retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery) }
+  return {
+    retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery),
+    sale_pct: sale, deposit: sale === null ? 0 : r2(drop * (o.deposit_k ?? 2)),
+  }
 }
 
 export type SettlementRow = {
-  id: string; number: number; partner_ref: string | null; created_at: Date; shipped_at: Date | null
+  id: string; number: number; partner_ref: string | null; created_at: Date; shipped_at: Date | null; settled_at?: Date | null
   from_site: boolean; deferred: boolean; recipient: string | null; units: number
 } & OrderMoney
 
@@ -91,6 +99,9 @@ export async function closeSettlement(container: MedusaContainer, partner: Partn
       history: [...(o.history ?? []), { at: now.toISOString(), who, text }].slice(-200) as never,
     })
   }
+  await ws(container).createWholesaleSettlements({
+    partner_id: partner.id, period_to: s.to, site_owed: site, commission, net, orders: pick.length, order_ids: pick.map((o) => o.number) as never, who,
+  })
   await sendTelegram([
     `<b>Взаимозачёт с ${esc(partner.company)}</b> по ${s.to.split("-").reverse().join(".")}`,
     `Заказов: ${pick.length} (с сайта ${pick.filter((o) => o.deferred).length}, обычных ${pick.filter((o) => !o.deferred).length})`,
@@ -99,4 +110,35 @@ export async function closeSettlement(container: MedusaContainer, partner: Partn
     net >= 0 ? `<b>Партнёр переводит нам ${rub(net)}</b>` : `<b>Переводим партнёру ${rub(-net)}</b>`,
   ].join("\n"), container.resolve(ContainerRegistrationKeys.LOGGER))
   return { site_owed: site, commission, net, orders: pick.length }
+}
+
+// ——— Депозит на выкуп ———
+
+export type DepositEntry = { id: string; amount: number; kind: "sale" | "buyout" | "adjust"; order_id: string | null; order_number: number | null; note: string | null; created_at: Date }
+
+export async function depositOf(container: MedusaContainer, partnerId: string): Promise<{ balance: number; entries: DepositEntry[] }> {
+  const rows = (await ws(container).listWholesaleDeposits({ partner_id: partnerId }, { take: 5000, order: { created_at: "DESC" } })) as unknown as (DepositEntry & { order_id: string | null })[]
+  const ids = [...new Set(rows.map((r) => r.order_id).filter((x): x is string => !!x))]
+  const nums = new Map(ids.length ? (await ws(container).listWholesaleOrders({ id: ids }, { select: ["id", "number"] })).map((o) => [o.id, o.number]) : [])
+  return {
+    balance: r2(rows.reduce((a, r) => a + r.amount, 0)),
+    entries: rows.map((r) => ({ id: r.id, amount: r.amount, kind: r.kind, order_id: r.order_id, order_number: r.order_id ? nums.get(r.order_id) ?? null : null, note: r.note, created_at: r.created_at })),
+  }
+}
+
+/** Запись в депозит: + пополнение, − списание (выкуп). Списать больше остатка нельзя */
+export async function addDeposit(container: MedusaContainer, partnerId: string, e: { amount: number; kind: DepositEntry["kind"]; order_id?: string | null; note?: string | null; who: string }) {
+  const amount = r2(Number(e.amount))
+  if (!Number.isFinite(amount) || amount === 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите сумму")
+  if (e.kind === "buyout" && amount < 0) {
+    const { balance } = await depositOf(container, partnerId)
+    if (balance + amount < -0.005) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `На депозите только ${rub(balance)}`)
+  }
+  await ws(container).createWholesaleDeposits({ partner_id: partnerId, amount, kind: e.kind, order_id: e.order_id ?? null, note: e.note?.trim().slice(0, 500) || null, who: e.who })
+  return depositOf(container, partnerId)
+}
+
+/** История взаимозачётов партнёра */
+export async function settlementsOf(container: MedusaContainer, partnerId: string) {
+  return ws(container).listWholesaleSettlements({ partner_id: partnerId }, { take: 200, order: { created_at: "DESC" } })
 }

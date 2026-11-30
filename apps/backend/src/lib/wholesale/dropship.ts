@@ -20,7 +20,13 @@ export type Recipient = {
   name: string; phone: string; email: string | null
   delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null
 }
-export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shipping: "own" | "cdek"; partner_ref?: string; comment?: string; from_site?: boolean }
+export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shipping: "own" | "cdek"; partner_ref?: string; comment?: string; from_site?: boolean
+  /** Распродажа: скидка покупателю от розницы, % (если партнёру включено) */
+  sale_pct?: number | null
+}
+
+/** Цена со скидкой распродажи: от розницы, до 10 ₽ */
+export const salePrice = (retail: number, pct: number) => Math.max(0, Math.round((retail * (1 - pct / 100)) / 10) * 10)
 
 /** Отсрочка у заказа: партнёр весь на отсрочке, или галочка «Заказ с сайта» (если она ему включена) */
 export const isDeferred = (p: PartnerRow, fromSite: boolean) => p.drop_payment === "deferred" || (p.drop_site_deferred && fromSite)
@@ -74,7 +80,14 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
   const shipping = body.shipping === "cdek" ? "cdek" : "own"
   if (shipping === "cdek" && !partner.drop_cdek) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Отправка СДЭК от магазина для вас не подключена — приложите свою накладную")
   const recipient = cleanRecipient(body.recipient ?? {}, shipping)
-  const { items } = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+  const salePct = body.sale_pct === null || body.sale_pct === undefined || body.sale_pct === ("" as never) ? null : Math.round(Number(body.sale_pct) * 10) / 10
+  if (salePct !== null) {
+    if (!partner.sale_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Распродажа для вас не подключена — напишите менеджеру")
+    if (!Number.isFinite(salePct) || salePct <= 0 || salePct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Скидка распродажи — от 1 до 90%")
+  }
+  const built = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+  // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
+  const items = salePct === null ? built.items : built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
   if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
   const t = totals(items)
   const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
@@ -93,6 +106,7 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     number: next, partner_id: partner.id, kind: "dropship", status: "new", payment: "cash",
     comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
     recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
+    sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_k ?? 2,
     history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
   })
   await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))

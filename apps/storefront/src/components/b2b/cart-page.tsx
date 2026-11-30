@@ -46,7 +46,7 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
         <div className="mt-4 divide-y divide-line border-y border-line">
           {cart.lines.map((l) => {
             const price = pay === "cash" ? l.cash : l.transfer
-            const over = !l.preorder && l.qty > l.stock
+            const over = l.qty > l.stock
             return (
               <div key={l.variant_id} className="flex items-center gap-3 py-3">
                 <Link href={`/product/${l.handle}`} className="block h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#f2f2f2]">
@@ -55,12 +55,12 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
                 <div className="min-w-0 flex-1">
                   <p className="font-mono text-[11px] uppercase text-muted">{l.brand}</p>
                   <Link href={`/product/${l.handle}`} className="line-clamp-1 text-[13px] hover:underline">{l.title}</Link>
-                  <p className="font-mono text-[11px] text-muted">размер {l.size} · {l.preorder ? "предзаказ" : `в наличии ${l.stock}`}{over ? <span className="text-sale"> · столько нет</span> : null}</p>
+                  <p className="font-mono text-[11px] text-muted">размер {l.size} · {`в наличии ${l.stock}`}{over ? <span className="text-sale"> · столько нет</span> : null}</p>
                 </div>
                 <div className="flex items-center rounded-full border border-line font-mono text-[13px]">
                   <button type="button" onClick={() => cart.set(l, l.qty - 1)} className="h-8 w-8" aria-label="Меньше">−</button>
                   <input value={l.qty} inputMode="numeric" onChange={(e) => cart.set(l, Number(e.target.value.replace(/\D/g, "")) || 0)} className="h-8 w-10 bg-transparent text-center outline-none" aria-label="Количество" />
-                  <button type="button" disabled={!l.preorder && l.qty >= l.stock} onClick={() => cart.set(l, l.qty + 1)} className="h-8 w-8 disabled:opacity-30" aria-label="Больше">+</button>
+                  <button type="button" disabled={l.qty >= l.stock} onClick={() => cart.set(l, l.qty + 1)} className="h-8 w-8 disabled:opacity-30" aria-label="Больше">+</button>
                 </div>
                 <div className="w-28 text-right font-mono text-[13px]">
                   <div>{rub(price * l.qty)}</div>

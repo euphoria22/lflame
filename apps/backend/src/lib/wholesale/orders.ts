@@ -6,7 +6,7 @@ import { forPartner, loadWholesaleBase, resetWholesaleCatalog } from "./catalog"
 import { getConfig, hiddenFor, isHidden, PartnerRow, rulesFor, ws } from "./core"
 import { Payment, priceFor, Scope } from "./pricing"
 import { pushOrderToMs } from "./moysklad"
-import { orderMoney } from "./settlement"
+import { addDeposit, orderMoney } from "./settlement"
 
 /**
  * Оптовые заявки: партнёр собирает корзину → заявка (Telegram + админка) → одобрение и резерв в МоёмСкладе →
@@ -33,7 +33,7 @@ export type OrderRow = {
   kind: "wholesale" | "dropship"; recipient: Record<string, unknown> | null; shipping: "own" | "cdek" | null; partner_ref: string | null
   delivery_cost: number; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
   returned_total: number; refunded_at: Date | null; deferred: boolean; from_site: boolean
-  shipped_at: Date | null; settled_at: Date | null
+  shipped_at: Date | null; settled_at: Date | null; sale_pct: number | null; deposit_k: number | null; imported: boolean
 }
 /** Шаги дроп-заказа для партнёра */
 export const DROP_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -45,7 +45,7 @@ const adminUrl = (id: string) => `${(process.env.MEDUSA_BACKEND_URL || "http://l
 
 /** Подробное сообщение о заказе в Telegram: партнёр, условия, состав с ценами, суммы, получатель */
 export function orderMessage(
-  o: Pick<OrderRow, "number" | "kind" | "payment" | "comment" | "recipient" | "shipping" | "partner_ref" | "delivery_cost" | "deferred" | "from_site"> & { id: string },
+  o: Pick<OrderRow, "number" | "kind" | "payment" | "comment" | "recipient" | "shipping" | "partner_ref" | "delivery_cost" | "deferred" | "from_site" | "sale_pct" | "deposit_k"> & { id: string },
   items: { title: string; brand: string | null; size: string | null; qty: number; price: number; retail_price: number | null; returned_qty?: number }[],
   p: PartnerRow, extra: (string | null)[] = [],
 ) {
@@ -77,8 +77,14 @@ export function orderMessage(
 }
 
 /** Деньги дроп-заказа для сообщения: кто сколько платит */
-function dropMoneyLines(o: Pick<OrderRow, "deferred" | "delivery_cost">, items: { qty: number; price: number; retail_price: number | null; returned_qty?: number }[]) {
+function dropMoneyLines(o: Pick<OrderRow, "deferred" | "delivery_cost" | "sale_pct" | "deposit_k">, items: { qty: number; price: number; retail_price: number | null; returned_qty?: number }[]) {
   const m = orderMoney(o, items.map((i) => ({ ...i, returned_qty: i.returned_qty ?? 0 })))
+  if (m.sale_pct !== null) {
+    return [
+      `Распродажа −${m.sale_pct}%: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} ${rub(m.due)}${m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}`,
+      `Комиссии нет · депозит партнёра +${rub(m.deposit)} (× ${o.deposit_k ?? 2}) после отправки`,
+    ]
+  }
   return o.deferred
     ? [`Партнёр должен во взаимозачёт: ${rub(m.due)}${m.delivery ? ` (его цена ${rub(m.drop)} + СДЭК ${rub(m.delivery)})` : " (его цена)"}`]
     : [`Покупатель платит нам: ${rub(m.due)}${m.delivery ? ` (розница ${rub(m.retail)} + СДЭК ${rub(m.delivery)})` : " (розница)"}`, `Комиссия партнёру: ${rub(m.commission)} (во взаимозачёт)`]
@@ -109,7 +115,8 @@ export async function buildItems(container: MedusaContainer, partnerId: string, 
     const { p, v } = hit
     // Скрытое от партнёра в кабинете не заказать; менеджер в админке (checkStock = false) добавить может
     if (checkStock && isHidden(p, hidden)) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title} больше недоступен для заказа — обновите страницу`)
-    if (checkStock && !p.preorder && v.stock < qty) {
+    // Только то, что есть на остатке в МоёмСкладе (предзаказ без остатка тоже нельзя)
+    if (checkStock && v.stock < qty) {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}, ${v.size}: в наличии ${v.stock} шт.`)
     }
     const priced = forPartner(p, partnerId, rules, cfg, false, scope === "dropship").sizes.find((s) => s.variant_id === v.id)!
@@ -235,6 +242,11 @@ export async function setStatus(container: MedusaContainer, id: string, status: 
     }
   }
   if (status === "shipped" && !order.shipped_at) extra.shipped_at = new Date()
+  // Распродажа отправлена — депозит партнёра пополняется (сумма × множитель)
+  if (status === "shipped" && order.kind === "dropship" && order.sale_pct !== null) {
+    const m = orderMoney(order, cur.items)
+    if (m.deposit > 0) await addDeposit(container, order.partner_id, { amount: m.deposit, kind: "sale", order_id: id, note: `Распродажа −${order.sale_pct}%: ${rub(m.drop)} × ${order.deposit_k ?? 2}`, who })
+  }
   await ws(container).updateWholesaleOrders({ id, status, ...extra, history: note(order, who, `Статус: ${(order.kind === "dropship" ? DROP_STATUS_LABEL : STATUS_LABEL)[status]}`) })
   if (status === "approved" || status === "canceled" || order.ms_order_id) await pushOrderToMs(container, id)
   resetWholesaleCatalog()
@@ -286,6 +298,10 @@ export async function makeReturn(container: MedusaContainer, id: string, who: st
   const amount = Math.round(lines.reduce((a, l) => a + l.qty * l.it.price, 0) * 100) / 100
   const left = items.reduce((a, it) => a + it.qty - (it.returned_qty ?? 0), 0) - lines.reduce((a, l) => a + l.qty, 0)
   const reason = input.reason?.trim().slice(0, 500) || null
+  // Распродажа уже отправлена и пополнила депозит — возврат его уменьшает
+  if (order.kind === "dropship" && order.sale_pct !== null && order.status === "shipped") {
+    await addDeposit(container, order.partner_id, { amount: -Math.round(amount * (order.deposit_k ?? 2) * 100) / 100, kind: "sale", order_id: id, note: `Возврат по распродаже на ${rub(amount)}`, who })
+  }
   const text = `${left === 0 ? "Полный возврат" : "Возврат"}: ${lines.map((l) => `${l.it.title}${l.it.size ? ` ${l.it.size}` : ""} × ${l.qty}`).join(", ")} на ${rub(amount)}${reason ? ` (${reason})` : ""}`
   await ws(container).updateWholesaleOrders({
     id, returned_total: Math.round(((order.returned_total ?? 0) + amount) * 100) / 100,

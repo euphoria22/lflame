@@ -11,7 +11,7 @@ export type PartnerRow = {
   links: string | null; about: string | null; status: "pending" | "approved" | "rejected" | "blocked"
   manager_note: string | null; approved_at: Date | null; ms_counterparty_id: string | null; created_at: Date
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean
-  drop_auto: boolean; drop_site_deferred: boolean
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_k: number
   drop_sender: string | null; ms_channel: string | null; feed_token: string | null
 }
 
@@ -34,9 +34,15 @@ export async function saveConfig(container: MedusaContainer, patch: Partial<Whol
   return next
 }
 
+/** Партнёр по почте: владелец кабинета или сотрудник юрлица */
 export async function partnerByEmail(container: MedusaContainer, email: string): Promise<PartnerRow | null> {
-  const [p] = await ws(container).listWholesalePartners({ email: email.trim().toLowerCase() })
-  return (p as unknown as PartnerRow) ?? null
+  const e = email.trim().toLowerCase()
+  const [p] = await ws(container).listWholesalePartners({ email: e })
+  if (p) return p as unknown as PartnerRow
+  const [m] = await ws(container).listWholesaleMembers({ email: e })
+  if (!m) return null
+  const [byMember] = await ws(container).listWholesalePartners({ id: m.partner_id })
+  return (byMember as unknown as PartnerRow) ?? null
 }
 
 /** Правила для расчёта цен партнёра: общие и его собственные */
@@ -46,11 +52,13 @@ export async function rulesFor(container: MedusaContainer, partnerId: string): P
 }
 
 /** Партнёр в оптовом кабинете — без служебных полей */
-export function publicPartner(p: PartnerRow) {
+export function publicPartner(p: PartnerRow, me?: string) {
   return {
     company: p.company, inn: p.inn, contact_name: p.contact_name, phone: p.phone, city: p.city, email: p.email, status: p.status,
+    // Владелец кабинета (почта анкеты) управляет сотрудниками
+    owner: !me || me.toLowerCase() === p.email.toLowerCase(),
     dropship: p.status === "approved" && p.dropship
-      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, feed: Boolean(p.feed_token) }
+      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, deposit_k: p.deposit_k, feed: Boolean(p.feed_token) }
       : null,
   }
 }

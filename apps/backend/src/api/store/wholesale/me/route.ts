@@ -7,5 +7,5 @@ import { getConfig, partnerByEmail, publicPartner } from "../../../../lib/wholes
 export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   const email = await customerEmail(req)
   const [p, cfg] = await Promise.all([partnerByEmail(req.scope, email), getConfig(req.scope)])
-  res.json({ email, partner: p ? publicPartner(p) : null, config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
+  res.json({ email, partner: p ? publicPartner(p, email) : null, config: { transfer_pct: cfg.transfer_pct, min_order: cfg.min_order } })
 }
