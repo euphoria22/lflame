@@ -142,9 +142,12 @@ export function parseWarmth(raw: string | null | undefined): Warmth | null {
   return null
 }
 
-/** Себестоимость товара из МС: графа «Себестоимость» отчёта об остатках (средняя по приходам), по модели целиком */
-async function msCostByProduct(ms: MoyskladModuleService): Promise<Map<string, number>> {
-  const rows = await ms.api.listAll<{ meta?: { href?: string }; price?: number }>("report/stock/all", { groupBy: "product", filter: "stockMode=all" })
+/**
+ * Себестоимость из МС: графа «Себестоимость» отчёта об остатках (средняя по приходам).
+ * product — по модели целиком (для сортировки), variant — по каждому размеру (модификации и товары без модификаций)
+ */
+async function msCost(ms: MoyskladModuleService, groupBy: "product" | "variant"): Promise<Map<string, number>> {
+  const rows = await ms.api.listAll<{ meta?: { href?: string }; price?: number }>("report/stock/all", { groupBy, filter: "stockMode=all" })
   const out = new Map<string, number>()
   for (const r of rows) {
     const id = r.meta?.href?.split("?")[0].split("/").pop()
@@ -159,19 +162,28 @@ export async function refreshCardData(container: MedusaContainer): Promise<{ pro
   if (!ms.api.isConfigured()) return null
   const all = await ms.api.listAll<MsProduct>("entity/product")
   // Отчёт об остатках недоступен — не пересчитываем: прежняя себестоимость остаётся
-  const selfCost = await msCostByProduct(ms)
+  const selfCost = await msCost(ms, "product")
+  const sizeCost = await msCost(ms, "variant")
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const { data } = await query.graph({ entity: "product", fields: ["id", "external_id"], pagination: { take: 100000 } })
-  const byExternal = new Map((data as { id: string; external_id?: string | null }[]).filter((p) => p.external_id).map((p) => [p.external_id!, p.id]))
+  const { data } = await query.graph({ entity: "product", fields: ["id", "external_id", "variants.id", "variants.metadata"], pagination: { take: 100000 } })
+  type P = { id: string; external_id?: string | null; variants?: { id: string; metadata?: Record<string, unknown> | null }[] | null }
+  const byExternal = new Map((data as P[]).filter((p) => p.external_id).map((p) => [p.external_id!, p.id]))
+  // Себестоимость каждого размера: по id модификации (или товара без модификаций) в МС
+  const variantCosts = new Map((data as P[]).map((p) => [p.id, Object.fromEntries((p.variants ?? []).map((v) => {
+    const msId = typeof v.metadata?.moysklad_id === "string" ? v.metadata.moysklad_id : null
+    return [v.id, (msId && sizeCost.get(msId)) || null]
+  }))]))
   const existing = new Map((await svc(container).listSortCardCosts({}, { take: 100000 })).map((r) => [r.product_id, r]))
-  const create: { product_id: string; cost_price: number | null; collection: string | null; warmth: string | null }[] = []
-  const update: { id: string; cost_price: number | null; collection: string | null; warmth: string | null }[] = []
+  type CardRow = { cost_price: number | null; variant_costs: Record<string, number | null>; collection: string | null; warmth: string | null }
+  const create: ({ product_id: string } & CardRow)[] = []
+  const update: ({ id: string } & CardRow)[] = []
   let cost = 0, coll = 0, warm = 0
   for (const p of all) {
     const id = byExternal.get(p.id)
     if (!id) continue
     const row = {
       cost_price: selfCost.get(p.id) ?? null,
+      variant_costs: variantCosts.get(id) ?? {},
       collection: attrValue(p.attributes?.find((a) => sameName(a.name, collectionAttr()))?.value),
       warmth: parseWarmth(attrValue(p.attributes?.find((a) => sameName(a.name, warmthAttr()))?.value)),
     }
@@ -180,7 +192,7 @@ export async function refreshCardData(container: MedusaContainer): Promise<{ pro
     if (row.collection) coll++
     const ex = existing.get(id)
     if (!ex) create.push({ product_id: id, ...row })
-    else if (ex.cost_price !== row.cost_price || ex.collection !== row.collection || ex.warmth !== row.warmth) update.push({ id: ex.id, ...row })
+    else if (ex.cost_price !== row.cost_price || JSON.stringify(ex.variant_costs ?? null) !== JSON.stringify(row.variant_costs) || ex.collection !== row.collection || ex.warmth !== row.warmth) update.push({ id: ex.id, ...row })
   }
   if (create.length) await svc(container).createSortCardCosts(create)
   if (update.length) await svc(container).updateSortCardCosts(update)

@@ -6,6 +6,7 @@ import { useState } from "react"
 
 import { rub, type B2bConfig } from "@/lib/b2b-types"
 import { useB2bCart } from "./cart"
+import { B2bImg } from "./b2b-img"
 
 /** Корзина партнёра: количество, кто платит (физлицо — без наценки, юрлицо переводом — плюс процент), комментарий, отправка */
 export function B2bCartPage({ config }: { config: B2bConfig }) {
@@ -50,7 +51,7 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
             return (
               <div key={l.variant_id} className="flex items-center gap-3 py-3">
                 <Link href={`/product/${l.handle}`} className="block h-16 w-12 shrink-0 overflow-hidden rounded-md bg-[#f2f2f2]">
-                  {l.image && <img src={l.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}
+                  {l.image && <B2bImg src={l.image} sizes="48px" />}
                 </Link>
                 <div className="min-w-0 flex-1">
                   <p className="font-mono text-[11px] uppercase text-muted">{l.brand}</p>

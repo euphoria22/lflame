@@ -8,7 +8,9 @@ import { PriceRule, PricingConfig, Scope, wholesalePrice } from "./pricing"
  * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
  * розничная цена и оптовая — для наличных и для перевода. Основа (без цен партнёра) кэшируется на 3 минуты.
  */
-export type BaseVariant = { id: string; size: string; sku: string | null; retail: number; compare_at: number | null; stock: number; ms_id: string | null; ms_type: "variant" | "product" }
+export type BaseVariant = { id: string; size: string; sku: string | null; retail: number; compare_at: number | null; stock: number; ms_id: string | null; ms_type: "variant" | "product"
+  /** Себестоимость именно этого размера; null — нет (цена «себестоимость + %» требует уточнения) */
+  cost: number | null }
 export type BaseProduct = {
   id: string; handle: string; title: string; brand: { handle: string; name: string } | null; category: { handle: string; name: string } | null
   gender: string; color_name: string | null; images: string[]; preorder: boolean; preorder_date: string | null; outlet: boolean
@@ -25,13 +27,34 @@ type Row = {
   variants?: { id: string; title: string; sku?: string | null; variant_rank?: number; metadata?: Record<string, unknown> | null; prices?: { amount: number; currency_code: string }[] }[]
 }
 
+/**
+ * Кэш каталога. Сборка — тяжёлый запрос (весь каталог с остатками), он идёт в том же процессе, что и розница.
+ * Поэтому: устаревший кэш отдаём сразу и обновляем в фоне; одновременные запросы ждут одну сборку, а не запускают свои.
+ * Партнёр не ждёт сборки — только самый первый запрос после запуска сервера.
+ */
 let cache: { at: number; items: BaseProduct[] } | null = null
+let building: Promise<BaseProduct[]> | null = null
 const TTL = 3 * 60 * 1000
 
-export function resetWholesaleCatalog() { cache = null }
+/** Данные изменились (заказ, правила, себестоимость): следующий запрос получит прежний каталог, а новый соберётся в фоне */
+export function resetWholesaleCatalog() { if (cache) cache.at = 0 }
 
-export async function loadWholesaleBase(container: MedusaContainer): Promise<BaseProduct[]> {
+/** fresh — для проверки остатков при заказе: устаревший кэш не отдаём, ждём сборку */
+export async function loadWholesaleBase(container: MedusaContainer, opts: { fresh?: boolean } = {}): Promise<BaseProduct[]> {
   if (cache && Date.now() - cache.at < TTL) return cache.items
+  if (!building) {
+    building = buildWholesaleBase(container)
+      .then((items) => { cache = { at: Date.now(), items }; return items })
+      .finally(() => { building = null })
+  }
+  if (cache && !opts.fresh) {
+    building.catch(() => { /* остаётся прежний каталог */ })
+    return cache.items
+  }
+  return building
+}
+
+async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProduct[]> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const { data: store } = await query.graph({ entity: "store", fields: ["default_sales_channel_id"] })
@@ -60,10 +83,10 @@ export async function loadWholesaleBase(container: MedusaContainer): Promise<Bas
     for (const [id, v] of Object.entries(res)) stock.set(id, Math.max(0, v.availability ?? 0))
   }
   // Закупка из МС — отдельная таблица, наружу не уходит
-  const costs = new Map<string, number>(
-    ((await pg.raw(`select product_id, cost_price from sort_card_data where deleted_at is null and cost_price is not null`)).rows as { product_id: string; cost_price: number }[])
-      .map((r) => [r.product_id, Number(r.cost_price)])
-  )
+  const cardRows = (await pg.raw(`select product_id, cost_price, variant_costs from sort_card_data where deleted_at is null`)).rows as { product_id: string; cost_price: number | null; variant_costs: Record<string, number | null> | null }[]
+  const costs = new Map<string, number>(cardRows.filter((r) => r.cost_price !== null).map((r) => [r.product_id, Number(r.cost_price)]))
+  // По размерам: у размера без своей себестоимости (предзаказ в пути) её нет — не берём среднюю по модели
+  const sizeCosts = new Map(cardRows.filter((r) => r.variant_costs).map((r) => [r.product_id, r.variant_costs!]))
 
   const items: BaseProduct[] = []
   for (const r of visible) {
@@ -79,6 +102,8 @@ export async function loadWholesaleBase(container: MedusaContainer): Promise<Bas
           stock: stock.get(v.id) ?? 0,
           ms_id: msId,
           ms_type: (msId && msId === r.external_id ? "product" : "variant") as BaseVariant["ms_type"],
+          // Пока себестоимость по размерам не загружена (до первого обновления из МС) — по модели, как раньше
+          cost: sizeCosts.has(r.id) ? (Number(sizeCosts.get(r.id)![v.id]) || null) : (costs.get(r.id) ?? null),
         }
       })
       .filter((v) => v.retail > 0)
@@ -103,13 +128,12 @@ export async function loadWholesaleBase(container: MedusaContainer): Promise<Bas
       variants,
     })
   }
-  cache = { at: Date.now(), items }
   return items
 }
 
 /** Цена размера для партнёра. Закупка у модели одна на все размеры */
 export function variantPrice(p: BaseProduct, v: BaseVariant, partnerId: string, rules: PriceRule[], cfg: PricingConfig, scope: Scope = "wholesale") {
-  return wholesalePrice({ retail: v.retail, cost: p.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null, preorder: p.preorder }, partnerId, rules, cfg, scope)
+  return wholesalePrice({ retail: v.retail, cost: v.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null, preorder: p.preorder }, partnerId, rules, cfg, scope)
 }
 
 /** Товар для партнёра: без закупки и служебных полей. drop — ещё и цена дропшиппинга (для партнёров с дропом) */
@@ -123,7 +147,10 @@ export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[]
       ...(drop ? (() => { const d = variantPrice(p, v, partnerId, rules, cfg, "dropship"); return { drop: d.cash, drop_ask: d.ask } })() : {}),
     }
   })
-  const pool = sizes.filter((s) => s.stock > 0).length ? sizes.filter((s) => s.stock > 0) : sizes
+  // Цена карточки — по размерам в наличии с известной ценой; «требует уточнения» — только если таких нет
+  const inStock = sizes.filter((s) => s.stock > 0)
+  const priced = (inStock.length ? inStock : sizes).filter((s) => !s.ask)
+  const pool = priced.length ? priced : inStock.length ? inStock : sizes
   const min = pool.reduce((a, s) => (s.cash < a.cash ? s : a), pool[0])
   return {
     id: p.id, handle: p.handle, title: p.title, brand: p.brand, category: p.category, gender: p.gender, color_name: p.color_name,

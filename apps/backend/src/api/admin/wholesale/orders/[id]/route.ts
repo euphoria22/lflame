@@ -16,8 +16,9 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const label = [...files].reverse().find((f) => f.kind === "label")
   if (d.order.kind === "dropship") await refreshDropTrack(req.scope, d.order).catch(() => null)
   // Текущая себестоимость товаров (для плашки «Требуется уточнение», если её нет)
-  const cost = new Map((await loadWholesaleBase(req.scope)).map((p) => [p.id, p.cost]))
-  res.json({ ...d, items: d.items.map((i) => ({ ...i, cost: i.product_id ? cost.get(i.product_id) ?? null : null })), partner, label: label ? { name: label.name } : null, files })
+  // Себестоимость размера (у предзаказа в пути её может не быть)
+  const cost = new Map((await loadWholesaleBase(req.scope)).flatMap((p) => p.variants.map((v) => [v.id, v.cost] as const)))
+  res.json({ ...d, items: d.items.map((i) => ({ ...i, cost: i.variant_id ? cost.get(i.variant_id) ?? null : null })), partner, label: label ? { name: label.name } : null, files })
 }
 
 /** Правка состава, цен, способа оплаты, заметки. Изменения уходят в МойСклад, если заявка уже там */

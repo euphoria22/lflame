@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { oldPrice, rub, type B2bConfig, type B2bProduct } from "@/lib/b2b-types"
 import { PayToggle, useB2bCart } from "./cart"
 import { lineOf, margin } from "./catalog"
+import { B2bImg } from "./b2b-img"
 
 /** Товар для партнёра: все фото (можно открыть оригинал), описание, таблица размеров с остатком и ценами, количество */
 export function B2bProductView({ product: p, config }: { product: B2bProduct; config: B2bConfig }) {
@@ -33,14 +34,14 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
       <div className="mt-4 grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div>
           <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#f2f2f2]">
-            {p.images[photo] && <img src={p.images[photo]} alt={p.title} className="h-full w-full object-contain mix-blend-multiply" />}
+            {p.images[photo] && <B2bImg src={p.images[photo]} alt={p.title} sizes="(min-width: 1024px) 50vw, 100vw" priority />}
             {p.images[photo] && <a href={p.images[photo]} target="_blank" rel="noreferrer" className="pill pill-sm absolute bottom-3 right-3 bg-white">Открыть оригинал</a>}
           </div>
           {p.images.length > 1 && (
             <div className="mt-3 grid grid-cols-6 gap-2 md:grid-cols-8">
               {p.images.map((src, i) => (
                 <button key={src} type="button" onClick={() => setPhoto(i)} className={`aspect-[3/4] overflow-hidden rounded-lg bg-[#f2f2f2] ring-offset-2 ${i === photo ? "ring-1 ring-foreground" : ""}`}>
-                  <img src={src} alt="" loading="lazy" className="h-full w-full object-contain mix-blend-multiply" />
+                  <B2bImg src={src} sizes="80px" />
                 </button>
               ))}
             </div>

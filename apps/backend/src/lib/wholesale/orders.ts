@@ -103,7 +103,7 @@ export async function orderWithItems(container: MedusaContainer, id: string): Pr
 
 /** Позиции из каталога: цена по способу оплаты (у дропа — цена дропшиппинга), проверка остатка (кроме предзаказа) */
 export async function buildItems(container: MedusaContainer, partnerId: string, payment: Payment, input: ItemInput[], checkStock: boolean, scope: Scope = "wholesale") {
-  const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(container), rulesFor(container, partnerId), getConfig(container), hiddenFor(container, partnerId)])
+  const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(container, { fresh: true }), rulesFor(container, partnerId), getConfig(container), hiddenFor(container, partnerId)])
   const byVariant = new Map(base.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)))
   const merged = new Map<string, number>()
   for (const i of input) {
