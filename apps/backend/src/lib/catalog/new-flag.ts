@@ -6,10 +6,10 @@ import { sendTelegram } from "../notify/telegram"
 import { revalidateCatalog } from "../brands/admin"
 
 /**
- * Галочка «Новинка» действует 21 день с момента, как её поставили (metadata.new_since),
+ * Галочка «Новинка» действует 45 дней с момента, как её поставили (metadata.new_since),
  * потом снимается сама (задача jobs/new-expire.ts) — и в админку приходит оповещение (плашка над списком товаров).
  */
-export const NEW_DAYS = 21
+export const NEW_DAYS = 45
 const DAY = 86_400_000
 
 /** Поставили галочку — запоминаем дату; сняли — забываем */
@@ -48,7 +48,7 @@ async function addNotice(container: MedusaContainer, n: Omit<AdminNotice, "id" |
   await container.resolve(Modules.STORE).updateStores(s.id, { metadata: { ...(s.metadata ?? {}), admin_notices: list } })
 }
 
-/** Снять «Новинку», которой больше 21 дня. Новинкам без даты (поставлены до этого правила) — отсчёт с сегодня */
+/** Снять «Новинку», которой больше 45 дней. Новинкам без даты (поставлены до этого правила) — отсчёт с сегодня */
 export async function expireNew(container: MedusaContainer): Promise<number> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -72,7 +72,7 @@ export async function expireNew(container: MedusaContainer): Promise<number> {
   }
   for (let i = 0; i < updates.length; i += 100) await updateProductsWorkflow(container).run({ input: { products: updates.slice(i, i + 100) } })
   if (expired.length) {
-    const text = `«Новинка» снята у ${expired.length} ${expired.length === 1 ? "товара" : "товаров"}: прошло ${NEW_DAYS} день с отметки`
+    const text = `«Новинка» снята у ${expired.length} ${expired.length === 1 ? "товара" : "товаров"}: прошло ${NEW_DAYS} дней с отметки`
     await addNotice(container, { text, items: expired.slice(0, 100) })
     await sendTelegram(`🏷 ${text}\n${expired.slice(0, 15).map((e) => `• ${e.title}`).join("\n")}${expired.length > 15 ? `\n… и ещё ${expired.length - 15}` : ""}`, logger)
     await revalidateCatalog().catch(() => null)

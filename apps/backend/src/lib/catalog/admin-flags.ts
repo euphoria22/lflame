@@ -65,7 +65,7 @@ export async function setFlags(container: MedusaContainer, ids: string[], set: P
     const products = (data as { id: string; metadata: Record<string, unknown> | null }[]).map((p) => {
       const { is_new: isNew, ...rest } = metaPatch as Record<string, boolean>
       const meta: Record<string, unknown> = { ...(p.metadata ?? {}), ...rest }
-      // «Новинка» — 21 день с момента отметки (new-flag.ts)
+      // «Новинка» — 45 дней с момента отметки (new-flag.ts)
       if (typeof isNew === "boolean") applyNewFlag(meta, isNew)
       // Сняли предзаказ — дата больше не нужна
       if (patch.preorder === false) meta.preorder_date = null

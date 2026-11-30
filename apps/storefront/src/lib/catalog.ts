@@ -5,8 +5,8 @@ import type { SortData } from "./sort/order"
 import type { CatalogItem, CatalogProduct, Taxonomy } from "./types"
 
 /** Сколько дней товар считается новинкой. */
-// Новые поступления — новинки 21 день, как и ручная галочка «Новинка» (её снимает Medusa, lib/catalog/new-flag.ts)
-const NEW_DAYS = 21
+// Новые поступления — новинки 45 дней, как и ручная галочка «Новинка» (её снимает Medusa, lib/catalog/new-flag.ts)
+const NEW_DAYS = 45
 
 const BACKEND = (process.env.MEDUSA_BACKEND_URL || "http://localhost:9000").replace(/\/+$/, "")
 const KEY = process.env.NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY || ""

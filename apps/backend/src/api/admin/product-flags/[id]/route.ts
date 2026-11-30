@@ -30,7 +30,7 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
     }
     meta.preorder_date = d || null
   }
-  // «Новинка» — 21 день с момента отметки, потом снимается сама (lib/catalog/new-flag.ts)
+  // «Новинка» — 45 дней с момента отметки, потом снимается сама (lib/catalog/new-flag.ts)
   if (typeof b.is_new === "boolean") applyNewFlag(meta, b.is_new)
   if (typeof b.pinned === "boolean") meta.pinned = b.pinned
   // Утеплённость для умной сортировки (важнее категории): warm — утеплённая, demi — демисезон, light — лёгкая
