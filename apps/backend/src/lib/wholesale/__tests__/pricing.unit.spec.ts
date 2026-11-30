@@ -48,7 +48,10 @@ describe("оптовая цена", () => {
   it("нет себестоимости при правиле «себестоимость + %» — цена требует уточнения", () => {
     expect(wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ value: 20 })], cfg).ask).toBe(true)
     expect(wholesalePrice({ retail: 9990, cost: 4566, brand: null, category: null }, "p1", [r({ value: 20 })], cfg).cash).toBe(5480)
-    expect(wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ mode: "discount_retail", value: 22 })], cfg).ask).toBe(false)
+    // Опт без себестоимости — уточнение при любом правиле; дроп от розницы — можно
+    expect(wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ mode: "discount_retail", value: 22 })], cfg).ask).toBe(true)
+    expect(wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ mode: "discount_retail", value: 22 })], cfg, "dropship").ask).toBe(false)
+    expect(wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ value: 20 })], cfg, "dropship").ask).toBe(true)
   })
 })
 

@@ -30,7 +30,7 @@ type Order = {
   deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean; fake: boolean
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
-type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number }
+type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number; cost?: number | null; ask?: boolean }
 type Found = { id: string; title: string; brand: { name: string } | null; image: string | null; cost: number | null; preorder: boolean; sizes: Size[] }
 
 const STATUS: Record<Status, { label: string; color: "orange" | "blue" | "purple" | "green" | "grey" | "red" }> = {
@@ -221,17 +221,20 @@ function PriceCheck({ partnerId }: { partnerId: string | null }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2"><Input placeholder="Товар или артикул" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} /><Button variant="secondary" onClick={search}>Проверить цены</Button></div>
-      {items.slice(0, 8).map((i) => {
-        const s = i.sizes[0]
-        return (
-          <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
-            <span className="truncate">{i.brand?.name} · {i.title}{!i.cost && <NoCost />}</span>
-            <span className="shrink-0 text-ui-fg-subtle">
-              себестоимость {i.cost ? rub(i.cost) : "—"} · розница {rub(s.retail)} · <b className="text-ui-fg-base">физлицо {rub(s.cash)}</b> · юрлицо {rub(s.transfer)}{s.drop !== undefined ? <> · дроп <b className="text-ui-fg-base">{rub(s.drop)}</b></> : null}
-            </span>
-          </div>
-        )
-      })}
+      {items.slice(0, 8).map((i) => (
+        <div key={i.id} className="flex flex-col gap-1 border-b border-ui-border-base pb-2 text-sm last:border-0">
+          <span className="truncate font-medium">{i.brand?.name} · {i.title}</span>
+          {/* Себестоимость своя у каждого размера: у размера без неё (предзаказ в пути) цена «себестоимость + %» требует уточнения */}
+          {i.sizes.map((s) => (
+            <div key={s.variant_id} className="flex justify-between gap-3 text-ui-fg-subtle">
+              <span className="w-16 shrink-0 text-ui-fg-base">{s.size}</span>
+              <span className="text-right">
+                себестоимость {s.cost ? rub(s.cost) : "—"}{!s.cost && <NoCost />} · розница {rub(s.retail)} · {s.ask ? <b className="text-ui-fg-error">требует уточнения</b> : <><b className="text-ui-fg-base">физлицо {rub(s.cash)}</b> · юрлицо {rub(s.transfer)}</>}{s.drop !== undefined ? <> · дроп <b className="text-ui-fg-base">{rub(s.drop)}</b></> : null}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   )
 }
