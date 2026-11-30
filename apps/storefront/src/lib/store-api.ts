@@ -17,12 +17,14 @@ export class StoreApiError extends Error {
   }
 }
 
-export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
+/** formSecret — запрос, после которого Medusa отправляет письмо по введённому адресу: подтверждаем, что он от нашего сайта, а не бота */
+export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; formSecret?: boolean } = {}): Promise<T> {
   const res = await fetch(`${BACKEND}${path}`, {
     method: init.method ?? "GET",
     headers: {
       "x-publishable-api-key": KEY, "content-type": "application/json", accept: "application/json",
       ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
+      ...(init.formSecret ? { "x-form-secret": process.env.REVALIDATE_SECRET ?? "" } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     cache: "no-store",

@@ -1,3 +1,4 @@
+import { isValidEmail } from "./email-check"
 import nodemailer, { Transporter } from "nodemailer"
 
 /**
@@ -34,6 +35,11 @@ function getTransport(): Transporter {
 export type Mail = { to: string; subject: string; html: string; text: string; attachments?: { filename: string; content: Buffer; cid?: string; contentType?: string }[] }
 
 export async function sendMail(mail: Mail, log: { info: (m: string) => void } = console): Promise<void> {
+  // Заведомо неправильный адрес не отправляем: возврат письма портит репутацию нашего почтового адреса
+  if (typeof mail.to === "string" && !mail.to.includes(",") && !isValidEmail(mail.to.replace(/^.*<|>$/g, ""))) {
+    log.info(`[письмо не отправлено — неправильный адрес] Кому: ${mail.to} | ${mail.subject}`)
+    return
+  }
   if (!mailEnabled()) {
     log.info(`[письмо не отправлено — SMTP не настроен] Кому: ${mail.to} | ${mail.subject}\n${mail.text}`)
     return

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { useCartOptional } from "./cart-context"
 import { resetCartProgress } from "./cart-progress"
 import { useFavoritesOptional } from "./favorites-context"
+import { useHoneypot } from "./honeypot"
 import { EmailHint } from "./email-hint"
 
 /** Вход без пароля: email -> код из письма (ТЗ, п. 6.5). */
@@ -13,6 +14,7 @@ export function LoginForm({ next, title = "Вход", intro }: { next: string; t
   const router = useRouter()
   const fav = useFavoritesOptional()
   const cart = useCartOptional()
+  const bot = useHoneypot()
   const [step, setStep] = useState<"email" | "code">("email")
   const [email, setEmail] = useState("")
   const [code, setCode] = useState("")
@@ -31,7 +33,7 @@ export function LoginForm({ next, title = "Вход", intro }: { next: string; t
     e?.preventDefault()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) { setError("Проверьте email"); return }
     setBusy(true); setError(null)
-    const r = await fetch("/api/account/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: email.trim() }) })
+    const r = await fetch("/api/account/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: email.trim() , ...bot.extra() }) })
     const d = (await r.json().catch(() => ({}))) as { error?: string }
     setBusy(false)
     if (!r.ok && r.status !== 429) { setError(d.error ?? "Не удалось отправить код"); return }
@@ -64,6 +66,7 @@ export function LoginForm({ next, title = "Вход", intro }: { next: string; t
       {intro}
       {step === "email" ? (
         <form onSubmit={requestCode} className="mt-6 space-y-3" noValidate>
+        {bot.field}
           <p className="text-[14px] text-muted">Пришлём код на почту — без пароля. Если вы ещё не покупали у нас, аккаунт создастся сам.</p>
           <input className={field} type="email" inputMode="email" autoComplete="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
           <EmailHint value={email} onFix={setEmail} />
