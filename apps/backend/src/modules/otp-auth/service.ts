@@ -13,11 +13,12 @@ class OtpAuthProviderService extends AbstractAuthModuleProvider {
   static DISPLAY_NAME = "Код на почту"
 
   async authenticate(data: AuthenticationInput, identities: AuthIdentityProviderService): Promise<AuthenticationResponse> {
-    const body = (data.body ?? {}) as { email?: string; code?: string }
+    const body = (data.body ?? {}) as { email?: string; code?: string; as_admin?: boolean }
     const email = String(body.email ?? "").trim().toLowerCase()
     if (!email || !body.code) return { success: false, error: "Укажите email и код" }
     const account = container.resolve<AccountModuleService>(ACCOUNT_MODULE)
-    if (!(await account.consumeCode(email, String(body.code)))) return { success: false, error: "Неверный или устаревший код" }
+    // as_admin — одноразовая ссылка из админки (вход менеджера в кабинет партнёра), см. issueAdminCode
+    if (!(await account.consumeCode(body.as_admin ? `admin:${email}` : email, String(body.code)))) return { success: false, error: "Неверный или устаревший код" }
     try {
       return { success: true, authIdentity: await identities.retrieve({ entity_id: email }) }
     } catch (e) {

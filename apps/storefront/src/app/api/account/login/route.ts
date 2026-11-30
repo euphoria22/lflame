@@ -2,30 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { rateLimit } from "@/lib/rate-limit"
 
+import { authToken as auth, hasActor } from "@/lib/backend-auth"
 import { getCartId, setAuthToken, storeFetch, syncLoyalty } from "@/lib/store-api"
-
-const BACKEND = (process.env.MEDUSA_BACKEND_URL || "http://localhost:9000").replace(/\/+$/, "")
-
-async function auth(path: string, init: { body?: unknown; token?: string }) {
-  const res = await fetch(`${BACKEND}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(init.token ? { authorization: `Bearer ${init.token}` } : {}) },
-    body: init.body ? JSON.stringify(init.body) : undefined,
-    cache: "no-store",
-  })
-  const data = (await res.json().catch(() => ({}))) as { token?: string; message?: string }
-  if (!res.ok || !data.token) throw new Error(data.message ?? "Неверный или устаревший код")
-  return data.token
-}
-
-const hasActor = (token: string) => {
-  try {
-    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) as { actor_id?: string }
-    return Boolean(payload.actor_id)
-  } catch {
-    return false
-  }
-}
 
 /**
  * Вход по коду: проверка кода -> (первый вход) создание покупателя -> токен в httpOnly-cookie.
