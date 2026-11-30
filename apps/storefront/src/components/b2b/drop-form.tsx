@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react"
 
 import { rub, type B2bItem, type B2bSize } from "@/lib/b2b-types"
 import { FileDrop, readFile } from "./file-drop"
+import { B2bImg } from "./b2b-img"
 
 type Line = { variant_id: string; title: string; brand: string | null; size: string; image: string | null; price: number; retail: number; stock: number; preorder: boolean; qty: number }
 type City = { code: number; city: string; full_name: string }
@@ -176,7 +177,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
             <div className="mt-2 divide-y divide-line rounded-xl border border-line">
               {found.map((i) => (
                 <div key={i.id} className="flex gap-3 px-3 py-2.5">
-                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{i.image && <img src={i.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}</div>
+                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{i.image && <B2bImg src={i.image} sizes="40px" />}</div>
                   <div className="min-w-0 flex-1">
                   <p className="text-[13px]"><span className="font-mono text-[11px] uppercase text-muted">{i.brand?.name} </span>{i.title}</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -199,7 +200,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
             <div className="mt-4 divide-y divide-line border-y border-line">
               {lines.map((l) => (
                 <div key={l.variant_id} className="flex items-center gap-3 py-2.5">
-                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{l.image && <img src={l.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}</div>
+                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{l.image && <B2bImg src={l.image} sizes="40px" />}</div>
                   <div className="min-w-0 flex-1 text-[13px]">
                     <p className="font-mono text-[11px] uppercase text-muted">{l.brand}</p>
                     <p className="line-clamp-1">{l.title}</p>

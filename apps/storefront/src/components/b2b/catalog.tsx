@@ -5,6 +5,7 @@ import { useMemo, useState } from "react"
 
 import { oldPrice, rub, type B2bConfig, type B2bItem, type B2bSize, type Pay } from "@/lib/b2b-types"
 import { PayToggle, useB2bCart } from "./cart"
+import { B2bImg } from "./b2b-img"
 
 type Sort = "new" | "brand" | "cheap" | "expensive" | "stock" | "margin"
 const SORTS: [Sort, string][] = [["new", "Сначала новые"], ["brand", "По бренду"], ["cheap", "Опт дешевле"], ["expensive", "Опт дороже"], ["stock", "Больше остаток"], ["margin", "Больше маржа"]]
@@ -147,7 +148,7 @@ export function B2bCatalog({ items, config }: { items: B2bItem[]; config: B2bCon
           {list.slice(0, limit).map((i) => (
             <div key={i.id} className="flex flex-col">
               <Link href={`/product/${i.handle}`} className="relative block aspect-[3/4] overflow-hidden rounded-xl bg-[#f2f2f2]">
-                {i.image && <img src={i.image} alt="" loading="lazy" className="h-full w-full object-contain mix-blend-multiply" />}
+                {i.image && <B2bImg src={i.image} sizes="(min-width: 1024px) 20vw, (min-width: 640px) 33vw, 50vw" />}
                 <div className="absolute left-2 top-2 flex flex-col gap-1">
                   {i.preorder && <span className="rounded-full bg-foreground px-2 py-0.5 font-mono text-[10px] text-background">предзаказ{i.preorder_date ? ` · ${new Date(i.preorder_date).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}` : ""}</span>}
                   {i.outlet && <span className="rounded-full bg-sale px-2 py-0.5 font-mono text-[10px] text-white">outlet</span>}
@@ -166,7 +167,7 @@ export function B2bCatalog({ items, config }: { items: B2bItem[]; config: B2bCon
           {list.slice(0, limit).map((i) => (
             <div key={i.id} className="flex items-start gap-3 py-3">
               <Link href={`/product/${i.handle}`} className="block h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-[#f2f2f2]">
-                {i.image && <img src={i.image} alt="" loading="lazy" className="h-full w-full object-contain mix-blend-multiply" />}
+                {i.image && <B2bImg src={i.image} sizes="64px" />}
               </Link>
               <div className="min-w-0 flex-1 md:flex md:items-start md:gap-6">
                 <div className="min-w-0 md:w-80">

@@ -6,6 +6,7 @@ import { useState } from "react"
 
 import { rub, type B2bOrder } from "@/lib/b2b-types"
 import { ReceiptList, UploadDrop } from "./file-drop"
+import { B2bImg } from "./b2b-img"
 
 const TONE: Record<string, string> = {
   new: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", confirmed: "bg-indigo-100 text-indigo-900",
@@ -58,7 +59,7 @@ export function B2bOrdersList({ orders, sent }: { orders: B2bOrder[]; sent: stri
                   <div className="divide-y divide-line">
                     {o.items.map((i, k) => (
                       <div key={k} className="flex items-center gap-3 py-2 text-[13px]">
-                        <div className="h-12 w-9 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{i.image && <img src={i.image} alt="" className="h-full w-full object-contain mix-blend-multiply" />}</div>
+                        <div className="h-12 w-9 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{i.image && <B2bImg src={i.image} sizes="36px" />}</div>
                         <div className="min-w-0 flex-1">
                           <span className="font-mono text-[11px] uppercase text-muted">{i.brand} </span>
                           {i.handle ? <Link href={`/product/${i.handle}`} className="hover:underline">{i.title}</Link> : i.title}

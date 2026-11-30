@@ -27,13 +27,34 @@ type Row = {
   variants?: { id: string; title: string; sku?: string | null; variant_rank?: number; metadata?: Record<string, unknown> | null; prices?: { amount: number; currency_code: string }[] }[]
 }
 
+/**
+ * Кэш каталога. Сборка — тяжёлый запрос (весь каталог с остатками), он идёт в том же процессе, что и розница.
+ * Поэтому: устаревший кэш отдаём сразу и обновляем в фоне; одновременные запросы ждут одну сборку, а не запускают свои.
+ * Партнёр не ждёт сборки — только самый первый запрос после запуска сервера.
+ */
 let cache: { at: number; items: BaseProduct[] } | null = null
+let building: Promise<BaseProduct[]> | null = null
 const TTL = 3 * 60 * 1000
 
-export function resetWholesaleCatalog() { cache = null }
+/** Данные изменились (заказ, правила, себестоимость): следующий запрос получит прежний каталог, а новый соберётся в фоне */
+export function resetWholesaleCatalog() { if (cache) cache.at = 0 }
 
-export async function loadWholesaleBase(container: MedusaContainer): Promise<BaseProduct[]> {
+/** fresh — для проверки остатков при заказе: устаревший кэш не отдаём, ждём сборку */
+export async function loadWholesaleBase(container: MedusaContainer, opts: { fresh?: boolean } = {}): Promise<BaseProduct[]> {
   if (cache && Date.now() - cache.at < TTL) return cache.items
+  if (!building) {
+    building = buildWholesaleBase(container)
+      .then((items) => { cache = { at: Date.now(), items }; return items })
+      .finally(() => { building = null })
+  }
+  if (cache && !opts.fresh) {
+    building.catch(() => { /* остаётся прежний каталог */ })
+    return cache.items
+  }
+  return building
+}
+
+async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProduct[]> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const { data: store } = await query.graph({ entity: "store", fields: ["default_sales_channel_id"] })
@@ -107,7 +128,6 @@ export async function loadWholesaleBase(container: MedusaContainer): Promise<Bas
       variants,
     })
   }
-  cache = { at: Date.now(), items }
   return items
 }
 
