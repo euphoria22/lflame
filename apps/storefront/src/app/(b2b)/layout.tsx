@@ -29,6 +29,10 @@ export default function B2bLayout({ children }: { children: React.ReactNode }) {
         <B2bCartProvider>
           <Suspense fallback={<div className="h-14 border-b border-line" />}><Header /></Suspense>
           <main>{children}</main>
+          <footer className="mx-auto max-w-[1200px] px-4 pb-10 pt-16 text-center text-[13px] text-muted md:px-6">
+            Остались вопросы? Свяжитесь в Telegram{" "}
+            <a href="https://t.me/midassin" target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-4 hover:text-muted">@midassin</a>
+          </footer>
         </B2bCartProvider>
       </body>
     </html>
