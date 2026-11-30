@@ -5,11 +5,12 @@ export type B2bMoney = { retail: number; drop: number; commission: number; deliv
 export type B2bPartner = { company: string; inn: string | null; contact_name: string; phone: string; city: string; email: string; status: "pending" | "approved" | "rejected" | "blocked"; owner: boolean; dropship: B2bDropTerms | null }
 export type B2bConfig = { transfer_pct: number; min_order: number }
 /** drop — цена дропшиппинга (есть только у партнёров с дропом) */
-export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; compare_at: number | null; cash: number; transfer: number; drop?: number }
+/** ask / drop_ask — цена требует уточнения (нет себестоимости): не показываем и не даём заказать */
+export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean }
 export type B2bItem = {
   id: string; handle: string; title: string; brand: { handle: string; name: string } | null; category: { handle: string; name: string } | null
   gender: string; color_name: string | null; image: string | null; images_count: number; preorder: boolean; preorder_date: string | null; outlet: boolean
-  created_at: string; retail: number; compare_at: number | null; cash: number; transfer: number; drop?: number; stock: number; sizes: B2bSize[]
+  created_at: string; retail: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean; stock: number; sizes: B2bSize[]
 }
 export type B2bProduct = B2bItem & { images: string[]; description: string | null; specs: string | null }
 export type B2bRecipient = { name: string; phone: string; email: string | null; delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null }

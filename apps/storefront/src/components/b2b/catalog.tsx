@@ -25,10 +25,10 @@ export function SizeChips({ item, compact = false }: { item: B2bItem; compact?: 
       {item.sizes.map((s) => {
         const inCart = cart.qty(s.variant_id)
         // Только то, что есть на остатке в МоёмСкладе (предзаказ без остатка не берём)
-        const can = s.stock > inCart
+        const can = s.stock > inCart && !s.ask
         return (
           <button key={s.variant_id} type="button" disabled={!can} onClick={() => cart.add(lineOf(item, s))}
-            title={can ? "Добавить 1 шт." : inCart ? "В корзине весь остаток" : "Нет в наличии"}
+            title={s.ask ? "Цена требует уточнения" : can ? "Добавить 1 шт." : inCart ? "В корзине весь остаток" : "Нет в наличии"}
             className={`relative rounded-lg border px-2 py-1 text-left font-mono text-[11px] leading-tight transition-colors disabled:cursor-not-allowed ${inCart ? "border-foreground bg-foreground text-background" : "border-line hover:border-foreground disabled:opacity-35"}`}>
             <span className="block">{s.size}</span>
             <span className={`block text-[10px] ${inCart ? "text-background/70" : "text-muted"}`}>{`${s.stock} шт`}</span>
@@ -45,6 +45,8 @@ function Prices({ item, pay }: { item: B2bItem; pay: Pay }) {
   const opt = pay === "cash" ? item.cash : item.transfer
   const old = oldPrice(item)
   const m = margin(item.retail, opt)
+  // Нет себестоимости для правила «себестоимость + %» — цену уточнит менеджер
+  if (item.ask) return <div className="flex flex-wrap items-baseline gap-x-2"><span className="text-[13px] text-muted">Требует уточнения</span><s className="font-mono text-[12px] text-muted">{rub(old)}</s></div>
   return (
     <div className="flex flex-wrap items-baseline gap-x-2">
       <span className="font-mono text-[15px] font-medium">{rub(opt)}</span>

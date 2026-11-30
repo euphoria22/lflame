@@ -123,6 +123,10 @@ export async function buildItems(container: MedusaContainer, partnerId: string, 
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}, ${v.size}: в наличии ${v.stock} шт.`)
     }
     const priced = forPartner(p, partnerId, rules, cfg, false, scope === "dropship").sizes.find((s) => s.variant_id === v.id)!
+    // Цена требует уточнения — партнёр заказать не может (менеджер в админке добавить может)
+    if (checkStock && (scope === "dropship" ? priced.drop_ask : priced.ask)) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}: цена требует уточнения — напишите менеджеру`)
+    }
     items.push({
       variant_id: v.id, product_id: p.id, handle: p.handle, title: p.title, brand: p.brand?.name ?? null, size: v.size, sku: v.sku,
       image: p.images[0] ?? null, qty, price: scope === "dropship" ? priced.drop! : priceFor(priced, payment), retail_price: v.retail,

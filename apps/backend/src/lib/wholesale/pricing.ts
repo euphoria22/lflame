@@ -11,7 +11,8 @@ export type Scope = "wholesale" | "dropship"
 export type PriceRule = { partner_id: string | null; brand: string | null; category: string | null; mode: RuleMode; value: number; scope?: Scope | null }
 export type PricingConfig = { transfer_pct: number; no_cost_discount_pct: number; rounding: number }
 export type Payment = "cash" | "transfer"
-export type WholesalePrice = { cash: number; transfer: number; rule: PriceRule | null; below_cost: boolean }
+/** ask — правило «себестоимость + %», а себестоимости нет: цену партнёру не показываем («требует уточнения») */
+export type WholesalePrice = { cash: number; transfer: number; rule: PriceRule | null; below_cost: boolean; ask: boolean }
 
 export const DEFAULT_RULE: PriceRule = { partner_id: null, brand: null, category: null, mode: "discount_retail", value: 30 }
 
@@ -54,7 +55,7 @@ export function wholesalePrice(
   if (input.retail > 0) base = Math.min(base, input.retail)
   const cash = up(base, cfg.rounding)
   const transfer = up(cash * (1 + cfg.transfer_pct / 100), cfg.rounding)
-  return { cash, transfer, rule: rule === DEFAULT_RULE ? null : rule, below_cost: belowCost }
+  return { cash, transfer, rule: rule === DEFAULT_RULE ? null : rule, below_cost: belowCost, ask: rule.mode === "markup_cost" && !cost }
 }
 
 export const priceFor = (p: { cash: number; transfer: number }, pay: Payment) => (pay === "transfer" ? p.transfer : p.cash)

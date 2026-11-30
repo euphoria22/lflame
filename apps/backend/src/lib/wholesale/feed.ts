@@ -25,7 +25,8 @@ async function rows(container: MedusaContainer, partner: PartnerRow): Promise<Ro
   const out: Row[] = []
   for (const p of base) {
     if (isHidden(p, hidden) || !p.images.length) continue
-    for (const size of forPartner(p, partner.id, rules, cfg, false, true).sizes) out.push({ p, size })
+    // Цена требует уточнения — в фид не отдаём (иначе у партнёра будет неверная закупочная)
+    for (const size of forPartner(p, partner.id, rules, cfg, false, true).sizes) if (!size.drop_ask) out.push({ p, size })
   }
   return out
 }
