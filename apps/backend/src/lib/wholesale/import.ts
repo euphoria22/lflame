@@ -9,16 +9,21 @@ import { wholesalePrice } from "./pricing"
 
 /**
  * Старые заказы партнёра из МоегоСклада → дроп-заказы на сайте, чтобы они были в расчётах и статистике.
- * Берём «Заказы покупателей» с каналом продаж партнёра за период. Цена в МС — то, что заплатил покупатель (розница);
- * цена партнёра считается по его правилу «только дроп» от этой розницы. Уже загруженные (по id заказа в МС) пропускаем.
+ * Берём «Заказы покупателей» с каналом продаж партнёра за период, а состав — по ОТГРУЗКАМ заказа:
+ * отгружено минус возвраты покупателя к этим отгрузкам (вернули одно худи из четырёх и дозаказали другой размер —
+ * в расчёте 3 + 1). Заказ без отгрузок (предзаказ в пути) — по позициям заказа, со статусом «принят».
+ * Цена в МС — то, что заплатил покупатель (розница); цена партнёра — по его правилу «только дроп» от этой розницы.
+ * Уже загруженные пропускаем, а с «обновить загруженные» — пересчитываем состав (номер и отметки расчёта остаются).
  * Загруженные заказы помечены imported: сайт их в МС не меняет и правки оттуда не забирает.
  */
+type Meta = { meta: { href: string } }
 type MsRow = { id: string; meta: { href: string }; name: string }
 type MsOrder = {
-  id: string; name: string; moment: string; sum: number; shippedSum?: number; applicable?: boolean; description?: string
-  agent?: { meta: { href: string } }
+  id: string; name: string; moment: string; sum: number; applicable?: boolean; description?: string
+  agent?: Meta; demands?: Meta[]
 }
-type MsPos = { quantity: number; price: number; discount?: number; assortment: { meta: { href: string } } }
+type MsDoc = { id: string; name: string; moment: string; applicable?: boolean; returns?: Meta[] }
+type MsPos = { quantity: number; price: number; discount?: number; assortment: Meta }
 type MsAgent = { name?: string; phone?: string; email?: string }
 
 const API = "https://api.moysklad.ru/api/remap/1.2"
@@ -26,12 +31,41 @@ const key = (href: string) => {
   const parts = href.split("?")[0].split("/")
   return `${parts[parts.length - 2]}:${parts[parts.length - 1]}`
 }
+const idOf = (m: Meta) => m.meta.href.split("?")[0].split("/").pop()!
 const byName = <T extends { name: string }>(rows: T[], name: string) => {
   const n = (x: string) => x.toLowerCase().replace(/\s+/g, "")
   return rows.find((r) => r.name === name) ?? rows.find((r) => n(r.name) === n(name))
 }
+/** Цена позиции с учётом скидки, ₽ */
+const unit = (pos: MsPos) => Math.round((pos.price / 100) * (1 - (pos.discount ?? 0) / 100) * 100) / 100
 
-export type ImportOptions = { from: string; to: string; deferred: boolean; settled: boolean }
+export type Line = { key: string; retail: number; qty: number; returned: number }
+
+/**
+ * Отгружено минус возвращено: строки по товару и цене. Возврат списывается сначала со строки той же цены,
+ * потом с любой строки того же товара. Возврат без отгрузки (чужой товар) пропускается.
+ */
+export function netLines(shipped: { key: string; retail: number; qty: number }[], returned: { key: string; retail: number; qty: number }[]): Line[] {
+  const lines: Line[] = []
+  for (const s of shipped) {
+    const same = lines.find((l) => l.key === s.key && l.retail === s.retail)
+    if (same) same.qty += s.qty
+    else lines.push({ key: s.key, retail: s.retail, qty: s.qty, returned: 0 })
+  }
+  for (const r of returned) {
+    let left = r.qty
+    const order = [...lines.filter((l) => l.key === r.key && l.retail === r.retail), ...lines.filter((l) => l.key === r.key && l.retail !== r.retail)]
+    for (const l of order) {
+      if (left <= 0) break
+      const take = Math.min(left, l.qty - l.returned)
+      l.returned += take
+      left -= take
+    }
+  }
+  return lines
+}
+
+export type ImportOptions = { from: string; to: string; deferred: boolean; settled: boolean; refresh?: boolean }
 
 export async function importPartnerOrders(container: MedusaContainer, partner: PartnerRow, o: ImportOptions) {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
@@ -45,51 +79,97 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
     order: "moment,asc",
   })
   const svc = ws(container)
-  const existing = new Set((await svc.listWholesaleOrders({ partner_id: partner.id }, { take: 100000, select: ["ms_order_id"] })).map((x) => x.ms_order_id).filter(Boolean))
-  const fresh = orders.filter((x) => !existing.has(x.id))
+  const mine = (await svc.listWholesaleOrders({ partner_id: partner.id }, { take: 100000, select: ["id", "ms_order_id", "imported", "settled_at", "paid_at", "history"] }))
+    .filter((x) => x.ms_order_id)
+  const byMsId = new Map(mine.map((x) => [x.ms_order_id as string, x]))
+  // Заказы, созданные на сайте, не трогаем никогда; загруженные — только с «обновить»
+  const todo = orders.filter((x) => { const ex = byMsId.get(x.id); return !ex || (o.refresh && ex.imported) })
 
   const [base, rules, cfg] = await Promise.all([loadWholesaleBase(container), rulesFor(container, partner.id), getConfig(container)])
   const byMs = new Map<string, { p: (typeof base)[number]; v: (typeof base)[number]["variants"][number] }>(base.flatMap((p) => p.variants.filter((v) => v.ms_id).map((v) => [`${v.ms_type}:${v.ms_id}`, { p, v }] as [string, { p: typeof p; v: typeof v }])))
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const agents = new Map<string, MsAgent>()
-  let created = 0, skippedEmpty = 0
-  for (const x of fresh) {
-    const positions = await ms.api.listAll<MsPos>(`entity/customerorder/${x.id}/positions`)
-    if (!positions.length) { skippedEmpty++; continue }
-    const items = positions.map((pos) => {
-      const k = key(pos.assortment.meta.href)
-      const hit = byMs.get(k)
-      // Цена в МС — с учётом скидки позиции; это розница, которую заплатил покупатель
-      const retail = Math.round((pos.price / 100) * (1 - (pos.discount ?? 0) / 100) * 100) / 100
+  const toRow = (pos: MsPos) => ({ key: key(pos.assortment.meta.href), retail: unit(pos), qty: Math.round(pos.quantity) })
+  let created = 0, updated = 0, skippedEmpty = 0, withReturns = 0, preorders = 0
+  for (const x of todo) {
+    // Отгрузки заказа (проведённые) и возвраты к ним
+    const demands: MsDoc[] = []
+    // В списке заказов ссылки на отгрузки обычно есть; если нет — читаем заказ целиком
+    const links = x.demands ?? (await ms.api.get<MsOrder>(`entity/customerorder/${x.id}`)).demands ?? []
+    for (const d of links) {
+      const doc = await ms.api.get<MsDoc>(`entity/demand/${idOf(d)}`)
+      if (doc.applicable !== false) demands.push(doc)
+    }
+    const shipped: ReturnType<typeof toRow>[] = []
+    const returned: ReturnType<typeof toRow>[] = []
+    let returnsCount = 0
+    for (const d of demands) {
+      shipped.push(...(await ms.api.listAll<MsPos>(`entity/demand/${d.id}/positions`)).map(toRow))
+      for (const r of d.returns ?? []) {
+        const doc = await ms.api.get<MsDoc>(`entity/salesreturn/${idOf(r)}`)
+        if (doc.applicable === false) continue
+        returnsCount++
+        returned.push(...(await ms.api.listAll<MsPos>(`entity/salesreturn/${doc.id}/positions`)).map(toRow))
+      }
+    }
+    const isShipped = demands.length > 0
+    // Без отгрузок — предзаказ: состав по позициям заказа
+    const lines = isShipped ? netLines(shipped, returned) : netLines((await ms.api.listAll<MsPos>(`entity/customerorder/${x.id}/positions`)).map(toRow), [])
+    if (!lines.length) { skippedEmpty++; continue }
+    if (returnsCount) withReturns++
+    if (!isShipped) preorders++
+
+    const items = lines.map((l) => {
+      const hit = byMs.get(l.key)
       const drop = hit
-        ? wholesalePrice({ retail, cost: hit.v.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null, preorder: hit.p.preorder }, partner.id, rules, cfg, "dropship").cash
-        : retail
+        ? wholesalePrice({ retail: l.retail, cost: hit.v.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null, preorder: hit.p.preorder }, partner.id, rules, cfg, "dropship").cash
+        : l.retail
       return {
         variant_id: hit?.v.id ?? null, product_id: hit?.p.id ?? null, handle: hit?.p.handle ?? null,
         title: hit?.p.title ?? "Позиция из МоегоСклада", brand: hit?.p.brand?.name ?? null, size: hit?.v.size ?? null,
-        sku: hit?.v.sku ?? null, image: hit?.p.images[0] ?? null, qty: Math.round(pos.quantity), price: drop, retail_price: retail, ms_assortment: k,
+        sku: hit?.v.sku ?? null, image: hit?.p.images[0] ?? null, qty: l.qty, returned_qty: l.returned, price: drop, retail_price: l.retail, ms_assortment: l.key,
       }
     })
+    const total = Math.round(items.reduce((a, i) => a + i.qty * i.price, 0) * 100) / 100
+    const returnedTotal = Math.round(items.reduce((a, i) => a + i.returned_qty * i.price, 0) * 100) / 100
+    const at = new Date(x.moment.replace(" ", "T"))
+    const shippedAt = isShipped ? new Date(demands.map((d) => d.moment).sort()[0].replace(" ", "T")) : null
+    const what = `${isShipped ? `отгрузок ${demands.length}` : "отгрузок нет — предзаказ"}${returnsCount ? `, возвратов ${returnsCount}` : ""}`
+    const money = {
+      status: (isShipped ? "shipped" : "approved") as "shipped" | "approved",
+      total, units: items.reduce((a, i) => a + i.qty - i.returned_qty, 0), returned_total: returnedTotal, shipped_at: shippedAt,
+    }
+
+    const ex = byMsId.get(x.id)
+    if (ex) {
+      // Пересчёт загруженного: состав и суммы заново, номер и отметки расчёта/оплаты — как были
+      const old = await svc.listWholesaleOrderItems({ order_id: ex.id }, { take: 10000, select: ["id"] })
+      if (old.length) await svc.deleteWholesaleOrderItems(old.map((i) => i.id))
+      await svc.updateWholesaleOrders({
+        id: ex.id, ...money,
+        history: [...((ex.history as unknown as unknown[]) ?? []), { at: new Date().toISOString(), who: "МойСклад", text: `Пересчитан по отгрузкам: ${what}` }] as never,
+      })
+      await svc.createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: ex.id })))
+      updated++
+      continue
+    }
     let agent: MsAgent = {}
     const aHref = x.agent?.meta.href
     if (aHref) {
       if (!agents.has(aHref)) agents.set(aHref, await ms.api.get<MsAgent>(`entity/counterparty/${aHref.split("/").pop()}`).catch(() => ({})))
       agent = agents.get(aHref)!
     }
-    const shipped = (x.shippedSum ?? 0) > 0
-    const at = new Date(x.moment.replace(" ", "T"))
     const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)
     const order = await svc.createWholesaleOrders({
-      number: next, partner_id: partner.id, kind: "dropship", status: shipped ? "shipped" : "approved", payment: "cash",
+      number: next, partner_id: partner.id, kind: "dropship", payment: "cash", ...money,
       comment: x.description?.slice(0, 2000) || null, partner_ref: x.name,
-      total: Math.round(items.reduce((a, i) => a + i.qty * i.price, 0) * 100) / 100, units: items.reduce((a, i) => a + i.qty, 0),
       recipient: { name: agent.name ?? "", phone: agent.phone ?? "", email: agent.email ?? null } as never, shipping: "own",
       deferred: o.deferred, from_site: o.deferred, imported: true, ms_order_id: x.id,
-      shipped_at: shipped ? at : null, paid_at: o.settled || !o.deferred ? at : null, settled_at: o.settled ? new Date() : null,
-      history: [{ at: new Date().toISOString(), who: "МойСклад", text: `Загружен из МоегоСклада: заказ ${x.name} от ${at.toLocaleDateString("ru-RU")}${o.settled ? ", уже рассчитан" : ""}` }] as never,
+      paid_at: o.settled || !o.deferred ? at : null, settled_at: o.settled && isShipped ? new Date() : null,
+      history: [{ at: new Date().toISOString(), who: "МойСклад", text: `Загружен из МоегоСклада: заказ ${x.name} от ${at.toLocaleDateString("ru-RU")} (${what})${o.settled && isShipped ? ", уже рассчитан" : ""}` }] as never,
     })
     await svc.createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
     created++
   }
-  return { found: orders.length, already: orders.length - fresh.length, created, empty: skippedEmpty, channel: channel.name }
+  return { found: orders.length, already: orders.length - todo.length, created, updated, empty: skippedEmpty, with_returns: withReturns, preorders, channel: channel.name }
 }
