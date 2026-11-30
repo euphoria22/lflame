@@ -43,6 +43,8 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Когда отправили (для взаиморасчёта за период) и когда заказ вошёл во взаимозачёт с партнёром */
   shipped_at: model.dateTime().nullable(),
   /** Распродажа: скидка покупателю от розницы, %; множитель депозита на момент заказа */
+  /** Без комиссии партнёру: он должен полную цену (ставится по условиям партнёра, можно поменять в заказе) */
+  no_commission: model.boolean().default(false),
   /** Загружен из МоегоСклада (старый заказ): сайт его в МС не меняет и правки оттуда не забирает */
   imported: model.boolean().default(false),
   sale_pct: model.float().nullable(),

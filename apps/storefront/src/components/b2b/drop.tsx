@@ -177,6 +177,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
                       {d.money.sale_pct !== null
                         ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет, на депозит +{rub(d.money.deposit)} после отправки</p>
+                        : d.money.commission === 0 && d.money.retail > 0
+                        ? <p className="mt-1">Без комиссии: {d.deferred ? "вы должны" : "покупатель платит"} полную цену {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}</p>
                         : d.deferred
                         ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
                         : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}

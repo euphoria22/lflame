@@ -30,7 +30,7 @@ const SALE_STEPS = [10, 15, 20, 25, 30]
 /** Цена со скидкой распродажи — как на сервере: от розницы, до 10 ₽ */
 const salePrice = (retail: number, pct: number) => Math.max(0, Math.round((retail * (1 - pct / 100)) / 10) * 10)
 
-export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; sale: boolean; depositK: number; start: string | null }) {
+export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK, siteNoCommission, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; sale: boolean; depositK: number; siteNoCommission: boolean; start: string | null }) {
   const router = useRouter()
   const first = start ? items.find((i) => i.handle === start) : undefined
   const [q, setQ] = useState(first ? first.title : "")
@@ -54,7 +54,9 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
   // Распродажа: скидка покупателю от розницы; null — обычная цена
   const [salePct, setSalePct] = useState<number | null>(null)
   const [custom, setCustom] = useState("")
-  const priceOf = (l: { price: number; retail: number }) => (salePct === null ? l.price : salePrice(Math.max(l.retail, l.price), salePct))
+  // Цена строки: распродажа — розница со скидкой; заказ с сайта «без комиссии» — полная розница; иначе — цена партнёра
+  const priceOf = (l: { price: number; retail: number }) =>
+    salePct !== null ? salePrice(Math.max(l.retail, l.price), salePct) : siteDeferred && fromSite && siteNoCommission ? Math.max(l.retail, l.price) : l.price
   const [comment, setComment] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -120,6 +122,10 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
   const retail = salePct === null ? lines.reduce((a, l) => a + l.qty * Math.max(l.retail, l.price), 0) : goods
   const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
   const deferred = !prepay || (siteDeferred && fromSite)
+  // Первый шаг «Откуда заказ» — если партнёру включены заказы с сайта
+  const off = siteDeferred && prepay ? 1 : 0
+  // Заказ с сайта у партнёра «без комиссии»: должен полную цену покупателя
+  const noCommission = siteDeferred && fromSite && siteNoCommission && salePct === null
 
   const submit = async () => {
     setError(null)
@@ -149,7 +155,20 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
         <h1 className="text-[24px] tracking-tight">Новый дроп-заказ</h1>
         <p className="mt-1 text-[13px] text-muted">Отправим вашему покупателю без чеков и упаковки Laflamme.</p>
 
-        <Section n={1} title="Товары">
+        {siteDeferred && prepay && (
+          <Section n={1} title="Откуда заказ">
+            <div className="grid gap-2 md:grid-cols-2">
+              {([[false, "Обычный заказ", "Покупатель оплатит заказ нам"], [true, "Заказ с вашего сайта", "Покупатель уже оплатил вам"]] as const).map(([v, t, d]) => (
+                <button key={t} type="button" onClick={() => setFromSite(v)} className={`rounded-xl border p-3 text-left ${fromSite === v ? "border-foreground" : "border-line hover:border-foreground/40"}`}>
+                  <span className="block text-[14px]">{t}</span>
+                  <span className="block text-[12px] text-muted">{d}</span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[12px] text-muted">{fromSite ? `Заказ уйдёт во взаимозачёт ${siteNoCommission ? "по полной цене, без комиссии" : "по вашей цене"}.` : "Ваша комиссия уйдёт во взаимозачёт."}</p>
+          </Section>
+        )}
+        <Section n={1 + off} title="Товары">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Бренд, название или артикул" className={field} />
           {found.length > 0 && (
             <div className="mt-2 divide-y divide-line rounded-xl border border-line">
@@ -195,7 +214,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
           )}
         </Section>
 
-        <Section n={2} title="Получатель">
+        <Section n={2 + off} title="Получатель">
           <div className="grid gap-3 md:grid-cols-3">
             <input value={rcp.name} onChange={(e) => setRcp({ ...rcp, name: e.target.value })} placeholder="Имя и фамилия" autoComplete="off" className={field} />
             <input value={rcp.phone} onChange={(e) => setRcp({ ...rcp, phone: e.target.value })} placeholder="Телефон" inputMode="tel" autoComplete="off" className={field} />
@@ -203,7 +222,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
           </div>
         </Section>
 
-        <Section n={3} title="Отправка">
+        <Section n={3 + off} title="Отправка">
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setShipping("own")} className={choice(shipping === "own")}>Моя накладная</button>
             {cdek && <button type="button" onClick={() => setShipping("cdek")} className={choice(shipping === "cdek")}>СДЭК от магазина</button>}
@@ -261,7 +280,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
         </Section>
 
         {sale && (
-          <Section n={4} title="Цена">
+          <Section n={4 + off} title="Цена">
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => { setSalePct(null); setCustom("") }} className={choice(salePct === null, true)}>Обычная</button>
               {SALE_STEPS.map((p) => <button key={p} type="button" onClick={() => { setSalePct(p); setCustom("") }} className={choice(salePct === p && !custom, true)}>Распродажа −{p}%</button>)}
@@ -273,13 +292,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
           </Section>
         )}
 
-        <Section n={sale ? 5 : 4} title="Для себя">
-          {siteDeferred && prepay && (
-            <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3">
-              <input type="checkbox" checked={fromSite} onChange={(e) => setFromSite(e.target.checked)} className="mt-1 accent-black" />
-              <span><span className="block text-[14px]">Заказ с сайта</span><span className="block text-[12px] text-muted">Покупатель уже заплатил вам — заказ уйдёт во взаимозачёт по вашей цене. Без галочки покупатель платит нам розницу, а ваша комиссия — во взаимозачёт</span></span>
-            </label>
-          )}
+        <Section n={(sale ? 5 : 4) + off} title="Для себя">
           <div className="grid gap-3 md:grid-cols-[200px_minmax(0,1fr)]">
             <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Номер заказа у вас" className={field} />
             <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Комментарий менеджеру" className={field} />
@@ -296,6 +309,13 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
               <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>{deferred ? "Во взаимозачёт" : "Покупатель платит"}</dt><dd className="font-mono">{rub(goods + ship)}</dd></div>
               <div className="flex justify-between text-[14px]"><dt className="text-muted">Комиссия</dt><dd className="font-mono">нет</dd></div>
               <div className="flex justify-between text-[14px]"><dt className="text-muted">На депозит после отправки</dt><dd className="font-mono">+{rub(goods * depositK)}</dd></div>
+            </dl>
+          ) : noCommission ? (
+            <dl className="space-y-2 text-[14px]">
+              <div className="flex justify-between"><dt className="text-muted">Полная цена, {lines.reduce((a, l) => a + l.qty, 0)} шт</dt><dd className="font-mono">{rub(retail)}</dd></div>
+              {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
+              <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>Во взаимозачёт</dt><dd className="font-mono">{rub(retail + ship)}</dd></div>
+              <div className="flex justify-between text-[14px]"><dt className="text-muted">Комиссия</dt><dd className="font-mono">нет</dd></div>
             </dl>
           ) : deferred ? (
             <dl className="space-y-2 text-[14px]">

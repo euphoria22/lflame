@@ -30,6 +30,8 @@ const WholesalePartner = model.define("wholesale_partner", {
   drop_auto: model.boolean().default(false),
   /** В заказе есть галочка «Заказ с сайта»: такие заказы — с отсрочкой (drop_days), остальные — по предоплате */
   drop_site_deferred: model.boolean().default(false),
+  /** Заказы с сайта без комиссии: партнёр должен полную цену, которую заплатил покупатель (а не свою цену дропа) */
+  site_no_commission: model.boolean().default(false),
   /** Заказы по распродаже (скидка покупателю 10–30% или своя): без комиссии партнёру, но с пополнением депозита на выкуп */
   sale_enabled: model.boolean().default(false),
   /** Пополнение депозита с заказа по распродаже: сумма заказа × этот множитель */

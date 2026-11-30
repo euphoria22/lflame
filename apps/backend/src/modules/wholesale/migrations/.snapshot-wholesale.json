@@ -1265,6 +1265,22 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "no_commission": {
+          "name": "no_commission",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
         "imported": {
           "name": "imported",
           "type": "boolean",
@@ -2082,6 +2098,22 @@
         },
         "drop_site_deferred": {
           "name": "drop_site_deferred",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
+        "site_no_commission": {
+          "name": "site_no_commission",
           "type": "boolean",
           "unsigned": false,
           "autoincrement": false,

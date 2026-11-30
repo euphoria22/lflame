@@ -33,7 +33,7 @@ export type OrderRow = {
   kind: "wholesale" | "dropship"; recipient: Record<string, unknown> | null; shipping: "own" | "cdek" | null; partner_ref: string | null
   delivery_cost: number; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
   returned_total: number; refunded_at: Date | null; deferred: boolean; from_site: boolean
-  shipped_at: Date | null; settled_at: Date | null; sale_pct: number | null; deposit_k: number | null; imported: boolean
+  shipped_at: Date | null; settled_at: Date | null; sale_pct: number | null; deposit_k: number | null; imported: boolean; no_commission: boolean
 }
 /** Шаги дроп-заказа для партнёра */
 export const DROP_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -45,7 +45,7 @@ const adminUrl = (id: string) => `${(process.env.MEDUSA_BACKEND_URL || "http://l
 
 /** Подробное сообщение о заказе в Telegram: партнёр, условия, состав с ценами, суммы, получатель */
 export function orderMessage(
-  o: Pick<OrderRow, "number" | "kind" | "payment" | "comment" | "recipient" | "shipping" | "partner_ref" | "delivery_cost" | "deferred" | "from_site" | "sale_pct" | "deposit_k"> & { id: string },
+  o: Pick<OrderRow, "number" | "kind" | "payment" | "comment" | "recipient" | "shipping" | "partner_ref" | "delivery_cost" | "deferred" | "from_site" | "sale_pct" | "deposit_k" | "no_commission"> & { id: string },
   items: { title: string; brand: string | null; size: string | null; qty: number; price: number; retail_price: number | null; returned_qty?: number }[],
   p: PartnerRow, extra: (string | null)[] = [],
 ) {
@@ -77,13 +77,16 @@ export function orderMessage(
 }
 
 /** Деньги дроп-заказа для сообщения: кто сколько платит */
-function dropMoneyLines(o: Pick<OrderRow, "deferred" | "delivery_cost" | "sale_pct" | "deposit_k">, items: { qty: number; price: number; retail_price: number | null; returned_qty?: number }[]) {
+function dropMoneyLines(o: Pick<OrderRow, "deferred" | "delivery_cost" | "sale_pct" | "deposit_k" | "no_commission">, items: { qty: number; price: number; retail_price: number | null; returned_qty?: number }[]) {
   const m = orderMoney(o, items.map((i) => ({ ...i, returned_qty: i.returned_qty ?? 0 })))
   if (m.sale_pct !== null) {
     return [
       `Распродажа −${m.sale_pct}%: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} ${rub(m.due)}${m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}`,
       `Комиссии нет · депозит партнёра +${rub(m.deposit)} (× ${o.deposit_k ?? 2}) после отправки`,
     ]
+  }
+  if (o.no_commission) {
+    return [`Без комиссии: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} полную цену ${rub(m.due)}${m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}`]
   }
   return o.deferred
     ? [`Партнёр должен во взаимозачёт: ${rub(m.due)}${m.delivery ? ` (его цена ${rub(m.drop)} + СДЭК ${rub(m.delivery)})` : " (его цена)"}`]
@@ -261,6 +264,16 @@ export async function setPaid(container: MedusaContainer, id: string, paid: bool
   const status = paid && ["new", "approved", "confirmed"].includes(order.status) ? "paid" : !paid && order.status === "paid" ? "approved" : order.status
   await ws(container).updateWholesaleOrders({ id, paid_at: paid ? new Date() : null, status, history: note(order, who, paid ? "Оплата получена" : "Отметка об оплате снята") })
   if (status !== order.status && order.ms_order_id) await pushOrderToMs(container, id)
+  return orderWithItems(container, id)
+}
+
+/** Дроп: с комиссией партнёру или без — пока заказ не закрыт взаимозачётом */
+export async function setNoCommission(container: MedusaContainer, id: string, no: boolean, who: string) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  if (cur.order.settled_at) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже во взаимозачёте")
+  if (cur.order.sale_pct !== null) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "По распродаже комиссии и так нет")
+  await ws(container).updateWholesaleOrders({ id, no_commission: no, history: note(cur.order, who, no ? "Без комиссии партнёру: он должен полную цену" : "С комиссией партнёру") })
   return orderWithItems(container, id)
 }
 
