@@ -8,7 +8,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const partners = await ws(req.scope).listWholesalePartners({}, { take: 2000, order: { created_at: "DESC" } })
   const pg = req.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const stats = new Map(((await pg.raw(
-    `select partner_id, count(*)::int as orders, coalesce(sum(total) filter (where status in ('paid', 'shipped')), 0)::float as paid
+    `select partner_id, count(*)::int as orders, coalesce(sum(total - returned_total) filter (where status in ('paid', 'shipped')), 0)::float as paid
      from wholesale_order where deleted_at is null and status <> 'canceled' group by partner_id`
   )).rows as { partner_id: string; orders: number; paid: number }[]).map((r) => [r.partner_id, r]))
   const order = { pending: 0, approved: 1, blocked: 2, rejected: 3 } as Record<string, number>

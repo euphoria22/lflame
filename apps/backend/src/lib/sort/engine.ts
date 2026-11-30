@@ -142,11 +142,24 @@ export function parseWarmth(raw: string | null | undefined): Warmth | null {
   return null
 }
 
-/** Закупочные цены и коллекции из МС (раз в сутки перед пересчётом). МС недоступен — остаются прежние */
+/** Себестоимость товара из МС: графа «Себестоимость» отчёта об остатках (средняя по приходам), по модели целиком */
+async function msCostByProduct(ms: MoyskladModuleService): Promise<Map<string, number>> {
+  const rows = await ms.api.listAll<{ meta?: { href?: string }; price?: number }>("report/stock/all", { groupBy: "product", stockMode: "all" })
+  const out = new Map<string, number>()
+  for (const r of rows) {
+    const id = r.meta?.href?.split("?")[0].split("/").pop()
+    if (id && r.price && r.price > 0) out.set(id, Math.round(r.price) / 100)
+  }
+  return out
+}
+
+/** Себестоимость и коллекции из МС (раз в сутки перед пересчётом). МС недоступен — остаются прежние */
 export async function refreshCardData(container: MedusaContainer): Promise<{ products: number; with_cost: number; with_collection: number; with_warmth: number } | null> {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   if (!ms.api.isConfigured()) return null
   const all = await ms.api.listAll<MsProduct>("entity/product")
+  // Отчёт об остатках недоступен — не пересчитываем: прежняя себестоимость остаётся
+  const selfCost = await msCostByProduct(ms)
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({ entity: "product", fields: ["id", "external_id"], pagination: { take: 100000 } })
   const byExternal = new Map((data as { id: string; external_id?: string | null }[]).filter((p) => p.external_id).map((p) => [p.external_id!, p.id]))
@@ -158,7 +171,7 @@ export async function refreshCardData(container: MedusaContainer): Promise<{ pro
     const id = byExternal.get(p.id)
     if (!id) continue
     const row = {
-      cost_price: p.buyPrice?.value ? Math.round(p.buyPrice.value) / 100 : null,
+      cost_price: selfCost.get(p.id) ?? null,
       collection: attrValue(p.attributes?.find((a) => sameName(a.name, collectionAttr()))?.value),
       warmth: parseWarmth(attrValue(p.attributes?.find((a) => sameName(a.name, warmthAttr()))?.value)),
     }

@@ -63,7 +63,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
                   <th className="px-3 py-2 font-normal">Размер</th>
                   <th className="px-3 py-2 text-right font-normal">Остаток</th>
                   <th className="px-3 py-2 text-right font-normal">Розница</th>
-                  <th className="px-3 py-2 text-right font-normal">{cart.pay === "cash" ? "Опт, наличными" : "Опт, переводом"}</th>
+                  <th className="px-3 py-2 text-right font-normal">{cart.pay === "cash" ? "Опт, физлицо" : "Опт, юрлицо"}</th>
                   {drop && <th className="px-3 py-2 text-right font-normal">Дроп</th>}
                   <th className="px-3 py-2 text-right font-normal">Кол-во</th>
                 </tr>

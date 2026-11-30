@@ -23,14 +23,14 @@ const typeOf = (href?: string) => href?.split("?")[0].split("/").slice(-2, -1)[0
 type MsRow = { id: string; meta: { href: string }; name: string; updated?: string }
 type MsPosition = { quantity: number; price: number; reserve?: number; assortment: { meta: { href: string; type?: string }; name?: string; code?: string; article?: string } }
 
-const PAY = { cash: "наличные (без наценки)", transfer: "перевод на счёт юрлица" }
+const PAY = { cash: "физлицо (без наценки)", transfer: "юрлицо, перевод на счёт" }
 
 function byName<T extends { name: string }>(rows: T[], name: string): T | undefined {
   const n = (x: string) => x.toLowerCase().replace(/\s+/g, "")
   return rows.find((r) => r.name === name) ?? rows.find((r) => n(r.name).includes(n(name)))
 }
 
-function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[]) {
+function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[], items: OrderItemRow[] = []) {
   if (o.kind === "dropship") {
     const r = (o.recipient ?? {}) as { name?: string; phone?: string; email?: string | null; city?: string; delivery?: string; pvz_code?: string | null; pvz_address?: string | null; address?: string | null }
     return [
@@ -44,6 +44,7 @@ function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[]) {
         : "Доставка: накладная партнёра (файл в админке сайта)",
       "Без чека и фирменной упаковки LAFLAMME",
       o.comment ? `Комментарий партнёра: ${o.comment}` : null,
+      returns(o, items),
       ...missing.map((i) => `НЕТ В МС: ${i.title} ${i.size ?? ""} × ${i.qty} по ${i.price} ₽`),
     ].filter(Boolean).join("\n")
   }
@@ -53,8 +54,16 @@ function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[]) {
     `Партнёр: ${p.company}${p.inn ? `, ИНН ${p.inn}` : ""}; ${p.contact_name}, ${p.phone}, ${p.email}; ${p.city}`,
     `Оплата: ${PAY[o.payment]}`,
     o.comment ? `Комментарий партнёра: ${o.comment}` : null,
+    returns(o, items),
     ...missing.map((i) => `НЕТ В МС: ${i.title} ${i.size ?? ""} × ${i.qty} по ${i.price} ₽`),
   ].filter(Boolean).join("\n")
+}
+
+/** Строка о возвратах для комментария заказа в МС */
+function returns(o: OrderRow, items: OrderItemRow[]) {
+  const back = items.filter((i) => i.returned_qty > 0)
+  if (!back.length) return null
+  return `ВОЗВРАТ на ${o.returned_total} ₽: ${back.map((i) => `${i.title} ${i.size ?? ""} × ${i.returned_qty}`).join("; ")}${o.refunded_at ? " — деньги партнёру вернули" : ""}`
 }
 
 async function counterparty(ms: MoyskladModuleService, container: MedusaContainer, p: PartnerRow): Promise<string> {
@@ -98,7 +107,7 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
       const [type, id] = i.ms_assortment!.split(":")
       return { quantity: i.qty, price: Math.round(i.price * 100), discount: 0, reserve: reserve ? i.qty : 0, assortment: meta(type, id) }
     })
-    const desc = description(order, partner, items.filter((i) => !i.ms_assortment))
+    const desc = description(order, partner, items.filter((i) => !i.ms_assortment), items)
     // Канал продаж «Опт» (MOYSKLAD_WHOLESALE_CHANNEL): ставим и при создании, и при каждом обновлении
     // Дроп-заказы — канал партнёра (например «Neylonov»), если задан в его карточке; иначе по названию партнёра
     const channelName = order.kind === "dropship" ? (partner.ms_channel?.trim() || partner.company) : (process.env.MOYSKLAD_WHOLESALE_CHANNEL || "Опт")

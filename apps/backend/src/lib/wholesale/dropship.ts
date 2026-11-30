@@ -58,8 +58,8 @@ export async function quoteDrop(items: { title: string; qty: number }[], r: Pick
 export async function dropDebt(container: MedusaContainer, partnerId: string): Promise<{ total: number; overdue: number }> {
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const row = (await pg.raw(
-    `select coalesce(sum(total + delivery_cost), 0)::float as total,
-            coalesce(sum(total + delivery_cost) filter (where due_at is not null and due_at < now()), 0)::float as overdue
+    `select coalesce(sum(total + delivery_cost - returned_total), 0)::float as total,
+            coalesce(sum(total + delivery_cost - returned_total) filter (where due_at is not null and due_at < now()), 0)::float as overdue
      from wholesale_order where deleted_at is null and kind = 'dropship' and status <> 'canceled' and paid_at is null and partner_id = ?`,
     [partnerId],
   )).rows[0] as { total: number; overdue: number }

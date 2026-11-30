@@ -18,7 +18,9 @@ export type B2bDropInfo = {
 export type B2bOrder = {
   id: string; number: number; kind: "wholesale" | "dropship"; drop?: B2bDropInfo; status: string; status_label: string; payment: "cash" | "transfer"; payment_label: string
   comment: string | null; total: number; units: number; created_at: string; updated_at: string
-  items: { title: string; brand: string | null; size: string | null; handle: string | null; image: string | null; qty: number; price: number; retail_price: number | null }[]
+  /** Возвраты: на сколько вернули товара; когда партнёру вернули деньги */
+  returned_total: number; refunded_at: string | null
+  items: { title: string; brand: string | null; size: string | null; handle: string | null; image: string | null; qty: number; price: number; retail_price: number | null; returned_qty: number }[]
 }
 /** Строка корзины: цены — для подсказки, итог пересчитывает сервер */
 export type B2bLine = { variant_id: string; handle: string; title: string; brand: string | null; size: string; image: string | null; qty: number; stock: number; preorder: boolean; cash: number; transfer: number; retail: number; old?: number | null }
