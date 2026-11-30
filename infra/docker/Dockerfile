@@ -72,7 +72,10 @@ RUN echo "build $BUILD_ID" && npm run build -w @lflame/storefront
 
 FROM node:22-alpine AS storefront
 WORKDIR /repo
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PAYLOAD_TELEMETRY_DISABLED=1
+# Номер сборки нужен и при запуске: next.config.ts читает его снова (deploymentId). Без него страницы, собранные заранее,
+# и страницы, собранные на лету, ссылаются на разные версии скриптов — и страница не оживает (кнопки не работают)
+ARG BUILD_ID
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PAYLOAD_TELEMETRY_DISABLED=1 BUILD_ID=$BUILD_ID
 COPY --from=storefront-build --chown=node:node /repo /repo
 # Папка готовых копий фото (WebP разных размеров) — отдельный том, переживает выкладки (docker-compose.prod.yml)
 RUN mkdir -p apps/storefront/.next/cache/images && chown -R node:node apps/storefront/.next/cache
