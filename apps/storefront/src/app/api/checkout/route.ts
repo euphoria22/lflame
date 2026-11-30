@@ -12,6 +12,16 @@ import { cartRequest, getAuthToken, retrieveCart, setCartId, storeFetch, syncLoy
  * онлайн через Т-Кассу (pp_tbank_tbank) или частями — Яндекс Сплит (pp_yandex_split) — возвращаем ссылку на платёжную форму,
  * заказ создаётся после оплаты (/checkout/paid или уведомление Т-Кассы в Medusa).
  */
+function affiliateRef(req: NextRequest): { affiliate_ref?: { code: string; sub: string; at: number } } {
+  try {
+    const v = JSON.parse(req.cookies.get("lf_ref")?.value ?? "null") as { code?: unknown; sub?: unknown; at?: unknown } | null
+    if (!v || typeof v.code !== "string" || !/^[a-z0-9-]{1,40}$/.test(v.code)) return {}
+    return { affiliate_ref: { code: v.code, sub: typeof v.sub === "string" ? v.sub.slice(0, 40) : "", at: Number(v.at) || Date.now() } }
+  } catch {
+    return {}
+  }
+}
+
 export async function POST(req: NextRequest) {
   const input = (await req.json().catch(() => ({}))) as Partial<CheckoutInput> & { delivery?: Partial<DeliveryChoice>; payment?: PaymentMethod }
   const errors = validateCheckout(input)
@@ -78,6 +88,8 @@ export async function POST(req: NextRequest) {
       metadata: {
         // Код подарочной карты и промокод уже лежат в metadata корзины — сохраняем
         ...(cart.metadata ?? {}),
+        // Партнёрская программа: по чьей ссылке пришёл покупатель (cookie из /r/<код>)
+        ...affiliateRef(req),
         comment: input.comment?.trim().slice(0, 1000) || null,
         // ТЗ, п. 6.4, 8.7: отдельное согласие на обработку ПД и на рассылки — с датой
         pd_consent_at: new Date().toISOString(),

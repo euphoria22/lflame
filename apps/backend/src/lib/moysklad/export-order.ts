@@ -120,7 +120,9 @@ export async function exportOrderToMoysklad(container: MedusaContainer, orderId:
       `Оплата: ${order.metadata?.payment_method === "gift" ? "полностью подарочной картой" : order.metadata?.payment_method === "split" ? "Яндекс Сплит, оплачен" : order.metadata?.payment_method === "tbank" ? "онлайн (Т-Касса), оплачен" : order.metadata?.payment_method === "cod" ? "при получении" : "предоплата по ссылке — ждёт оплаты"}${(order.credit_lines ?? []).some((l) => l.reference === "gift_card") && order.metadata?.payment_method !== "gift" ? " (остаток после карты)" : ""}`,
       a?.address_1 && !a.address_1.startsWith("Самовывоз") ? `Адрес: ${a.city ?? ""}, ${a.address_1}` : null,
       order.metadata?.comment ? `Комментарий покупателя: ${order.metadata.comment}` : null,
-      order.metadata?.promo_code && (order.items ?? []).some((i) => i.adjustments?.length) ? `Промокод: ${order.metadata.promo_code}` : null,
+      order.metadata?.promo_code ? `Промокод: ${order.metadata.promo_code}` : null,
+      // Партнёрская программа: покупатель пришёл по ссылке партнёра
+      (order.metadata?.affiliate_ref as { code?: string } | undefined)?.code ? `Партнёрская ссылка: ${(order.metadata!.affiliate_ref as { code: string }).code}` : null,
       ...(order.items ?? []).filter((i) => i.variant?.product?.metadata?.preorder).map((i) => `ПРЕДЗАКАЗ: ${i.product_title ?? i.title} (${i.variant_title ?? ""})`),
     ].filter(Boolean).join("\n")
 

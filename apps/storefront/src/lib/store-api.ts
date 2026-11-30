@@ -45,7 +45,7 @@ type MedusaCart = {
   item_subtotal?: number
   discount_total?: number
   shipping_total: number
-  metadata?: { promo_code?: string | null } | null
+  metadata?: { promo_code?: string | null; promo_note?: string | null } | null
   promotions?: { code: string | null }[]
   completed_at?: string | null
   items?: {
@@ -59,7 +59,7 @@ type MedusaCart = {
     quantity: number
     unit_price: number
     total: number
-    metadata?: { loyalty?: { level: string; pct: number; base: number } | null; compare_at?: number | null } | null
+    metadata?: { loyalty?: { level: string; pct: number; base: number } | null; promo?: { level: string; pct: number; base: number } | null; compare_at?: number | null } | null
     adjustments?: { code?: string | null; amount?: unknown }[] | null
   }[]
 }
@@ -76,7 +76,7 @@ export function toCart(c: MedusaCart): Cart {
       quantity: i.quantity,
       unit_price: Number(i.unit_price),
       total: Number(i.total),
-      base_price: i.metadata?.loyalty?.base ?? null,
+      base_price: i.metadata?.loyalty?.base ?? i.metadata?.promo?.base ?? null,
       compare_at: i.metadata?.compare_at ?? null,
     }))
     .sort((a, b) => a.title.localeCompare(b.title))
@@ -110,6 +110,13 @@ function autoOf(c: MedusaCart): Cart["auto"] {
 function promoOf(c: MedusaCart): Cart["promo"] {
   const code = c.metadata?.promo_code
   if (!code) return null
+  // Промокод партнёра — скидка ценой строки (как скидка уровня), отметка в metadata.promo
+  const partner = (c.items ?? []).filter((i) => i.metadata?.promo)
+  if (partner.length) {
+    const saved = partner.reduce((s, i) => s + (i.metadata!.promo!.base - Number(i.unit_price)) * i.quantity, 0)
+    return { code, applied: true, saved: Math.round(saved), note: null }
+  }
+  if (c.metadata?.promo_note) return { code, applied: false, saved: 0, note: c.metadata.promo_note }
   const applied = (c.promotions ?? []).some((p) => p.code?.toUpperCase() === code.toUpperCase())
   return applied
     ? { code, applied, saved: Math.round(adjustments(c, false)), note: null }

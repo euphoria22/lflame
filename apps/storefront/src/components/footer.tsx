@@ -76,6 +76,7 @@ export async function Footer() {
           <ul className={col}>
             <li><Link href={routes.blog()}>Блог</Link></li>
             <li><Link href={routes.page("about")}>О магазине</Link></li>
+            <li><Link href="/partner">Партнёрская программа</Link></li>
             <li><Link href={routes.page("offer")}>Публичная оферта</Link></li>
             <li><Link href={routes.page("privacy")}>Политика конфиденциальности</Link></li>
           </ul>

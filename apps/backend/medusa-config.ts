@@ -136,6 +136,7 @@ module.exports = defineConfig({
     { resolve: "./src/modules/sort" },
     { resolve: "./src/modules/site-stats" },
     { resolve: "./src/modules/wholesale" },
+    { resolve: "./src/modules/affiliate" },
     { resolve: "./src/modules/merch" },
     {
       // Оплата (ТЗ, п. 5.4): при получении (системный провайдер) и онлайн через Т-Кассу

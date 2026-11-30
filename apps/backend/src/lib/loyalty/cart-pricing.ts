@@ -1,6 +1,7 @@
 import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules, PromotionActions } from "@medusajs/framework/utils"
 import { updateCartPromotionsWorkflow } from "@medusajs/medusa/core-flows"
+import { getSettings as affiliateSettings, partnerByPromo } from "../affiliate/core"
 import { applyCartLoyalty, CartLoyalty } from "./cart"
 
 export type CartPromo = { code: string; applied: boolean; saved: number; note: string | null } | null
@@ -24,9 +25,9 @@ async function setPromotions(c: MedusaContainer, cartId: string, codes: string[]
   await updateCartPromotionsWorkflow(c).run({ input: { cart_id: cartId, promo_codes: codes, action: PromotionActions.REPLACE } })
 }
 
-async function setCode(c: MedusaContainer, cart: CartRow, code: string | null) {
-  if ((cart.metadata?.promo_code ?? null) === code) return
-  await c.resolve(Modules.CART).updateCarts(cart.id, { metadata: { ...(cart.metadata ?? {}), promo_code: code } })
+async function setCode(c: MedusaContainer, cart: CartRow, code: string | null, note: string | null = null) {
+  if ((cart.metadata?.promo_code ?? null) === code && (cart.metadata?.promo_note ?? null) === note) return
+  await c.resolve(Modules.CART).updateCarts(cart.id, { metadata: { ...(cart.metadata ?? {}), promo_code: code, promo_note: note } })
 }
 
 /**
@@ -44,6 +45,25 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
     if (active.length) await setPromotions(c, cartId, [])
     await setCode(c, cart, null)
     return { loyalty: await applyCartLoyalty(c, cartId, customerId), promo: null }
+  }
+
+  // Промокод партнёра (партнёрская программа): скидка ценой строки, как скидка уровня; не на аутлет; с Club не суммируется
+  const partner = await partnerByPromo(c, wanted)
+  if (partner) {
+    const pct = (await affiliateSettings(c)).promo_pct
+    if (active.length) await setPromotions(c, cartId, [])
+    const club = (await applyCartLoyalty(c, cartId, customerId, { dryRun: true }))?.saved ?? 0
+    const promo = pct > 0 ? (await applyCartLoyalty(c, cartId, customerId, { dryRun: true, force: { pct, code: wanted } }))?.saved ?? 0 : 0
+    // Код помним в любом случае: по нему заказ засчитается партнёру
+    if (club > promo || promo <= 0) {
+      const note = club > promo ? "Скидка Laflamme Club выгоднее — применили её. Промокод и скидка не суммируются." : "Скидка по промокоду не действует на эти товары"
+      await setCode(c, cart, wanted, note)
+      const loyalty = await applyCartLoyalty(c, cartId, customerId)
+      return { loyalty, promo: { code: wanted, applied: false, saved: promo, note } }
+    }
+    await setCode(c, cart, wanted)
+    await applyCartLoyalty(c, cartId, customerId, { force: { pct, code: wanted } })
+    return { loyalty: null, promo: { code: wanted, applied: true, saved: Math.round(promo), note: null } }
   }
 
   // Сколько дала бы скидка уровня (без изменений в корзине)
