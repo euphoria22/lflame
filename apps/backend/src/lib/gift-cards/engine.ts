@@ -9,6 +9,7 @@ import { kopecks, TbankConfig, tbankCall } from "../payments/tbank-client"
 import { getShopSettings } from "../settings/shop-settings"
 import { giftCardBuyerMail, giftCardMail } from "./mails"
 import { qrPng } from "./qr"
+import { isValidEmail } from "../notify/email-check"
 import { amountAllowed, applicable, expiresAt, formatCode, looksLikeCode, newCode, normalizeCode, usable } from "./rules"
 
 /**
@@ -103,7 +104,6 @@ export type PurchaseInput = {
 }
 
 const clean = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n)
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 /** День отправки → 10:00 по Омску этого дня (UTC+6) */
 export function sendAtFor(day: string | null | undefined, now = new Date()): Date | null {
@@ -133,9 +133,9 @@ export async function startPurchase(c: MedusaContainer, input: PurchaseInput): P
   const amount = Math.round(Number(input.amount))
   if (!amountAllowed(amount, s)) throw new MedusaError(MedusaError.Types.INVALID_DATA, `Сумма — от ${rub(s.min)} до ${rub(s.max)}`)
   const buyerEmail = clean(input.buyer?.email, 200).toLowerCase()
-  if (!clean(input.buyer?.name, 100) || !EMAIL.test(buyerEmail)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите ваше имя и email")
+  if (!clean(input.buyer?.name, 100) || !isValidEmail(buyerEmail)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите ваше имя и email")
   const recipientEmail = input.recipient ? clean(input.recipient.email, 200).toLowerCase() : null
-  if (input.recipient && !EMAIL.test(recipientEmail ?? "")) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите email получателя")
+  if (input.recipient && !isValidEmail(recipientEmail ?? "")) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите email получателя")
   const cfg = tbankConfig()
 
   const card = (await svc(c).createGiftCards({
@@ -224,7 +224,7 @@ export async function issueManual(c: MedusaContainer, input: { amount: number; e
   const amount = Math.round(Number(input.amount))
   if (!(amount >= 100 && amount <= 500000)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Сумма — от 100 до 500 000 ₽")
   const email = clean(input.email, 200).toLowerCase() || null
-  if (email && !EMAIL.test(email)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Неверный email")
+  if (email && !isValidEmail(email)) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Неверный email")
   const card = (await svc(c).createGiftCards({
     code: await uniqueCode(c), amount, balance: 0, status: "pending", source: "admin",
     buyer_name: clean(input.name, 100) || null, buyer_email: email, message: clean(input.message, 500) || null,

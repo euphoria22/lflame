@@ -2,12 +2,14 @@
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
+import { useHoneypot } from "./honeypot"
 import { EmailHint } from "./email-hint"
 
 type Settings = { enabled: boolean; discount_pct: number }
 
 /** Подписка на новости в подвале: письмо с одноразовым промокодом (скидка — из админки, «Рассылка»). */
 export function NewsletterForm() {
+  const bot = useHoneypot()
   const [cfg, setCfg] = useState<Settings | null>(null)
   const [email, setEmail] = useState("")
   const [state, setState] = useState<"idle" | "sending" | "done">("idle")
@@ -24,7 +26,7 @@ export function NewsletterForm() {
     setError(null)
     setState("sending")
     try {
-      const r = await fetch("/api/newsletter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) })
+      const r = await fetch("/api/newsletter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email , ...bot.extra() }) })
       const d = (await r.json()) as { status?: string; promo?: boolean; error?: string }
       if (!r.ok) throw new Error(d.error ?? "Не получилось")
       setResult({ status: d.status ?? "subscribed", promo: !!d.promo })
@@ -51,6 +53,7 @@ export function NewsletterForm() {
         </p>
       ) : (
         <form onSubmit={submit}>
+        {bot.field}
           <div className="flex gap-2">
             <input type="email" required inputMode="email" autoComplete="email" placeholder="Email" aria-label="Email для подписки" value={email} onChange={(e) => setEmail(e.target.value)}
               className="h-11 min-w-0 flex-1 rounded-full border border-line bg-background px-4 text-[13px] outline-none focus:border-foreground" />

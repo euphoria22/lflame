@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { EmailHint } from "./email-hint"
+import { useHoneypot } from "./honeypot"
 
 let meReq: Promise<string> | null = null
 /** Email вошедшего покупателя — чтобы не вводить его заново. */
@@ -9,6 +10,7 @@ const myEmail = () => (meReq ??= fetch("/api/account/me").then((r) => (r.ok ? r.
 
 /** «Сообщить о поступлении» для закончившегося размера (ТЗ, п. 6.3). */
 export function RestockForm({ variantId, size }: { variantId: string; size: string }) {
+  const bot = useHoneypot()
   const [email, setEmail] = useState("")
   const [state, setState] = useState<"idle" | "sending" | "done">("idle")
   const [error, setError] = useState<string | null>(null)
@@ -29,7 +31,7 @@ export function RestockForm({ variantId, size }: { variantId: string; size: stri
     setError(null)
     setState("sending")
     try {
-      const r = await fetch("/api/restock", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, variant_id: variantId }) })
+      const r = await fetch("/api/restock", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, variant_id: variantId, ...bot.extra() }) })
       const d = (await r.json()) as { error?: string }
       if (!r.ok) throw new Error(d.error ?? "Не получилось")
       setState("done")
@@ -47,7 +49,8 @@ export function RestockForm({ variantId, size }: { variantId: string; size: stri
     )
   }
   return (
-    <div className="rounded-2xl bg-surface p-4">
+    <div className="relative rounded-2xl bg-surface p-4">
+      {bot.field}
       <p className="text-[13px]">Размера {size} сейчас нет. Сообщим на почту, когда появится.</p>
       <div className="mt-3 flex gap-2">
         <input type="email" inputMode="email" autoComplete="email" placeholder="Email" value={email} aria-label="Email"

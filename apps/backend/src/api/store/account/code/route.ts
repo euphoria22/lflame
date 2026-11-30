@@ -4,14 +4,22 @@ import { ACCOUNT_MODULE } from "../../../../modules/account"
 import AccountModuleService from "../../../../modules/account/service"
 import { sendMail } from "../../../../lib/notify/mailer"
 import { loginCodeMail } from "../../../../lib/notify/templates"
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+import { checkEmail, fromStorefront, tooManyFromIp } from "../../../../lib/notify/email-check"
 
 /** Запрос кода входа на email (ТЗ, п. 6.5). Ответ одинаковый для любых адресов. */
 export async function POST(req: MedusaRequest<{ email?: string }>, res: MedusaResponse) {
   const email = String(req.body?.email ?? "").trim().toLowerCase()
-  if (!EMAIL.test(email) || email.length > 200) {
-    res.status(400).json({ message: "Проверьте email" })
+  if (!fromStorefront(req.headers)) {
+    res.status(403).json({ message: "Войдите через сайт" })
+    return
+  }
+  if (tooManyFromIp(req.headers, req.ip, "code", 8)) {
+    res.status(429).json({ message: "Слишком много попыток. Попробуйте через 10 минут." })
+    return
+  }
+  const bad = await checkEmail(email)
+  if (bad) {
+    res.status(400).json({ message: bad })
     return
   }
   const account = req.scope.resolve<AccountModuleService>(ACCOUNT_MODULE)
