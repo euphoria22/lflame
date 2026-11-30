@@ -3,7 +3,7 @@ import { model } from "@medusajs/framework/utils"
 /**
  * Оптовая заявка. Статусы: new — пришла, approved — одобрена и зарезервирована в МС, confirmed — состав и цены согласованы,
  * paid — оплачена, shipped — отгружена, canceled — отменена.
- * payment: cash — наличные (цена без наценки), transfer — перевод на счёт юрлица (+ наценка из настроек).
+ * payment: cash — физлицо (цена без наценки), transfer — юрлицо, перевод на счёт (+ наценка из настроек).
  */
 export const WholesaleOrder = model.define("wholesale_order", {
   id: model.id({ prefix: "wo" }).primaryKey(),
@@ -36,6 +36,9 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Когда партнёр оплатил; до какого числа оплатить (отсрочка) */
   paid_at: model.dateTime().nullable(),
   due_at: model.dateTime().nullable(),
+  /** Возвраты: сумма возвращённого товара, ₽; когда партнёру вернули деньги (если заказ был оплачен) */
+  returned_total: model.float().default(0),
+  refunded_at: model.dateTime().nullable(),
 })
 
 /** Накладная партнёра к дроп-заказу (PDF или картинка). Отдельно от заказа: файл с данными получателя не публикуется */
@@ -64,4 +67,6 @@ export const WholesaleOrderItem = model.define("wholesale_order_item", {
   retail_price: model.float().nullable(),
   /** Позиция в МС (модификация или товар): для сопоставления при синхронизации */
   ms_assortment: model.text().nullable(),
+  /** Сколько штук вернули (частичный или полный возврат) */
+  returned_qty: model.number().default(0),
 })

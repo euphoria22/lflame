@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { recomputeScores, refreshCardData } from "../lib/sort/engine"
 
 /**
- * Ночной пересчёт умной сортировки, 03:00 по Москве (ТЗ сортировки, раздел 7): закупочные цены и коллекции из МоегоСклада,
+ * Ночной пересчёт умной сортировки, 03:00 по Москве (ТЗ сортировки, раздел 7): себестоимость (из остатков) и коллекции из МоегоСклада,
  * события за 30 дней, баллы всех карточек. Упал — сайт работает на вчерашних баллах, в админке видно предупреждение.
  */
 export default async function sortNightlyJob(container: MedusaContainer) {
@@ -12,7 +12,7 @@ export default async function sortNightlyJob(container: MedusaContainer) {
     const data = await refreshCardData(container)
     if (data) logger.info(`Сортировка: данные из МоегоСклада — ${JSON.stringify(data)}`)
   } catch (e) {
-    logger.warn(`Сортировка: закупочные цены и коллекции не обновлены (${(e as Error).message}) — считаем по прежним`)
+    logger.warn(`Сортировка: себестоимость и коллекции не обновлены (${(e as Error).message}) — считаем по прежним`)
   }
   try {
     const s = await recomputeScores(container)

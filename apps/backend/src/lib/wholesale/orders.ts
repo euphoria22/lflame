@@ -15,7 +15,7 @@ export type OrderStatus = "new" | "approved" | "confirmed" | "paid" | "shipped" 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   new: "Новая", approved: "Одобрена, резерв", confirmed: "Согласована", paid: "Оплачена", shipped: "Отгружена", canceled: "Отменена",
 }
-export const PAYMENT_LABEL: Record<Payment, string> = { cash: "Наличные", transfer: "Перевод на счёт юрлица" }
+export const PAYMENT_LABEL: Record<Payment, string> = { cash: "Физлицо", transfer: "Юрлицо, перевод" }
 /** Состав можно менять до оплаты */
 export const EDITABLE: OrderStatus[] = ["new", "approved", "confirmed"]
 
@@ -23,7 +23,7 @@ export type ItemInput = { variant_id: string; qty: number }
 export type OrderItemRow = {
   id: string; order_id: string; variant_id: string | null; product_id: string | null; handle: string | null; title: string
   brand: string | null; size: string | null; sku: string | null; image: string | null; qty: number; price: number
-  retail_price: number | null; ms_assortment: string | null
+  retail_price: number | null; ms_assortment: string | null; returned_qty: number
 }
 export type OrderRow = {
   id: string; number: number; partner_id: string; status: OrderStatus; payment: Payment; comment: string | null
@@ -31,6 +31,7 @@ export type OrderRow = {
   ms_error: string | null; history: { at: string; who: string; text: string }[] | null; created_at: Date; updated_at: Date
   kind: "wholesale" | "dropship"; recipient: Record<string, unknown> | null; shipping: "own" | "cdek" | null; partner_ref: string | null
   delivery_cost: number; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
+  returned_total: number; refunded_at: Date | null
 }
 /** Шаги дроп-заказа для партнёра */
 export const DROP_STATUS_LABEL: Record<OrderStatus, string> = {
@@ -58,7 +59,7 @@ export async function buildItems(container: MedusaContainer, partnerId: string, 
     if (!i?.variant_id || !(qty > 0)) continue
     merged.set(i.variant_id, Math.min(999, (merged.get(i.variant_id) ?? 0) + qty))
   }
-  const items: Omit<OrderItemRow, "id" | "order_id">[] = []
+  const items: Omit<OrderItemRow, "id" | "order_id" | "returned_qty">[] = []
   for (const [variantId, qty] of merged) {
     const hit = byVariant.get(variantId)
     if (!hit) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Часть товаров больше не продаётся — обновите страницу")
@@ -219,6 +220,59 @@ export async function setTrack(container: MedusaContainer, id: string, track: st
   if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
   const t = track?.trim().slice(0, 60) || null
   await ws(container).updateWholesaleOrders({ id, track_number: t, history: note(cur.order, who, t ? `Трек-номер: ${t}` : "Трек-номер удалён") })
+  return orderWithItems(container, id)
+}
+
+/** Оплачен ли заказ: у дропа — отметка оплаты, у опта — статус «оплачена» или «отгружена» */
+export const isPaid = (o: OrderRow) => (o.kind === "dropship" ? Boolean(o.paid_at) : o.status === "paid" || o.status === "shipped")
+
+/**
+ * Возврат: частичный (выбранные позиции и количество) или полный (всё, что ещё не вернули).
+ * Сумма возврата уменьшает долг партнёра; если заказ уже оплачен — партнёру надо вернуть деньги (отметка «Деньги вернули»).
+ * В МоёмСкладе возврат дописывается в комментарий заказа; документ «Возврат покупателя» оформляется там, как обычно.
+ */
+export async function makeReturn(container: MedusaContainer, id: string, who: string, input: { items?: { id: string; qty: number }[]; full?: boolean; reason?: string | null }) {
+  const cur = await orderWithItems(container, id)
+  if (!cur) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order, items } = cur
+  if (!["paid", "shipped"].includes(order.status)) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Возврат — для оплаченных или отправленных заказов. До этого состав можно просто изменить")
+  const want = new Map((input.items ?? []).map((i) => [i.id, Math.max(0, Math.floor(Number(i.qty)) || 0)]))
+  const lines: { it: OrderItemRow; qty: number }[] = []
+  for (const it of items) {
+    const left = it.qty - (it.returned_qty ?? 0)
+    const qty = input.full ? left : Math.min(left, want.get(it.id) ?? 0)
+    if (qty > 0) lines.push({ it, qty })
+  }
+  if (!lines.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Выберите, что возвращают")
+  for (const { it, qty } of lines) await ws(container).updateWholesaleOrderItems({ id: it.id, returned_qty: (it.returned_qty ?? 0) + qty })
+  const amount = Math.round(lines.reduce((a, l) => a + l.qty * l.it.price, 0) * 100) / 100
+  const left = items.reduce((a, it) => a + it.qty - (it.returned_qty ?? 0), 0) - lines.reduce((a, l) => a + l.qty, 0)
+  const reason = input.reason?.trim().slice(0, 500) || null
+  const text = `${left === 0 ? "Полный возврат" : "Возврат"}: ${lines.map((l) => `${l.it.title}${l.it.size ? ` ${l.it.size}` : ""} × ${l.qty}`).join(", ")} на ${rub(amount)}${reason ? ` (${reason})` : ""}`
+  await ws(container).updateWholesaleOrders({
+    id, returned_total: Math.round(((order.returned_total ?? 0) + amount) * 100) / 100,
+    // Деньги за оплаченный заказ надо вернуть — отметка снимается до «Деньги вернули»
+    ...(isPaid(order) ? { refunded_at: null } : {}),
+    history: note(order, who, text),
+  })
+  const [partner] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
+  await sendTelegram([
+    `<b>${order.kind === "dropship" ? "Дроп-заказ" : "Оптовая заявка"} № ${order.number}: ${left === 0 ? "полный возврат" : "возврат"}</b>`,
+    esc(partner?.company ?? ""),
+    esc(text),
+    isPaid(order) ? `Партнёру вернуть ${rub(amount)}` : null,
+    `<a href="${adminUrl(id)}">Открыть в админке</a>`,
+  ].filter(Boolean).join("\n"), container.resolve(ContainerRegistrationKeys.LOGGER))
+  if (order.ms_order_id) await pushOrderToMs(container, id)
+  return orderWithItems(container, id)
+}
+
+/** Деньги за возврат партнёру вернули (или отметку сняли) */
+export async function setRefunded(container: MedusaContainer, id: string, done: boolean, who: string) {
+  const cur = await orderWithItems(container, id)
+  if (!cur) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  if (!cur.order.returned_total) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Возвратов нет")
+  await ws(container).updateWholesaleOrders({ id, refunded_at: done ? new Date() : null, history: note(cur.order, who, done ? `Деньги за возврат вернули: ${rub(cur.order.returned_total)}` : "Отметка о возврате денег снята") })
   return orderWithItems(container, id)
 }
 

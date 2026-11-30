@@ -7,7 +7,7 @@ import { useState } from "react"
 import { rub, type B2bConfig } from "@/lib/b2b-types"
 import { useB2bCart } from "./cart"
 
-/** Корзина партнёра: количество, способ оплаты (наличные — без наценки, перевод на счёт юрлица — плюс процент), комментарий, отправка */
+/** Корзина партнёра: количество, кто платит (физлицо — без наценки, юрлицо переводом — плюс процент), комментарий, отправка */
 export function B2bCartPage({ config }: { config: B2bConfig }) {
   const cart = useB2bCart()
   const router = useRouter()
@@ -74,9 +74,9 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
       </div>
 
       <aside className="h-fit rounded-2xl border border-line p-5 lg:sticky lg:top-20">
-        <p className="text-[14px]">Способ оплаты</p>
+        <p className="text-[14px]">Кто платит</p>
         <div className="mt-2 space-y-2">
-          {([["cash", "Наличными", "Цены без наценки"], ["transfer", "Переводом на счёт юрлица", `Плюс ${config.transfer_pct}% к цене`]] as const).map(([k, t, d]) => (
+          {([["cash", "Физлицо", "Цены без наценки"], ["transfer", "Юрлицо, перевод на счёт", `Плюс ${config.transfer_pct}% к цене`]] as const).map(([k, t, d]) => (
             <label key={k} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${pay === k ? "border-foreground" : "border-line"}`}>
               <input type="radio" name="pay" checked={pay === k} onChange={() => setPay(k)} className="mt-1 accent-black" />
               <span><span className="block text-[14px]">{t}</span><span className="block text-[12px] text-muted">{d}</span></span>

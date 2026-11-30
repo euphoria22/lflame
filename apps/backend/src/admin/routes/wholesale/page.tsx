@@ -18,13 +18,14 @@ type Partner = {
 type Scope = "wholesale" | "dropship"
 type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null }
 type Recipient = { name: string; phone: string; email: string | null; delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null }
-type Item = { id: string; title: string; brand: string | null; size: string | null; sku: string | null; image: string | null; qty: number; price: number; retail_price: number | null; ms_assortment: string | null; variant_id: string | null }
+type Item = { id: string; title: string; brand: string | null; size: string | null; sku: string | null; image: string | null; qty: number; price: number; retail_price: number | null; ms_assortment: string | null; variant_id: string | null; returned_qty: number; cost?: number | null }
 type Order = {
   id: string; number: number; partner_id: string; status: Status; payment: Pay; comment: string | null; manager_note: string | null
   total: number; units: number; ms_order_id: string | null; ms_error: string | null; created_at: string
   history?: { at: string; who: string; text: string }[] | null; partner?: { company: string; city: string } | null
   kind: "wholesale" | "dropship"; recipient: Recipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
+  returned_total: number; refunded_at: string | null
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
 type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number }
@@ -41,9 +42,11 @@ const NEXT: Partial<Record<Status, { to: Status; label: string }>> = {
   new: { to: "approved", label: "Одобрить и зарезервировать" }, approved: { to: "confirmed", label: "Состав согласован" },
   confirmed: { to: "paid", label: "Оплата получена" }, paid: { to: "shipped", label: "Отгружено" },
 }
-const PAY: Record<Pay, string> = { cash: "Наличные", transfer: "Перевод на счёт юрлица" }
+const PAY: Record<Pay, string> = { cash: "Физлицо", transfer: "Юрлицо, перевод" }
 const SCOPE: Record<Scope, string> = { wholesale: "только опт", dropship: "только дроп" }
 const DROP_STATUS: Record<Status, string> = { new: "Новый", approved: "Принят, резерв", confirmed: "Принят, резерв", paid: "Оплачен", shipped: "Отправлен", canceled: "Отменён" }
+/** Себестоимости нет или 0 — нужно уточнить в МоёмСкладе (графа «Себестоимость» в остатках) */
+const NoCost = () => <Badge size="2xsmall" color="orange" className="ml-2 align-middle">Требуется уточнение себестоимости</Badge>
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 const date = (s: string) => new Date(s).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 
@@ -93,7 +96,7 @@ function Rules({ partnerId }: { partnerId: string | null }) {
           <span>
             <b>{[name(brands, r.brand), name(cats, r.category)].filter(Boolean).join(" · ") || "Все товары"}</b>
             {r.scope && <Badge size="2xsmall" color={r.scope === "dropship" ? "purple" : "blue"} className="ml-2">{SCOPE[r.scope]}</Badge>}
-            <span className="text-ui-fg-subtle"> — {r.mode === "markup_cost" ? `закупка + ${r.value}%` : `розница − ${r.value}%`}</span>
+            <span className="text-ui-fg-subtle"> — {r.mode === "markup_cost" ? `себестоимость + ${r.value}%` : `розница − ${r.value}%`}</span>
           </span>
           <Button size="small" variant="transparent" onClick={() => remove(r.id)}>Удалить</Button>
         </div>
@@ -113,14 +116,14 @@ function Rules({ partnerId }: { partnerId: string | null }) {
         </Select>
         <Select value={draft.mode} onValueChange={(v) => setDraft({ ...draft, mode: v as Rule["mode"] })}>
           <Select.Trigger><Select.Value /></Select.Trigger>
-          <Select.Content><Select.Item value="markup_cost">Наценка на закупку, %</Select.Item><Select.Item value="discount_retail">Скидка от розницы, %</Select.Item></Select.Content>
+          <Select.Content><Select.Item value="markup_cost">Наценка на себестоимость, %</Select.Item><Select.Item value="discount_retail">Скидка от розницы, %</Select.Item></Select.Content>
         </Select>
         <Input placeholder="%" inputMode="decimal" value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
         <Button variant="secondary" disabled={!draft.value} onClick={add}>Добавить</Button>
       </div>
       <Text size="xsmall" className="text-ui-fg-muted">
-        Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; дальше бренд + категория → бренд → категория → все товары. Цена не ниже закупки и не выше розницы.
-        Если у товара нет закупки в МоёмСкладе, наценка заменяется скидкой от розницы из настроек.
+        Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; дальше бренд + категория → бренд → категория → все товары. Цена не ниже себестоимости и не выше розницы.
+        Себестоимость — из МоегоСклада, графа «Себестоимость» в остатках. Если её нет, наценка заменяется скидкой от розницы из настроек.
       </Text>
     </div>
   )
@@ -201,9 +204,9 @@ function PriceCheck({ partnerId }: { partnerId: string | null }) {
         const s = i.sizes[0]
         return (
           <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
-            <span className="truncate">{i.brand?.name} · {i.title}</span>
+            <span className="truncate">{i.brand?.name} · {i.title}{!i.cost && <NoCost />}</span>
             <span className="shrink-0 text-ui-fg-subtle">
-              закупка {i.cost ? rub(i.cost) : "—"} · розница {rub(s.retail)} · <b className="text-ui-fg-base">нал {rub(s.cash)}</b> · перевод {rub(s.transfer)}{s.drop !== undefined ? <> · дроп <b className="text-ui-fg-base">{rub(s.drop)}</b></> : null}
+              себестоимость {i.cost ? rub(i.cost) : "—"} · розница {rub(s.retail)} · <b className="text-ui-fg-base">физлицо {rub(s.cash)}</b> · юрлицо {rub(s.transfer)}{s.drop !== undefined ? <> · дроп <b className="text-ui-fg-base">{rub(s.drop)}</b></> : null}
             </span>
           </div>
         )
@@ -274,18 +277,67 @@ function DropPanel({ order, partner, label, busy, act }: {
   )
 }
 
+// ——— Возврат: частичный или полный, и возврат денег партнёру ———
+
+function ReturnPanel({ order, items, busy, act }: {
+  order: Order; items: Item[]; busy: boolean
+  act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
+}) {
+  const [qty, setQty] = useState<Record<string, number>>({})
+  const [reason, setReason] = useState("")
+  const base = `/admin/wholesale/orders/${order.id}`
+  const left = items.filter((i) => i.qty - (i.returned_qty ?? 0) > 0)
+  const sum = left.reduce((a, i) => a + (qty[i.id] ?? 0) * i.price, 0)
+  const canReturn = ["paid", "shipped"].includes(order.status) && left.length > 0
+  const paid = order.kind === "dropship" ? Boolean(order.paid_at) : ["paid", "shipped"].includes(order.status)
+  const send = (full: boolean) => act(() => api(`${base}/return`, { method: "POST", body: { full, reason, items: Object.entries(qty).map(([id, q]) => ({ id, qty: q })) } }), full ? "Полный возврат оформлен" : "Возврат оформлен").then(() => { setQty({}); setReason("") })
+  return (
+    <div className="px-6 py-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Heading level="h3">Возврат</Heading>
+        {order.returned_total > 0 && <Badge size="2xsmall" color="red">возвращено на {rub(order.returned_total)}{left.length ? "" : " · полный"}</Badge>}
+        {order.returned_total > 0 && paid && (order.refunded_at
+          ? <Badge size="2xsmall" color="green">деньги вернули {new Date(order.refunded_at).toLocaleDateString("ru-RU")}</Badge>
+          : <>
+              <Badge size="2xsmall" color="orange">партнёру вернуть {rub(order.returned_total)}</Badge>
+              <Button size="small" variant="secondary" disabled={busy} onClick={() => act(() => api(`${base}/refunded`, { method: "POST", body: { done: true } }), "Отмечено")}>Деньги вернули</Button>
+            </>)}
+      </div>
+      {canReturn && (
+        <div className="mt-3 flex flex-col gap-2">
+          {left.map((i) => {
+            const max = i.qty - (i.returned_qty ?? 0)
+            return (
+              <div key={i.id} className="flex items-center gap-3 text-sm">
+                <span className="flex-1 truncate">{i.brand ? `${i.brand} · ` : ""}{i.title}{i.size ? `, ${i.size}` : ""} <span className="text-ui-fg-subtle">· можно вернуть {max} шт по {rub(i.price)}</span></span>
+                <Input className="w-20 text-right" placeholder="0" value={qty[i.id] || ""} onChange={(e) => setQty({ ...qty, [i.id]: Math.min(max, Number(e.target.value.replace(/\D/g, "")) || 0) })} />
+              </div>
+            )
+          })}
+          <Input placeholder="Причина возврата (необязательно)" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="small" variant="secondary" disabled={busy || !sum} onClick={() => confirm(`Оформить возврат на ${rub(sum)}?`) && send(false)}>Вернуть выбранное{sum ? ` · ${rub(sum)}` : ""}</Button>
+            <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Оформить полный возврат всего заказа?") && send(true)}>Полный возврат</Button>
+          </div>
+          <Text size="xsmall" className="text-ui-fg-muted">Сумма возврата уменьшает долг партнёра; если заказ уже оплачен — появится «партнёру вернуть». В МоёмСкладе возврат допишется в комментарий заказа, документ «Возврат покупателя» оформите там.</Text>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ——— Заявка ———
 
 function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner; label?: { name: string } | null } | null>(null)
-  const [rows, setRows] = useState<{ id?: string; variant_id?: string; title: string; size: string | null; qty: number; price: number; stock?: number; image?: string | null; brand?: string | null; ms?: boolean }[]>([])
+  const [rows, setRows] = useState<{ id?: string; variant_id?: string; title: string; size: string | null; qty: number; price: number; stock?: number; image?: string | null; brand?: string | null; ms?: boolean; returned?: number; cost?: number | null }[]>([])
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState("")
   const [found, setFound] = useState<Found[]>([])
   const fill = useCallback((x: { order: Order; items: Item[]; partner: Partner; label?: { name: string } | null }) => {
     setD((prev) => ({ ...x, label: x.label !== undefined ? x.label : prev?.label ?? null }))
-    setRows(x.items.map((i) => ({ id: i.id, title: i.title, size: i.size, qty: i.qty, price: i.price, image: i.image, brand: i.brand, ms: !!i.ms_assortment })))
+    setRows(x.items.map((i) => ({ id: i.id, title: i.title, size: i.size, qty: i.qty, price: i.price, image: i.image, brand: i.brand, ms: !!i.ms_assortment, returned: i.returned_qty ?? 0, cost: i.cost })))
     setNote(x.order.manager_note ?? "")
   }, [])
   useEffect(() => { api<{ order: Order; items: Item[]; partner: Partner; label: { name: string } | null }>(`/admin/wholesale/orders/${id}`).then(fill).catch((e) => toast.error(e.message)) }, [id, fill])
@@ -357,7 +409,7 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
                     {r.image && <img src={r.image} alt="" className="h-10 w-8 rounded object-contain" />}
                     <div>
                       <div>{r.brand ? `${r.brand} · ` : ""}{r.title}</div>
-                      <div className="text-xs text-ui-fg-subtle">{r.size ?? ""}{r.id && !r.ms ? " · нет связи с МС" : ""}{!r.id ? " · новая позиция (цена партнёра)" : ""}</div>
+                      <div className="text-xs text-ui-fg-subtle">{r.size ?? ""}{r.id && !r.ms ? " · нет связи с МС" : ""}{!r.id ? " · новая позиция (цена партнёра)" : ""}{r.returned ? <span className="text-ui-fg-error"> · возвращено {r.returned} шт</span> : null}{r.id && r.cost !== undefined && !r.cost && <NoCost />}</div>
                     </div>
                   </div>
                 </td>
@@ -391,6 +443,7 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
         </div>
         <div className="mt-3 flex justify-end"><Button disabled={!dirty} isLoading={busy} onClick={save}>Сохранить{order.ms_order_id ? " и обновить в МС" : ""}</Button></div>
       </div>
+      {(["paid", "shipped"].includes(order.status) || order.returned_total > 0) && <ReturnPanel order={order} items={d.items} busy={busy} act={act} />}
       {!!order.history?.length && (
         <div className="px-6 py-4">
           <Text size="small" weight="plus">История</Text>
@@ -434,6 +487,7 @@ function Orders({ initial }: { initial: string | null }) {
             <span className="w-20 text-right text-ui-fg-subtle">{o.units} шт</span>
             <span className="w-28 text-right font-medium">{rub(o.total)}</span>
             <span className="w-32 text-right text-ui-fg-subtle">{date(o.created_at)}</span>
+            {o.returned_total > 0 && <Badge size="2xsmall" color="red">возврат</Badge>}
             {o.ms_error && <Badge size="2xsmall" color="red">МС</Badge>}
           </button>
         ))}
@@ -580,8 +634,8 @@ function Prices() {
         <Container className="divide-y p-0">
           <div className="px-6 py-4"><Heading level="h2">Настройки</Heading></div>
           <div className="grid grid-cols-1 gap-4 px-6 py-4 md:grid-cols-4">
-            <div><Label size="small">Перевод на счёт юрлица, +%</Label><Input className="mt-1" value={cfg.transfer_pct} onChange={num("transfer_pct")} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Наличные — без наценки</Text></div>
-            <div><Label size="small">Нет закупки: скидка от розницы, %</Label><Input className="mt-1" value={cfg.no_cost_discount_pct} onChange={num("no_cost_discount_pct")} /></div>
+            <div><Label size="small">Юрлицо, перевод на счёт, +%</Label><Input className="mt-1" value={cfg.transfer_pct} onChange={num("transfer_pct")} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Физлицо — без наценки</Text></div>
+            <div><Label size="small">Нет себестоимости: скидка от розницы, %</Label><Input className="mt-1" value={cfg.no_cost_discount_pct} onChange={num("no_cost_discount_pct")} /></div>
             <div><Label size="small">Минимальная заявка, ₽</Label><Input className="mt-1" value={cfg.min_order} onChange={num("min_order")} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">0 — без минимума</Text></div>
             <div><Label size="small">Округление вверх до, ₽</Label><Input className="mt-1" value={cfg.rounding} onChange={num("rounding")} /></div>
           </div>

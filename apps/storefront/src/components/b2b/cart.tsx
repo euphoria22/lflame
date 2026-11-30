@@ -31,7 +31,7 @@ export function B2bCartProvider({ children }: { children: React.ReactNode }) {
   }, [])
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- выбор хранится только в браузере
-    try { if (localStorage.getItem(PAY_KEY) === "transfer") setPayState("transfer") } catch { /* по умолчанию наличные */ }
+    try { if (localStorage.getItem(PAY_KEY) === "transfer") setPayState("transfer") } catch { /* по умолчанию физлицо */ }
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]") as B2bLine[]
       // eslint-disable-next-line react-hooks/set-state-in-effect -- корзина хранится только в браузере
@@ -71,15 +71,15 @@ export function useB2bCart() {
   return c
 }
 
-/** Переключатель «наличными / переводом» */
+/** Переключатель «физлицо / юрлицо, перевод» */
 export function PayToggle({ transferPct }: { transferPct: number }) {
   const { pay, setPay } = useB2bCart()
   return (
     <div className="flex items-center gap-2 text-[12px]">
-      <span className="text-muted">Цены при оплате:</span>
+      <span className="text-muted">Цены для:</span>
       <div className="flex rounded-full border border-line p-0.5">
-        <button type="button" onClick={() => setPay("cash")} className={`rounded-full px-3 py-1 ${pay === "cash" ? "bg-foreground text-background" : ""}`}>наличными</button>
-        <button type="button" onClick={() => setPay("transfer")} className={`rounded-full px-3 py-1 ${pay === "transfer" ? "bg-foreground text-background" : ""}`}>переводом +{transferPct}%</button>
+        <button type="button" onClick={() => setPay("cash")} className={`rounded-full px-3 py-1 ${pay === "cash" ? "bg-foreground text-background" : ""}`}>физлица</button>
+        <button type="button" onClick={() => setPay("transfer")} className={`rounded-full px-3 py-1 ${pay === "transfer" ? "bg-foreground text-background" : ""}`}>юрлица, перевод +{transferPct}%</button>
       </div>
     </div>
   )

@@ -148,7 +148,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                 <span className="text-[12px] text-muted">{date(o.created_at)}</span>
                 <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${TONE[o.status] ?? ""}`}>{o.status_label}</span>
                 <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
-                <span className="ml-auto font-mono text-[14px]">{rub(o.total + d.delivery_cost)}</span>
+                {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
+                <span className="ml-auto font-mono text-[14px]">{rub(o.total + d.delivery_cost - o.returned_total)}</span>
                 <span className="text-[12px] text-muted">{payState(o, prepay)}</span>
               </button>
               {open === o.id && (
@@ -179,11 +180,13 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                           <span className="font-mono text-[11px] uppercase text-muted">{i.brand} </span>
                           {i.handle ? <Link href={`/product/${i.handle}`} className="hover:underline">{i.title}</Link> : i.title}
                           {i.size && <span className="text-muted"> · {i.size}</span>}
+                          {i.returned_qty > 0 && <span className="text-sale"> · возврат {i.returned_qty} шт</span>}
                         </div>
                         <span className="font-mono">{i.qty} × {rub(i.price)}</span>
                       </div>
                     ))}
                   </div>
+                  {o.returned_total > 0 && <p className="mt-2 text-[12px] text-muted">Возврат на {rub(o.returned_total)}{d.paid_at ? (o.refunded_at ? `, деньги вернули ${date(o.refunded_at)}` : " — вернём деньги") : " — к оплате меньше на эту сумму"}</p>}
                   {o.comment && <p className="mt-2 text-[12px] text-muted">Комментарий: {o.comment}</p>}
                 </div>
               )}
