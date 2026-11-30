@@ -138,7 +138,7 @@ function Rules({ partnerId }: { partnerId: string | null }) {
       </div>
       <Text size="xsmall" className="text-ui-fg-muted">
         Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; дальше бренд + категория → бренд → категория → все товары. Цена не ниже себестоимости и не выше розницы.
-        Себестоимость — из МоегоСклада, графа «Себестоимость» в остатках. Если её нет, наценка заменяется скидкой от розницы из настроек.
+        Себестоимость — из МоегоСклада, графа «Себестоимость» в остатках. Если её нет, партнёр видит «Требует уточнения» и не может заказать этот товар.
       </Text>
     </div>
   )
@@ -895,7 +895,7 @@ function Prices() {
           <div className="px-6 py-4"><Heading level="h2">Настройки</Heading></div>
           <div className="grid grid-cols-1 gap-4 px-6 py-4 md:grid-cols-4">
             <div><Label size="small">Юрлицо, перевод на счёт, +%</Label><Input className="mt-1" value={cfg.transfer_pct} onChange={num("transfer_pct")} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Физлицо — без наценки</Text></div>
-            <div><Label size="small">Нет себестоимости: скидка от розницы, %</Label><Input className="mt-1" value={cfg.no_cost_discount_pct} onChange={num("no_cost_discount_pct")} /></div>
+            <div><Label size="small">Нет себестоимости: скидка от розницы, %</Label><Input className="mt-1" value={cfg.no_cost_discount_pct} onChange={num("no_cost_discount_pct")} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Только для менеджера при правке заявки; партнёр видит «Требует уточнения»</Text></div>
             <div><Label size="small">Минимальная заявка, ₽</Label><Input className="mt-1" value={cfg.min_order} onChange={num("min_order")} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">0 — без минимума</Text></div>
             <div><Label size="small">Округление вверх до, ₽</Label><Input className="mt-1" value={cfg.rounding} onChange={num("rounding")} /></div>
           </div>

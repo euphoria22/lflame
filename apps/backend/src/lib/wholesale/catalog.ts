@@ -118,7 +118,9 @@ export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[]
     const w = variantPrice(p, v, partnerId, rules, cfg)
     return {
       variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer,
-      ...(drop ? { drop: variantPrice(p, v, partnerId, rules, cfg, "dropship").cash } : {}),
+      // Цена требует уточнения (нет себестоимости для правила «себестоимость + %»): партнёр видит «Требует уточнения», заказать нельзя
+      ask: w.ask,
+      ...(drop ? (() => { const d = variantPrice(p, v, partnerId, rules, cfg, "dropship"); return { drop: d.cash, drop_ask: d.ask } })() : {}),
     }
   })
   const pool = sizes.filter((s) => s.stock > 0).length ? sizes.filter((s) => s.stock > 0) : sizes
@@ -127,7 +129,7 @@ export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[]
     id: p.id, handle: p.handle, title: p.title, brand: p.brand, category: p.category, gender: p.gender, color_name: p.color_name,
     image: p.images[0] ?? null, images_count: p.images.length, preorder: p.preorder, preorder_date: p.preorder_date, outlet: p.outlet,
     created_at: p.created_at,
-    retail: min.retail, compare_at: min.compare_at, cash: min.cash, transfer: min.transfer, ...(drop ? { drop: min.drop } : {}),
+    retail: min.retail, compare_at: min.compare_at, cash: min.cash, transfer: min.transfer, ask: min.ask, ...(drop ? { drop: min.drop, drop_ask: min.drop_ask } : {}),
     stock: sizes.reduce((a, s) => a + s.stock, 0),
     sizes,
     ...(full ? { images: p.images, description: p.description, specs: p.specs } : {}),

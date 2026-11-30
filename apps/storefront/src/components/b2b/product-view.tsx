@@ -70,15 +70,16 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
               </thead>
               <tbody className="font-mono">
                 {p.sizes.map((s) => {
-                  const max = s.stock
+                  // Цена требует уточнения — заказать нельзя
+                  const max = s.ask ? 0 : s.stock
                   const v = draft[s.variant_id] ?? 0
                   return (
                     <tr key={s.variant_id} className="border-t border-line">
                       <td className="px-3 py-2">{s.size}</td>
                       <td className={`px-3 py-2 text-right ${s.stock ? "" : "text-muted"}`}>{s.stock || "—"}</td>
                       <td className="px-3 py-2 text-right text-muted"><s>{rub(oldPrice(s))}</s></td>
-                      <td className="px-3 py-2 text-right font-medium">{rub(cart.pay === "cash" ? s.cash : s.transfer)}</td>
-                      {drop && <td className="px-3 py-2 text-right">{s.drop !== undefined ? rub(s.drop) : "—"}</td>}
+                      <td className="px-3 py-2 text-right font-medium">{s.ask ? <span className="font-sans text-[12px] font-normal text-muted">требует уточнения</span> : rub(cart.pay === "cash" ? s.cash : s.transfer)}</td>
+                      {drop && <td className="px-3 py-2 text-right">{s.drop === undefined ? "—" : s.drop_ask ? <span className="font-sans text-[12px] text-muted">требует уточнения</span> : rub(s.drop)}</td>}
                       <td className="px-3 py-1.5 text-right">
                         <div className="ml-auto flex w-[104px] items-center rounded-full border border-line">
                           <button type="button" disabled={!v} onClick={() => setDraft({ ...draft, [s.variant_id]: v - 1 })} className="h-8 w-8 disabled:opacity-30" aria-label="Меньше">−</button>
@@ -96,7 +97,7 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <PayToggle transferPct={config.transfer_pct} />
-            <span className="text-[12px] text-muted">Маржа до нашей розницы: +{margin(p.retail, cart.pay === "cash" ? p.cash : p.transfer)}%</span>
+            {p.ask ? <span className="text-[12px] text-muted">Цену уточнит менеджер — напишите нам</span> : <span className="text-[12px] text-muted">Маржа до нашей розницы: +{margin(p.retail, cart.pay === "cash" ? p.cash : p.transfer)}%</span>}
           </div>
           <div className="mt-4 flex items-center gap-3">
             <button type="button" disabled={!changed} onClick={apply} className="h-12 flex-1 rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">

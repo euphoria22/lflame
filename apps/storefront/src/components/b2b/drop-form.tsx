@@ -179,10 +179,11 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
                   <p className="text-[13px]"><span className="font-mono text-[11px] uppercase text-muted">{i.brand?.name} </span>{i.title}</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {i.sizes.map((s) => {
-                      const off = s.stock < 1
+                      // Нет остатка или цена требует уточнения — не заказать
+                      const off = s.stock < 1 || !!s.drop_ask
                       return (
                         <button key={s.variant_id} type="button" disabled={off} onClick={() => add(i, s)} className="rounded-full border border-line px-2.5 py-1 font-mono text-[11px] hover:border-foreground disabled:opacity-30">
-                          {s.size} · {rub(salePct === null ? s.drop ?? s.cash : salePrice(Math.max(s.retail, s.drop ?? s.cash), salePct))}
+                          {s.size} · {s.drop_ask ? "цена уточняется" : rub(salePct === null ? s.drop ?? s.cash : salePrice(Math.max(s.retail, s.drop ?? s.cash), salePct))}
                         </button>
                       )
                     })}
