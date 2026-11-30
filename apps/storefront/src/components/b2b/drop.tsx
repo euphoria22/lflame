@@ -1,10 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { useRef, useState } from "react"
+import { useState } from "react"
 
 import { rub, type B2bDrop, type B2bOrder } from "@/lib/b2b-types"
+import { ReceiptList, UploadDrop } from "./file-drop"
 
 const TONE: Record<string, string> = {
   new: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", confirmed: "bg-sky-100 text-sky-900",
@@ -71,29 +71,6 @@ function Feed({ origin, initial }: { origin: string; initial: string | null }) {
   )
 }
 
-function LabelUpload({ orderId }: { orderId: string }) {
-  const router = useRouter()
-  const input = useRef<HTMLInputElement>(null)
-  const [state, setState] = useState<string | null>(null)
-  const send = async (f: File | undefined) => {
-    if (!f) return
-    if (f.size > 5 * 1024 * 1024) { setState("Файл больше 5 МБ"); return }
-    setState("Загружаем…")
-    const r = await fetch(`/api/b2b/drop/orders/${orderId}/label`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ data: await readFile(f), name: f.name }) }).catch(() => null)
-    const d = (await r?.json().catch(() => ({}))) as { error?: string }
-    if (!r?.ok) { setState(d.error ?? "Не получилось загрузить"); return }
-    setState(null)
-    router.refresh()
-  }
-  return (
-    <span className="inline-flex items-center gap-2">
-      <input ref={input} type="file" accept={LABEL_ACCEPT} className="hidden" onChange={(e) => send(e.target.files?.[0])} />
-      <button type="button" onClick={() => input.current?.click()} className="pill pill-sm">Приложить накладную</button>
-      {state && <span className="text-[12px] text-muted">{state}</span>}
-    </span>
-  )
-}
-
 function payState(o: B2bOrder) {
   const d = o.drop!
   if (o.status === "canceled") return null
@@ -155,7 +132,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
               <button type="button" onClick={() => setOpen(open === o.id ? null : o.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left">
                 <span className="text-[15px]">№ {o.number}{d.partner_ref && <span className="text-muted"> · у вас {d.partner_ref}</span>}</span>
                 <span className="text-[12px] text-muted">{date(o.created_at)}</span>
-                <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${TONE[o.status] ?? ""}`}>{o.status_label}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${o.fake ? "bg-red-100 text-red-900" : (TONE[o.status] ?? "")}`}>{o.status_label}</span>
                 <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
                 {d.money.sale_pct !== null && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа −{d.money.sale_pct}%</span>}
                 {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
@@ -183,9 +160,15 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                         ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
                         : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}
                       {d.shipping === "own" && o.status !== "canceled" && o.status !== "shipped" && (
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {d.has_label ? <span className="text-emerald-800">Накладная получена</span> : <span className="text-sale">Нужна накладная</span>}
-                          <LabelUpload orderId={o.id} />
+                        <div className="mt-2">
+                          {d.has_label ? <p className="mb-1 text-[12px] text-emerald-800">Накладная получена</p> : <p className="mb-1 text-[12px] text-sale">Нужна накладная</p>}
+                          <UploadDrop url={`/api/b2b/drop/orders/${o.id}/label`} title={d.has_label ? "Заменить накладную" : "Накладная"} />
+                        </div>
+                      )}
+                      {o.status !== "canceled" && (
+                        <div className="mt-2">
+                          <ReceiptList orderId={o.id} files={o.files ?? []} />
+                          <UploadDrop url={`/api/b2b/orders/${o.id}/receipt`} title="Чек об оплате" done={o.receipts ? `приложено: ${o.receipts}` : null} />
                         </div>
                       )}
                     </div>

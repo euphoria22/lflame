@@ -51,3 +51,19 @@ describe("оптовая цена", () => {
     expect(wholesalePrice({ retail: 9990, cost: null, brand: null, category: null }, "p1", [r({ mode: "discount_retail", value: 22 })], cfg).ask).toBe(false)
   })
 })
+
+describe("правило для предзаказа", () => {
+  const rules: PriceRule[] = [
+    { partner_id: "p1", brand: null, category: null, mode: "discount_retail", value: 22, scope: "dropship" },
+    { partner_id: "p1", brand: null, category: null, mode: "discount_retail", value: 10, scope: "dropship", preorder: true },
+    { partner_id: null, brand: null, category: null, mode: "discount_retail", value: 5, preorder: true },
+  ]
+  it("дроп-предзаказ — своя скидка партнёра, обычный товар — обычная", () => {
+    expect(pickRule(rules, "p1", "misbhv", "kurtki", "dropship", true)?.value).toBe(10)
+    expect(pickRule(rules, "p1", "misbhv", "kurtki", "dropship", false)?.value).toBe(22)
+  })
+  it("правило предзаказа не действует на товар в наличии", () => {
+    expect(pickRule(rules, "p2", null, null, "wholesale", false)).toBeNull()
+    expect(pickRule(rules, "p2", null, null, "wholesale", true)?.value).toBe(5)
+  })
+})

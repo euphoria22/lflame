@@ -12,11 +12,15 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
   const p = await approvedPartner(req)
   const orders = await ws(req.scope).listWholesaleOrders({ partner_id: p.id }, { take: 200, order: { created_at: "DESC" } })
   const items = orders.length ? await ws(req.scope).listWholesaleOrderItems({ order_id: orders.map((o) => o.id) }, { take: 10000 }) : []
-  const labels = new Set(orders.length ? (await ws(req.scope).listWholesaleLabels({ order_id: orders.map((o) => o.id) }, { select: ["order_id"], take: 10000 })).map((l) => l.order_id) : [])
+  const files = orders.length ? await ws(req.scope).listWholesaleLabels({ order_id: orders.map((o) => o.id) }, { select: ["id", "order_id", "kind", "by", "name", "created_at"], take: 10000 }) : []
+  const labels = new Set(files.filter((f) => f.kind === "label").map((f) => f.order_id))
+  const receipts = (id: string) => files.filter((f) => f.kind === "receipt" && f.order_id === id).length
   res.json({
     orders: orders.map((o) => ({
-      id: o.id, number: o.number, kind: o.kind, status: o.status,
-      status_label: (o.kind === "dropship" ? DROP_STATUS_LABEL : STATUS_LABEL)[o.status as keyof typeof STATUS_LABEL],
+      id: o.id, number: o.number, kind: o.kind, status: o.status, fake: o.fake, receipts: receipts(o.id),
+      // Чеки (партнёра и от магазина) — со ссылкой на скачивание
+      files: files.filter((f) => f.order_id === o.id && f.kind === "receipt").map((f) => ({ id: f.id, by: f.by, name: f.name, created_at: f.created_at })),
+      status_label: o.fake ? (o.status === "shipped" ? "Чек не подтверждён — ждём оплату" : "Отменён: чек не прошёл проверку") : (o.kind === "dropship" ? DROP_STATUS_LABEL : STATUS_LABEL)[o.status as keyof typeof STATUS_LABEL],
       ...(o.kind === "dropship" ? {
         drop: {
           recipient: o.recipient, shipping: o.shipping, partner_ref: o.partner_ref, delivery_cost: o.delivery_cost,

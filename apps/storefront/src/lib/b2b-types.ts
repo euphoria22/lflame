@@ -20,7 +20,7 @@ export type B2bDropInfo = {
   deferred: boolean; from_site: boolean; settled_at: string | null; money: B2bMoney
 }
 export type B2bOrder = {
-  id: string; number: number; kind: "wholesale" | "dropship"; drop?: B2bDropInfo; status: string; status_label: string; payment: "cash" | "transfer"; payment_label: string
+  id: string; number: number; kind: "wholesale" | "dropship"; drop?: B2bDropInfo; receipts: number; fake?: boolean; files: { id: string; by: "partner" | "shop"; name: string; created_at: string }[]; status: string; status_label: string; payment: "cash" | "transfer"; payment_label: string
   comment: string | null; total: number; units: number; created_at: string; updated_at: string
   /** Возвраты: на сколько вернули товара; когда партнёру вернули деньги */
   returned_total: number; refunded_at: string | null

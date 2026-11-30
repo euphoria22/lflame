@@ -109,7 +109,7 @@ export async function loadWholesaleBase(container: MedusaContainer): Promise<Bas
 
 /** Цена размера для партнёра. Закупка у модели одна на все размеры */
 export function variantPrice(p: BaseProduct, v: BaseVariant, partnerId: string, rules: PriceRule[], cfg: PricingConfig, scope: Scope = "wholesale") {
-  return wholesalePrice({ retail: v.retail, cost: p.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null }, partnerId, rules, cfg, scope)
+  return wholesalePrice({ retail: v.retail, cost: p.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null, preorder: p.preorder }, partnerId, rules, cfg, scope)
 }
 
 /** Товар для партнёра: без закупки и служебных полей. drop — ещё и цена дропшиппинга (для партнёров с дропом) */

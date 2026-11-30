@@ -554,6 +554,44 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "'label'",
+          "comment": null,
+          "enumItems": [
+            "label",
+            "receipt"
+          ],
+          "mappedType": "enum"
+        },
+        "by": {
+          "name": "by",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "'partner'",
+          "comment": null,
+          "enumItems": [
+            "partner",
+            "shop"
+          ],
+          "mappedType": "enum"
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -1376,6 +1414,22 @@
           "comment": null,
           "enumItems": [],
           "mappedType": "datetime"
+        },
+        "fake": {
+          "name": "fake",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
         },
         "created_at": {
           "name": "created_at",
@@ -2393,6 +2447,22 @@
             "dropship"
           ],
           "mappedType": "enum"
+        },
+        "preorder": {
+          "name": "preorder",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
         },
         "mode": {
           "name": "mode",

@@ -6,7 +6,7 @@ import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/util
 import { cdekConfig, cdekQuote, cdekRequest } from "../delivery/cdek-client"
 import { buildCdekOrder, cdekLabelPdf, cdekTrackingUrl } from "../delivery/cdek-orders"
 import { estimateParcel } from "../delivery/parcel"
-import { esc, sendTelegram } from "../notify/telegram"
+import { esc, sendTelegram, sendTelegramFile } from "../notify/telegram"
 import { getShopSettings } from "../settings/shop-settings"
 import { PartnerRow, ws } from "./core"
 import { buildItems, ItemInput, note, OrderRow, orderMessage, orderWithItems, setStatus, totals } from "./orders"
@@ -43,9 +43,10 @@ export function cleanRecipient(r: Partial<Recipient>, shipping: "own" | "cdek"):
     city: str(r.city), city_code: Number(r.city_code) || null,
     pvz_code: str(r.pvz_code, 40) || null, pvz_address: str(r.pvz_address, 300) || null, address: str(r.address, 300) || null,
   }
-  if (out.name.length < 2) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите имя и фамилию получателя")
-  if (phone.replace(/\D/g, "").length < 10) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите телефон получателя")
+  // По своей накладной партнёра имя и телефон получателя не нужны (они в накладной); для СДЭК от магазина — обязательны
   if (shipping === "cdek") {
+    if (out.name.length < 2) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите имя и фамилию получателя")
+    if (phone.replace(/\D/g, "").length < 10) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите телефон получателя")
     if (!out.city_code) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Выберите город получателя из списка")
     if (out.delivery === "pvz" && !out.pvz_code) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Выберите пункт выдачи СДЭК")
     if (out.delivery === "door" && !out.address) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите адрес доставки")
@@ -75,7 +76,7 @@ export async function dropDebt(container: MedusaContainer, partnerId: string): P
   return row
 }
 
-export async function createDropOrder(container: MedusaContainer, partner: PartnerRow, body: DropInput) {
+export async function createDropOrder(container: MedusaContainer, partner: PartnerRow, body: DropInput, files: { label?: UploadInput; receipt?: UploadInput } = {}) {
   if (partner.status !== "approved" || !partner.dropship) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Дропшиппинг для вас ещё не подключён — напишите менеджеру")
   const shipping = body.shipping === "cdek" ? "cdek" : "own"
   if (shipping === "cdek" && !partner.drop_cdek) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Отправка СДЭК от магазина для вас не подключена — приложите свою накладную")
@@ -118,29 +119,76 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     const res = await setStatus(container, order.id, "approved", "Автоматически").catch((e: Error) => { auto = `⚠️ Автоприём не удался: ${esc(e.message)}`; return null })
     if (res) auto = res.order.ms_error ? `⚠️ Принят автоматически, но МойСклад: ${esc(res.order.ms_error)}` : "✅ Принят автоматически, резерв в МоёмСкладе"
   }
-  await sendTelegram(orderMessage(order as unknown as OrderRow, items, partner, [auto]), container.resolve(ContainerRegistrationKeys.LOGGER))
-  return order
+  // Накладная и чек — до сообщения в Telegram, чтобы прийти вместе с ним; ошибка файла заказ не отменяет
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  const attached: { kind: FileKind; file: StoredFile }[] = []
+  const fileErrors: string[] = []
+  for (const kind of ["label", "receipt"] as const) {
+    const f = files[kind]
+    if (!f?.data) continue
+    try { attached.push({ kind, file: await attachFile(container, order.id, f, partner.company, { kind, partnerId: partner.id }) }) } catch (e) { fileErrors.push((e as Error).message) }
+  }
+  await sendTelegram(orderMessage(order as unknown as OrderRow, items, partner, [auto, attached.length ? `📎 ${attached.map((a) => FILE_LABEL[a.kind]).join(" и ")} — ниже` : null]), logger)
+  for (const a of attached) await sendTelegramFile(a.file, `${FILE_LABEL[a.kind]} · дроп-заказ № ${order.number} · ${esc(partner.company)}`, logger)
+  return { order, fileErrors }
 }
 
-/** Накладная партнёра (PDF, JPG, PNG до 5 МБ). Можно приложить при заказе или позже, пока заказ не отправлен */
-const LABEL_TYPES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }
+/**
+ * Файлы к заказу партнёра (PDF, JPG, PNG до 5 МБ): накладная — к дроп-заказу, одна, заменяется, пока заказ не отправлен;
+ * чек об оплате — к любому заказу (опт и дроп), до 5 штук. notify — переслать файл в Telegram (если приложен позже).
+ */
+const FILE_TYPES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }
+export type FileKind = "label" | "receipt"
+export type UploadInput = { data?: string; name?: string }
+export type StoredFile = { name: string; mime: string; data: Buffer }
+export const FILE_LABEL: Record<FileKind, string> = { label: "Накладная", receipt: "Чек об оплате" }
 
-export async function attachLabel(container: MedusaContainer, orderId: string, file: { data?: string; name?: string }, who: string, partnerId?: string) {
+export async function attachFile(container: MedusaContainer, orderId: string, file: UploadInput, who: string, opts: { kind: FileKind; partnerId?: string; notify?: boolean; by?: "partner" | "shop" }): Promise<StoredFile> {
   const cur = await orderWithItems(container, orderId)
-  if (!cur || cur.order.kind !== "dropship" || (partnerId && cur.order.partner_id !== partnerId)) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
-  if (["shipped", "canceled"].includes(cur.order.status)) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже отправлен или отменён")
+  if (!cur || (opts.partnerId && cur.order.partner_id !== opts.partnerId)) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  if (opts.kind === "label") {
+    if (order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Накладная — только к дроп-заказу")
+    if (["shipped", "canceled"].includes(order.status)) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже отправлен или отменён")
+  } else if (order.status === "canceled") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ отменён")
   const m = /^data:([a-z/]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(file.data ?? ""))
-  if (!m || !LABEL_TYPES[m[1]]) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Нужен файл PDF, JPG или PNG")
+  if (!m || !FILE_TYPES[m[1]]) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Нужен файл PDF, JPG или PNG")
   if (m[2].length > 7_000_000) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Файл больше 5 МБ")
-  const name = (str(file.name, 120).replace(/[^\p{L}\p{N}._ -]/gu, "") || `nakladnaya-${cur.order.number}`).replace(/\.[a-z0-9]+$/i, "") + `.${LABEL_TYPES[m[1]]}`
-  const old = await ws(container).listWholesaleLabels({ order_id: orderId })
-  if (old.length) await ws(container).deleteWholesaleLabels(old.map((l) => l.id))
-  await ws(container).createWholesaleLabels({ order_id: orderId, name, mime: m[1], data: m[2] })
-  await ws(container).updateWholesaleOrders({ id: orderId, history: note(cur.order, who, old.length ? "Накладная заменена" : "Накладная приложена") })
+  const base = opts.kind === "label" ? `nakladnaya-${order.number}` : `chek-${order.number}`
+  const name = (str(file.name, 120).replace(/[^\p{L}\p{N}._ -]/gu, "") || base).replace(/\.[a-z0-9]+$/i, "") + `.${FILE_TYPES[m[1]]}`
+  const by = opts.by ?? "partner"
+  const same = (await ws(container).listWholesaleLabels({ order_id: orderId }, { select: ["id", "kind", "by"] })).filter((l) => l.kind === opts.kind && (opts.kind === "label" || l.by === by))
+  if (opts.kind === "label" && same.length) await ws(container).deleteWholesaleLabels(same.map((l) => l.id))
+  if (opts.kind === "receipt" && same.length >= 10) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "К заказу уже приложено 10 чеков")
+  await ws(container).createWholesaleLabels({ order_id: orderId, kind: opts.kind, by, name, mime: m[1], data: m[2] })
+  await ws(container).updateWholesaleOrders({ id: orderId, history: note(order, who, opts.kind === "label" ? (same.length ? "Накладная заменена" : "Накладная приложена") : by === "shop" ? "Магазин приложил чек" : "Приложен чек об оплате") })
+  const stored = { name, mime: m[1], data: Buffer.from(m[2], "base64") }
+  if (opts.notify) {
+    const [p] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
+    await sendTelegramFile(stored, `${FILE_LABEL[opts.kind]} · ${order.kind === "dropship" ? "дроп-заказ" : "оптовая заявка"} № ${order.number} · ${esc(p?.company ?? "")}\n<a href="${adminUrl(orderId)}">Открыть в админке</a>`, container.resolve(ContainerRegistrationKeys.LOGGER))
+  }
+  return stored
 }
 
+/** @deprecated оставлено для совместимости: накладная */
+export const attachLabel = (container: MedusaContainer, orderId: string, file: UploadInput, who: string, partnerId?: string) =>
+  attachFile(container, orderId, file, who, { kind: "label", partnerId, notify: true })
+
+/** Список файлов заказа (без содержимого) */
+export async function orderFiles(container: MedusaContainer, orderId: string) {
+  const rows = await ws(container).listWholesaleLabels({ order_id: orderId }, { select: ["id", "kind", "by", "name", "created_at"], order: { created_at: "ASC" } })
+  return rows.map((l) => ({ id: l.id, kind: l.kind as FileKind, by: l.by as "partner" | "shop", name: l.name, created_at: l.created_at }))
+}
+
+export async function getFile(container: MedusaContainer, orderId: string, fileId: string): Promise<StoredFile | null> {
+  const [l] = await ws(container).listWholesaleLabels({ id: fileId, order_id: orderId })
+  return l ? { name: l.name, mime: l.mime, data: Buffer.from(l.data, "base64") } : null
+}
+
+/** Последняя накладная заказа */
 export async function getLabel(container: MedusaContainer, orderId: string) {
-  const [l] = await ws(container).listWholesaleLabels({ order_id: orderId })
+  const rows = (await ws(container).listWholesaleLabels({ order_id: orderId }, { order: { created_at: "DESC" } })).filter((l) => l.kind === "label")
+  const l = rows[0]
   return l ? { name: l.name, mime: l.mime, data: Buffer.from(l.data, "base64") } : null
 }
 
