@@ -185,9 +185,6 @@ const NewsletterPage = () => {
   )
 }
 
-export const config = defineRouteConfig({
-  label: "Рассылка",
-  icon: EnvelopeSolid,
-})
+export const config = defineRouteConfig({ label: "Рассылка", nested: "/customers", rank: 20, icon: EnvelopeSolid })
 
 export default NewsletterPage

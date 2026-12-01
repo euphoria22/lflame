@@ -297,9 +297,6 @@ function MemberDrawer({ phone, tiers, onClose, onChanged }: { phone: string | nu
   )
 }
 
-export const config = defineRouteConfig({
-  label: "Лояльность",
-  icon: Star,
-})
+export const config = defineRouteConfig({ label: "Лояльность", nested: "/customers", rank: 10, icon: Star })
 
 export default LoyaltyPage

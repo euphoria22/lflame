@@ -1,5 +1,5 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { BuildingStorefront, Trash } from "@medusajs/icons"
+import { Trash } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, IconButton, Input, Label, Select, Switch, Text, Textarea, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { CATALOG, capacity, draftLayout, FINISH_NAME, GROUP_COLOR, GROUP_NAME, Group, Item, LayoutData, Opening, typeOf, uid, WALL_NAME, WallFinish, WallSide, Zone } from "../../lib/merch/catalog"
@@ -691,9 +691,6 @@ const MerchPage = () => {
   )
 }
 
-export const config = defineRouteConfig({
-  label: "Мерчендайзинг",
-  icon: BuildingStorefront,
-})
+export const config = defineRouteConfig({})
 
 export default MerchPage

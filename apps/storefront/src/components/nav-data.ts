@@ -1,5 +1,5 @@
 import { safeMenuSettings } from "@/lib/blog"
-import { getCatalog, getTaxonomy } from "@/lib/catalog"
+import { getCatalog, getShopOptions, getTaxonomy } from "@/lib/catalog"
 import { scopeItems, subtypes } from "@/lib/listing"
 import { GENDERS, GenderSlug, routes } from "@/lib/routes"
 import type { CatalogItem } from "@/lib/types"
@@ -30,7 +30,7 @@ function photo(list: CatalogItem[], used: Set<string>): string | null {
 
 /** Данные меню: категории и топ-бренды для каждого раздела, только где есть товары. */
 export async function getNav(): Promise<{ genders: NavGender[]; brands: NavBrand[]; brandTiles: NavTile[]; outletCount: number }> {
-  const [items, taxonomy, menu] = await Promise.all([getCatalog(), getTaxonomy(), safeMenuSettings()])
+  const [items, taxonomy, menu, opts] = await Promise.all([getCatalog(), getTaxonomy(), safeMenuSettings(), getShopOptions()])
   const rank = new Map(taxonomy.categories.map((c) => [c.handle, c.rank]))
   const used = new Set<string>()
 
@@ -87,6 +87,7 @@ export async function getNav(): Promise<{ genders: NavGender[]; brands: NavBrand
     // Все бренды по алфавиту; две плитки — самые большие бренды
     brands: [...byCount].sort((a, b) => a.name.localeCompare(b.name)),
     brandTiles: byCount.slice(0, 2).map((b) => ({ label: b.name, href: routes.brand(b.handle), image: photo(items.filter((i) => i.brand?.handle === b.handle), used) })),
-    outletCount: scopeItems(items, { onlyOutlet: true }).length,
+    // Outlet выключен в «Настройках сайта» — ссылок в меню нет
+    outletCount: opts.features.outlet ? scopeItems(items, { onlyOutlet: true }).length : 0,
   }
 }

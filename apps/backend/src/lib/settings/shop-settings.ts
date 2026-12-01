@@ -45,7 +45,21 @@ export type ShopSettings = {
   delivery_texts: Record<DeliveryKind, DeliveryText>
   /** Логотипы способов оплаты в подвале сайта (без картинки — название текстом) */
   payment_logos: PaymentLogo[]
+  /** Разделы сайта: выключенный раздел пропадает из меню и подвала, его страницы — 404 */
+  features: SiteFeatures
 }
+
+export type SiteFeatures = {
+  /** Блог: раздел, блок на главной, ссылка в подвале */
+  blog: boolean
+  /** Outlet: раздел, ссылки в меню, блок на главной */
+  outlet: boolean
+  /** Отзывы покупателей из ВКонтакте на странице «О магазине» */
+  vk_reviews: boolean
+  /** Приём новых заявок в оптовый кабинет b2b (одобренные партнёры работают как раньше) */
+  b2b_apply: boolean
+}
+export const DEFAULT_FEATURES: SiteFeatures = { blog: true, outlet: true, vk_reviews: true, b2b_apply: true }
 
 export type PaymentLogo = { name: string; logo: string | null }
 export const DEFAULT_PAYMENT_LOGOS: PaymentLogo[] = ["Visa", "Mastercard", "МИР", "СБП", "T-Pay", "Яндекс Сплит"].map((name) => ({ name, logo: null }))
@@ -65,6 +79,7 @@ export const DEFAULT_DELIVERY_TEXTS: Record<DeliveryKind, DeliveryText> = {
 export function defaultSettings(): ShopSettings {
   const free = Number(process.env.FREE_SHIPPING_FROM ?? 12000)
   return {
+    features: { ...DEFAULT_FEATURES },
     free_shipping_from: Number.isFinite(free) && free > 0 ? free : 0,
     cdek_shipment_point: process.env.CDEK_SHIPMENT_POINT || "OMS6",
     cdek_tariff_pvz: 136,
@@ -100,7 +115,7 @@ export async function getShopSettings(): Promise<ShopSettings> {
   const defaults = defaultSettings()
   try {
     const saved = ((await firstStore())?.metadata?.shop_settings ?? {}) as Partial<ShopSettings>
-    const value = { ...defaults, ...saved, parcel: { ...defaults.parcel, ...(saved.parcel ?? {}), weights: withDefaultDims(saved.parcel?.weights ?? defaults.parcel.weights) }, markup: { ...defaults.markup, ...(saved.markup ?? {}) }, payments: { ...defaults.payments, ...(saved.payments ?? {}) }, newsletter: { ...defaults.newsletter, ...(saved.newsletter ?? {}) }, abandoned_cart: { ...defaults.abandoned_cart, ...(saved.abandoned_cart ?? {}) }, gift_cards: { ...defaults.gift_cards, ...(saved.gift_cards ?? {}) },
+    const value = { ...defaults, ...saved, parcel: { ...defaults.parcel, ...(saved.parcel ?? {}), weights: withDefaultDims(saved.parcel?.weights ?? defaults.parcel.weights) }, markup: { ...defaults.markup, ...(saved.markup ?? {}) }, payments: { ...defaults.payments, ...(saved.payments ?? {}) }, newsletter: { ...defaults.newsletter, ...(saved.newsletter ?? {}) }, abandoned_cart: { ...defaults.abandoned_cart, ...(saved.abandoned_cart ?? {}) }, gift_cards: { ...defaults.gift_cards, ...(saved.gift_cards ?? {}) }, features: { ...DEFAULT_FEATURES, ...(saved.features ?? {}) },
       delivery_texts: Object.fromEntries(DELIVERY_KINDS.map((k) => [k, { ...defaults.delivery_texts[k], ...(saved.delivery_texts?.[k] ?? {}) }])) as Record<DeliveryKind, DeliveryText> }
     cache = { value, at: Date.now() }
     return value

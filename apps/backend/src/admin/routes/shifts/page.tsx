@@ -1,5 +1,5 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { CalendarSolid, ChevronLeft, ChevronRight, Trash } from "@medusajs/icons"
+import { ChevronLeft, ChevronRight, Trash } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, IconButton, Input, Label, Select, Switch, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -354,9 +354,6 @@ const ShiftsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({
-  label: "Смены",
-  icon: CalendarSolid,
-})
+export const config = defineRouteConfig({})
 
 export default ShiftsPage

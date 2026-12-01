@@ -20,5 +20,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
     free_shipping_methods: s.free_shipping_methods,
     // Разделы сайта: что показывать (включается в админке)
     affiliate: aff.enabled,
+    gift_cards: s.gift_cards.enabled,
+    features: s.features,
   })
 }

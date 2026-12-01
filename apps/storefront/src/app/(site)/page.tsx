@@ -8,7 +8,7 @@ import { HomeBlog } from "@/components/home-blog"
 import { HomeHeroBlock } from "@/components/home-hero"
 import { FadeImage } from "@/components/fade-image"
 import { safeAbout, safeHomeHero } from "@/lib/blog"
-import { getCatalog, getSort } from "@/lib/catalog"
+import { getCatalog, getShopOptions, getSort } from "@/lib/catalog"
 import { discountPercent, plural } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { routes } from "@/lib/routes"
@@ -47,7 +47,7 @@ const popular = (items: CatalogItem[], sort: SortData | null) => smartOrder(item
  * Баннеры и блоки будут управляться из CMS (ТЗ, п. 9); пока изображения берутся из каталога.
  */
 export default async function HomePage() {
-  const [items, hero, sort, about] = await Promise.all([getCatalog(), safeHomeHero(), getSort(), safeAbout()])
+  const [items, hero, sort, about, opts] = await Promise.all([getCatalog(), safeHomeHero(), getSort(), safeAbout(), getShopOptions()])
   // Фото для блока «О магазине»: главное фото страницы магазина или первое из галереи
   const storePhoto = about.hero ?? about.gallery[0]?.image ?? null
   const all = scopeItems(items, {})
@@ -55,7 +55,8 @@ export default async function HomePage() {
   // Популярное — первые 6 по умной сортировке; в «Новых поступлениях» ниже их не повторяем
   const top = popular(all, sort).slice(0, 6)
   const topIds = new Set(top.map((i) => i.id))
-  const outlet = scopeItems(items, { onlyOutlet: true })
+  // Outlet и блог выключаются в «Настройках сайта»
+  const outlet = opts.features.outlet ? scopeItems(items, { onlyOutlet: true }) : []
   const maxOff = Math.max(0, ...outlet.map((i) => discountPercent(i.price, i.compare_at) ?? 0))
 
   const brandCounts = new Map<string, { name: string; count: number }>()
@@ -95,7 +96,7 @@ export default async function HomePage() {
 
       {/* Блог: последние статьи из CMS (подгружаются отдельно и не задерживают главную) */}
       <Suspense fallback={null}>
-        <HomeBlog />
+        {opts.features.blog && <HomeBlog />}
       </Suspense>
 
       {/* О магазине (фото зала из CMS) и Outlet — рядом, Outlet компактнее */}

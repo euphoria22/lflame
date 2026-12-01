@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 
 import { CatalogListing, SearchParams } from "@/components/catalog-listing"
-import { getCatalog, getTaxonomy } from "./catalog"
+import { getCatalog, getShopOptions, getTaxonomy } from "./catalog"
 import { COLOR_LANDINGS, colorBySlug, colorLinkLabel, colorTitle } from "./color-landing"
 import { formatPrice, plural } from "./format"
 import { hasFilterParams, LANDING_MIN_ITEMS, parseFilters, scopeItems, subtypes, ListingScope } from "./listing"
@@ -293,6 +293,8 @@ export function listingPage(kind: ListingKind, fixed: Record<string, string> = {
   async function Page({ params, searchParams }: RouteProps) {
     const ctx = await load(params)
     if (!ctx) notFound()
+    // Outlet выключен в «Настройках сайта» — раздела нет
+    if (kind === "outlet" && !(await getShopOptions()).features.outlet) notFound()
     return <CatalogListing {...ctx} searchParams={searchParams} />
   }
 

@@ -8,7 +8,7 @@ import { PostCard } from "@/components/post-card"
 import { ProductRail } from "@/components/product-rail"
 import { RichText } from "@/components/rich-text"
 import { getPost, postDate, safePosts } from "@/lib/blog"
-import { getCatalog } from "@/lib/catalog"
+import { getCatalog, getShopOptions } from "@/lib/catalog"
 import { routes } from "@/lib/routes"
 import { pageMeta } from "@/lib/seo"
 import { SITE_NAME, SITE_URL } from "@/lib/site"
@@ -43,7 +43,7 @@ export async function generateStaticParams() {
 /** Статья блога: обложка, текст, товары из статьи, другие статьи (ТЗ, п. 7.7 — BlogPosting). */
 export default async function PostPage({ params }: Props) {
   const post = await load((await params).slug)
-  if (!post) notFound()
+  if (!post || !(await getShopOptions()).features.blog) notFound()
   const [catalog, all] = await Promise.all([post.products.length ? getCatalog().catch(() => []) : [], safePosts()])
   const products = post.products.map((h) => catalog.find((i) => i.handle === h)).filter((i) => i?.in_stock) as typeof catalog
   const more = all.filter((p) => p.slug !== post.slug).slice(0, 3)

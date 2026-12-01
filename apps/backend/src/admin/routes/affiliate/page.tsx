@@ -260,6 +260,6 @@ const AffiliatePage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Партнёрка", icon: Users })
+export const config = defineRouteConfig({ label: "Партнёрка", nested: "/promotions", rank: 10, icon: Users })
 
 export default AffiliatePage

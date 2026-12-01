@@ -598,6 +598,6 @@ const SortingPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Сортировка", icon: BarsArrowDown })
+export const config = defineRouteConfig({ label: "Сортировка", nested: "/products", rank: 20, icon: BarsArrowDown })
 
 export default SortingPage
