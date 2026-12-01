@@ -111,7 +111,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
             <div className="flex justify-between gap-3"><dt className="text-muted">Заказы с сайта — вы должны</dt><dd className="font-mono">{rub(s.site_owed)}</dd></div>
             <div className="flex justify-between gap-3"><dt className="text-muted">Ваша комиссия — должны вам</dt><dd className="font-mono">{rub(s.commission)}</dd></div>
             <div className="flex justify-between gap-3 border-t border-line pt-2"><dt>{s.net >= 0 ? "Итого вы переводите" : "Итого переводим вам"}</dt><dd className="font-mono">{rub(Math.abs(s.net))}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-muted">Депозит на выкуп</dt><dd className="font-mono">{rub(drop.deposit)}</dd></div>
+            {drop.terms.deposit && <div className="flex justify-between gap-3"><dt className="text-muted">Депозит на выкуп</dt><dd className="font-mono">{rub(drop.deposit)}</dd></div>}
             <div><Link href="/money" className="text-[12px] text-muted underline underline-offset-4 hover:text-foreground">Подробно: кто кому должен и почему</Link></div>
           </dl>
           <p className="mt-3 text-[12px] leading-relaxed text-muted">Взаимозачёт — раз в месяц по отправленным заказам. Цены дропа видны в каталоге и в карточке товара. Фото товара одним архивом — кнопка «Скачать фото» в карточке.</p>
@@ -154,7 +154,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                       {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
                       {d.money.sale_pct !== null
-                        ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет, на депозит +{rub(d.money.deposit)} после отправки</p>
+                        ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : null}</p>
                         : d.money.commission === 0 && d.money.retail > 0
                         ? <p className="mt-1">Без комиссии: {d.deferred ? "вы должны" : "покупатель платит"} полную цену {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}</p>
                         : d.deferred

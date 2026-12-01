@@ -287,7 +287,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
                 <input value={custom} onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, "").slice(0, 2); setCustom(v); setSalePct(Number(v) > 0 ? Number(v) : null) }} placeholder="своя" inputMode="numeric" className={`h-8 w-16 rounded-full border px-3 text-center outline-none ${custom ? "border-foreground" : "border-line"}`} />%
               </span>
             </div>
-            <p className="mt-2 text-[12px] text-muted">{salePct === null ? "Покупатель платит розницу, ваша комиссия — во взаимозачёт." : `Покупатель получает скидку ${salePct}% от розницы. Комиссии нет, но после отправки ваш депозит на выкуп пополнится на сумму заказа × ${depositK}.`}</p>
+            <p className="mt-2 text-[12px] text-muted">{salePct === null ? "Покупатель платит розницу, ваша комиссия — во взаимозачёт." : `Покупатель получает скидку ${salePct}% от розницы. Комиссии нет${depositK ? `, но после отправки ваш депозит на выкуп пополнится на сумму заказа × ${depositK}` : ""}.`}</p>
           </Section>
         )}
 
@@ -311,7 +311,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, depositK,
               {shipping === "cdek" && <div className="flex justify-between"><dt className="text-muted">Доставка СДЭК</dt><dd className="font-mono">{quote ? rub(quote.amount) : "—"}</dd></div>}
               <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>{deferred ? "Во взаимозачёт" : "Покупатель платит"}</dt><dd className="font-mono">{rub(goods + ship)}</dd></div>
               <div className="flex justify-between text-[14px]"><dt className="text-muted">Комиссия</dt><dd className="font-mono">нет</dd></div>
-              <div className="flex justify-between text-[14px]"><dt className="text-muted">На депозит после отправки</dt><dd className="font-mono">+{rub(goods * depositK)}</dd></div>
+              {depositK > 0 && <div className="flex justify-between text-[14px]"><dt className="text-muted">На депозит после отправки</dt><dd className="font-mono">+{rub(goods * depositK)}</dd></div>}
             </dl>
           ) : noCommission ? (
             <dl className="space-y-2 text-[14px]">

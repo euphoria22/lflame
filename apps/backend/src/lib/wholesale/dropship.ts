@@ -109,7 +109,8 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
     // Заказ с сайта у партнёра «без комиссии» — должен полную цену покупателя
     no_commission: fromSite && partner.site_no_commission && salePct === null,
-    sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_k ?? 2,
+    // Депозит выключен у партнёра — распродажа его не пополняет (множитель 0)
+    sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_enabled ? partner.deposit_k ?? 2 : 0,
     history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
   })
   await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))

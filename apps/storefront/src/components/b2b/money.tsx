@@ -6,12 +6,12 @@ const date = (s: string) => new Date(s).toLocaleDateString("ru-RU")
 const KIND = { sale: "Распродажа", buyout: "Выкуп", adjust: "Правка" }
 
 /** Почему по заказу кто-то кому-то должен — одной строкой */
-function why(o: B2bSettlementRow) {
+function why(o: B2bSettlementRow, dep: boolean) {
   const ship = o.delivery ? ` + СДЭК ${rub(o.delivery)}` : ""
   if (o.sale_pct !== null) {
     return o.deferred
-      ? `Распродажа −${o.sale_pct}%, деньги у вас: вы должны ${rub(o.drop)}${ship}. Комиссии нет, на депозит +${rub(o.deposit)}`
-      : `Распродажа −${o.sale_pct}%, покупатель заплатил нам. Комиссии нет, на депозит +${rub(o.deposit)}`
+      ? `Распродажа −${o.sale_pct}%, деньги у вас: вы должны ${rub(o.drop)}${ship}. Комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
+      : `Распродажа −${o.sale_pct}%, покупатель заплатил нам. Комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
   }
   if (o.commission === 0 && o.retail > 0) {
     return o.deferred ? `Заказ с сайта без комиссии: вы должны полную цену ${rub(o.retail)}${ship}` : `Покупатель заплатил нам ${rub(o.retail)}${ship}, без комиссии`
@@ -29,22 +29,22 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
       <h1 className="text-[24px] tracking-tight">Расчёты</h1>
       <p className="mt-1 max-w-[720px] text-[13px] leading-relaxed text-muted">
         Раз в месяц делаем взаимозачёт по отправленным дроп-заказам: заказы с сайта (деньги у вас) минус ваша комиссия по обычным заказам (деньги у нас).
-        Заказы по распродаже комиссии не дают, но пополняют депозит на выкуп.
+        {data.deposit_enabled ? "Заказы по распродаже комиссии не дают, но пополняют депозит на выкуп." : null}
       </p>
 
-      <div className="mt-6 grid gap-4 md:grid-cols-3">
+      <div className={`mt-6 grid gap-4 ${data.deposit_enabled ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         <div className="rounded-2xl border border-line p-4">
           <p className="eyebrow text-muted">Сейчас к взаимозачёту</p>
           <p className="mt-2 font-mono text-[24px]">{rub(Math.abs(c.net))}</p>
           <p className="mt-1 text-[13px]">{c.net > 0 ? "вы переводите нам" : c.net < 0 ? "мы переводим вам" : "никто никому не должен"}</p>
           <p className="mt-2 text-[12px] text-muted">С сайта {rub(c.site_owed)} − комиссия {rub(c.commission)} · {c.orders.length} заказ.</p>
         </div>
-        <div className="rounded-2xl border border-line p-4">
+        {data.deposit_enabled && <div className="rounded-2xl border border-line p-4">
           <p className="eyebrow text-muted">Депозит на выкуп</p>
           <p className="mt-2 font-mono text-[24px]">{rub(data.deposit.balance)}</p>
           <p className="mt-1 text-[13px]">{data.sale ? `с распродаж: сумма заказа × ${data.deposit_k}` : "пополняется с заказов по распродаже"}</p>
           <p className="mt-2 text-[12px] text-muted">Тратится на выкуп партий для вашего магазина</p>
-        </div>
+        </div>}
         <div className="rounded-2xl border border-line p-4">
           <p className="eyebrow text-muted">Последний взаимозачёт</p>
           {data.history[0] ? (
@@ -67,17 +67,17 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
                 <th className="px-3 py-2 font-normal">Почему</th>
                 <th className="px-3 py-2 text-right font-normal">Вы должны</th>
                 <th className="px-3 py-2 text-right font-normal">Мы должны</th>
-                <th className="px-3 py-2 text-right font-normal">Депозит</th>
+                {data.deposit_enabled && <th className="px-3 py-2 text-right font-normal">Депозит</th>}
               </tr>
             </thead>
             <tbody>
               {c.orders.map((o) => (
                 <tr key={o.id} className="border-t border-line align-top">
                   <td className="whitespace-nowrap px-3 py-2">№ {o.number}{o.partner_ref && <span className="text-muted"> · {o.partner_ref}</span>}<div className="text-[11px] text-muted">{o.shipped_at ? `отправлен ${date(o.shipped_at)}` : ""}</div></td>
-                  <td className="px-3 py-2">{why(o)}</td>
+                  <td className="px-3 py-2">{why(o, data.deposit_enabled)}</td>
                   <td className="px-3 py-2 text-right font-mono">{o.deferred ? rub(o.due) : "—"}</td>
                   <td className="px-3 py-2 text-right font-mono">{!o.deferred && o.commission > 0 ? rub(o.commission) : "—"}</td>
-                  <td className="px-3 py-2 text-right font-mono">{o.deposit ? `+${rub(o.deposit)}` : "—"}</td>
+                  {data.deposit_enabled && <td className="px-3 py-2 text-right font-mono">{o.deposit ? `+${rub(o.deposit)}` : "—"}</td>}
                 </tr>
               ))}
             </tbody>
@@ -107,6 +107,7 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
             </div>
           )}
         </section>
+        {data.deposit_enabled && (
         <section>
           <h2 className="text-[18px] tracking-tight">Депозит: история</h2>
           {!data.deposit.entries.length ? <p className="mt-3 text-[14px] text-muted">Движений пока нет.</p> : (
@@ -120,6 +121,7 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
             </div>
           )}
         </section>
+        )}
       </div>
     </div>
   )
