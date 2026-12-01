@@ -3,13 +3,14 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { esc, sendTelegram } from "../../../../lib/notify/telegram"
 import { customerEmail, publicAffiliate } from "../../../../lib/affiliate/auth"
-import { af, freeCode, partnerByEmail, PartnerRow } from "../../../../lib/affiliate/core"
+import { af, freeCode, getSettings, partnerByEmail, PartnerRow } from "../../../../lib/affiliate/core"
 
 type Body = { name?: string; phone?: string; links?: string; about?: string }
 const text = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "")
 
 /** Заявка в партнёрскую программу: на проверку (Telegram + админка) */
 export async function POST(req: AuthenticatedMedusaRequest<Body>, res: MedusaResponse) {
+  if (!(await getSettings(req.scope)).enabled) { res.status(404).json({ message: "Партнёрская программа сейчас не работает" }); return }
   const email = await customerEmail(req)
   const b = req.body ?? {}
   const data = { name: text(b.name, 120), phone: text(b.phone, 40) || null, links: text(b.links, 1000) || null, about: text(b.about, 2000) || null }

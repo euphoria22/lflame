@@ -13,10 +13,12 @@ import { esc, sendTelegram } from "../notify/telegram"
  * Начисление ждёт получения заказа и срока возврата, затем подтверждается; отмена заказа — отмена начисления.
  */
 export type AffiliateSettings = {
+  /** Программа включена: страница на сайте, ссылки, промокоды и начисления. Выключена — на сайте её нет */
+  enabled: boolean
   rate: number; outlet_rate: number; promo_pct: number; cookie_days: number; hold_days: number
   tier_threshold: number; tier_rate: number; min_payout: number
 }
-export const DEFAULT_SETTINGS: AffiliateSettings = { rate: 7, outlet_rate: 3, promo_pct: 5, cookie_days: 30, hold_days: 14, tier_threshold: 300000, tier_rate: 10, min_payout: 3000 }
+export const DEFAULT_SETTINGS: AffiliateSettings = { enabled: false, rate: 7, outlet_rate: 3, promo_pct: 5, cookie_days: 30, hold_days: 14, tier_threshold: 300000, tier_rate: 10, min_payout: 3000 }
 
 export type PartnerRow = {
   id: string; email: string; name: string; phone: string | null; links: string | null; about: string | null
@@ -53,6 +55,7 @@ export async function saveSettings(c: MedusaContainer, input: Partial<AffiliateS
     return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : d
   }
   const value: AffiliateSettings = {
+    enabled: typeof input.enabled === "boolean" ? input.enabled : cur.enabled,
     rate: num(input.rate, cur.rate, 0, 50), outlet_rate: num(input.outlet_rate, cur.outlet_rate, 0, 50),
     promo_pct: num(input.promo_pct, cur.promo_pct, 0, 50), cookie_days: num(input.cookie_days, cur.cookie_days, 1, 365),
     hold_days: num(input.hold_days, cur.hold_days, 0, 90), tier_threshold: num(input.tier_threshold, cur.tier_threshold, 0, 1e9),
@@ -82,7 +85,8 @@ export async function partnerByCode(c: MedusaContainer, code: string): Promise<P
 /** Партнёр по промокоду (только одобренный) */
 export async function partnerByPromo(c: MedusaContainer, promo: string | null | undefined): Promise<PartnerRow | null> {
   const code = String(promo ?? "").trim().toUpperCase()
-  if (!code) return null
+  // Программа выключена — промокоды партнёров не действуют и не начисляют
+  if (!code || !(await getSettings(c)).enabled) return null
   const [p] = await af(c).listAffiliatePartners({ promo_code: code, status: "approved" })
   return (p as unknown as PartnerRow) ?? null
 }
@@ -101,6 +105,8 @@ export async function freeCode(c: MedusaContainer, wish: string): Promise<string
 // ——— Клики ———
 
 export async function trackClick(c: MedusaContainer, code: string, sub: string): Promise<PartnerRow | null> {
+  // Программа выключена — ссылки партнёров ведут на сайт без запоминания партнёра
+  if (!(await getSettings(c)).enabled) return null
   const p = await partnerByCode(c, code)
   if (!p || p.status !== "approved") return null
   const day = new Date().toISOString().slice(0, 10)
@@ -148,6 +154,8 @@ export async function onOrderPlaced(c: MedusaContainer, orderId: string): Promis
   const o = data[0] as unknown as OrderRow | undefined
   if (!o) return
   const s = await getSettings(c)
+  // Программа выключена — заказы партнёрам не начисляются
+  if (!s.enabled) return
   const ref = (o.metadata?.affiliate_ref ?? null) as { code?: string; sub?: string; at?: number } | null
   let partner = await partnerByPromo(c, o.metadata?.promo_code as string | undefined)
   let source: "promo" | "link" = "promo"

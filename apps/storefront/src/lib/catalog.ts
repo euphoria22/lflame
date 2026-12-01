@@ -98,16 +98,16 @@ export async function getProduct(handle: string): Promise<CatalogProduct | null>
 }
 
 /** Настройки магазина для витрины: Сплит (бейджи), логотипы оплаты в подвале. Кэш 10 минут; сброс — тег settings. */
-export type ShopOptions = { split_payment: boolean; split_merchant_id: string | null; payment_logos: { name: string; logo: string | null }[] }
+export type ShopOptions = { split_payment: boolean; split_merchant_id: string | null; payment_logos: { name: string; logo: string | null }[]; affiliate: boolean }
 export async function getShopOptions(): Promise<ShopOptions> {
   "use cache"
   cacheTag("settings")
   cacheLife({ stale: 300, revalidate: 600, expire: 86400 })
   try {
     const o = await store<Partial<ShopOptions>>("/store/checkout/options")
-    return { split_payment: Boolean(o.split_payment), split_merchant_id: o.split_merchant_id ?? null, payment_logos: o.payment_logos ?? [] }
+    return { split_payment: Boolean(o.split_payment), split_merchant_id: o.split_merchant_id ?? null, payment_logos: o.payment_logos ?? [], affiliate: Boolean(o.affiliate) }
   } catch {
-    return { split_payment: false, split_merchant_id: null, payment_logos: [] }
+    return { split_payment: false, split_merchant_id: null, payment_logos: [], affiliate: false }
   }
 }
 

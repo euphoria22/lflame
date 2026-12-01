@@ -19,7 +19,7 @@ type Commission = {
   goods: number; outlet_goods: number; rate: number; outlet_rate: number; amount: number; status: CStatus; delivered_at: string | null; created_at: string; note: string | null
 }
 type Payout = { id: string; partner_id: string; partner_name: string; amount: number; status: "requested" | "paid" | "canceled"; details: string | null; note: string | null; paid_at: string | null; created_at: string }
-type Settings = { rate: number; outlet_rate: number; promo_pct: number; cookie_days: number; hold_days: number; tier_threshold: number; tier_rate: number; min_payout: number }
+type Settings = { enabled: boolean; rate: number; outlet_rate: number; promo_pct: number; cookie_days: number; hold_days: number; tier_threshold: number; tier_rate: number; min_payout: number }
 type Summary = { clicks: number; orders: number; sales: number; earned: number; pending: number; confirmed: number; paid: number; requested: number; days: { day: string; clicks: number; orders: number; earned: number }[]; subs: { sub: string; clicks: number; orders: number; earned: number }[] }
 
 const PST: Record<PStatus, { label: string; color: "orange" | "green" | "grey" | "red" }> = {
@@ -196,8 +196,8 @@ function SettingsTab() {
   const [s, setS] = useState<Settings | null>(null)
   useEffect(() => { api<{ settings: Settings }>("/admin/affiliate/settings").then((d) => setS(d.settings)).catch((e) => toast.error(e.message)) }, [])
   if (!s) return null
-  const save = async () => { try { setS((await api<{ settings: Settings }>("/admin/affiliate/settings", { method: "POST", body: s })).settings); toast.success("Сохранено") } catch (e) { toast.error((e as Error).message) } }
-  const field = (k: keyof Settings, label: string, hint?: string) => (
+  const save = async () => { try { setS((await api<{ settings: Settings }>("/admin/affiliate/settings", { method: "POST", body: { ...s, enabled: undefined } })).settings); toast.success("Сохранено") } catch (e) { toast.error((e as Error).message) } }
+  const field = (k: Exclude<keyof Settings, "enabled">, label: string, hint?: string) => (
     <div><Label size="small">{label}</Label><Input className="mt-1" value={s[k]} onChange={(e) => setS({ ...s, [k]: Number(e.target.value.replace(",", ".").replace(/[^\d.]/g, "")) || 0 })} />{hint && <Text size="xsmall" className="mt-1 text-ui-fg-muted">{hint}</Text>}</div>
   )
   return (
@@ -218,6 +218,26 @@ function SettingsTab() {
   )
 }
 
+/** Программа на сайте: включена или нет. Выключена — нет страницы и ссылки в подвале, ссылки и промокоды партнёров не действуют */
+function EnabledSwitch() {
+  const [on, setOn] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { api<{ settings: Settings }>("/admin/affiliate/settings").then((d) => setOn(d.settings.enabled)).catch((e) => toast.error(e.message)) }, [])
+  if (on === null) return null
+  const set = async (v: boolean) => {
+    if (!v && !confirm("Выключить партнёрскую программу? Страница пропадёт с сайта, ссылки и промокоды партнёров перестанут действовать. Начисленное сохранится.")) return
+    setBusy(true)
+    try { setOn((await api<{ settings: Settings }>("/admin/affiliate/settings", { method: "POST", body: { enabled: v } })).settings.enabled); toast.success(v ? "Программа включена" : "Программа выключена") }
+    catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="flex items-center gap-3 rounded-md border border-ui-border-base px-3 py-2">
+      <Badge size="2xsmall" color={on ? "green" : "grey"}>{on ? "Включена на сайте" : "Выключена"}</Badge>
+      <Button size="small" variant={on ? "secondary" : "primary"} isLoading={busy} onClick={() => set(!on)}>{on ? "Выключить" : "Включить"}</Button>
+    </div>
+  )
+}
+
 const AffiliatePage = () => {
   const [tab, setTab] = useState<"stats" | "partners" | "commissions" | "payouts" | "settings">("partners")
   const btn = (k: typeof tab, label: string) => <Button size="small" variant={tab === k ? "primary" : "secondary"} onClick={() => setTab(k)}>{label}</Button>
@@ -228,7 +248,8 @@ const AffiliatePage = () => {
           <Heading level="h1">Партнёрская программа</Heading>
           <Text size="small" className="text-ui-fg-subtle">Блогеры и сайты приводят покупателей по ссылке или промокоду и получают процент с заказов. Кабинет партнёра — laflamme.ru/partner.</Text>
         </div>
-        <div className="flex flex-wrap gap-2">{btn("stats", "Сводка")}{btn("partners", "Партнёры")}{btn("commissions", "Начисления")}{btn("payouts", "Выплаты")}{btn("settings", "Условия")}</div>
+        <EnabledSwitch />
+        <div className="flex w-full flex-wrap gap-2">{btn("stats", "Сводка")}{btn("partners", "Партнёры")}{btn("commissions", "Начисления")}{btn("payouts", "Выплаты")}{btn("settings", "Условия")}</div>
       </Container>
       {tab === "stats" && <Container className="p-6"><Stats /></Container>}
       {tab === "partners" && <Partners />}
