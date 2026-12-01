@@ -1,8 +1,10 @@
 import type { Metadata } from "next"
+import { notFound } from "next/navigation"
 import { connection } from "next/server"
 
 import { LoginForm } from "@/components/login-form"
 import { PartnerApply, PartnerCabinet } from "@/components/partner-cabinet"
+import { getShopOptions } from "@/lib/catalog"
 import type { PartnerMe } from "@/lib/partner-types"
 import { NOINDEX } from "@/lib/seo"
 import { pageTitle, SITE_URL } from "@/lib/site"
@@ -32,6 +34,8 @@ function About({ terms }: { terms: PartnerMe["terms"] | null }) {
 
 export default async function PartnerPage() {
   await connection()
+  // Программа выключена в админке — страницы нет
+  if (!(await getShopOptions()).affiliate) notFound()
   const token = await getAuthToken()
   const me = token ? await storeFetch<PartnerMe>("/store/affiliate/me", { token }).catch(() => null) : null
   if (!me) {

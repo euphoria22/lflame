@@ -10,12 +10,15 @@ export async function POST(req: NextRequest) {
   if (!ok) {
     return NextResponse.json({ ok: false }, { status: 401 })
   }
-  const body = (await req.json().catch(() => ({}))) as { tags?: string[] }
+  const body = (await req.json().catch(() => ({}))) as { tags?: string[]; soft?: boolean }
   const tags = (body.tags ?? ["catalog"]).filter((t) => /^[a-z0-9:_-]{1,100}$/i.test(t))
-  // Сразу устаревает: следующий посетитель получает свежие данные, а не прежнюю версию
-  // (с "max" первый после правки видел старую страницу — например, без пометки «Предзаказ»)
+  // Правка в админке — сразу устаревает: следующий посетитель получает свежие данные, а не прежнюю версию
+  // (иначе первый после правки видел старую страницу — например, без пометки «Предзаказ»).
+  // Автоматические обновления (остатки раз в 10 минут, порядок товаров) — soft: посетитель сразу получает
+  // готовую страницу, свежая собирается в фоне. Иначе каждые 10 минут кто-то ждал сборку страницы 15–20 секунд.
   for (const tag of tags) {
-    revalidateTag(tag, { expire: 0 })
+    if (body.soft) revalidateTag(tag, "max")
+    else revalidateTag(tag, { expire: 0 })
   }
   return NextResponse.json({ ok: true, tags })
 }

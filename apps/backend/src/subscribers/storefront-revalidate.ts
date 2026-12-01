@@ -8,20 +8,27 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
  */
 let timer: NodeJS.Timeout | null = null
 const DEBOUNCE_MS = 10_000
+/** В пачке событий была правка товара (не только остатки) — сброс жёсткий */
+let hard = false
 
-export default async function storefrontRevalidate({ container }: SubscriberArgs<Record<string, unknown>>) {
+export default async function storefrontRevalidate({ event, container }: SubscriberArgs<Record<string, unknown>>) {
   const url = process.env.STOREFRONT_URL
   const secret = process.env.STOREFRONT_REVALIDATE_SECRET
-  if (!url || !secret || timer) return
+  if (!url || !secret) return
+  // Остатки меняет сверка с МС — посетители не ждут, страницы обновятся в фоне; правка товара — видна сразу
+  if (!event.name.startsWith("inventory-level.")) hard = true
+  if (timer) return
 
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   timer = setTimeout(async () => {
     timer = null
+    const soft = !hard
+    hard = false
     try {
       const res = await fetch(`${url.replace(/\/+$/, "")}/api/revalidate`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-revalidate-secret": secret },
-        body: JSON.stringify({ tags: ["catalog"] }),
+        body: JSON.stringify({ tags: ["catalog"], soft }),
       })
       if (!res.ok) logger.warn(`Витрина: сброс кэша вернул ${res.status}`)
     } catch (e) {

@@ -213,6 +213,6 @@ const SiteProductsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Продажа на сайте", icon: CheckCircle })
+export const config = defineRouteConfig({ label: "Продажа на сайте", nested: "/products", rank: 30, icon: CheckCircle })
 
 export default SiteProductsPage

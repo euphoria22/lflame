@@ -325,7 +325,8 @@ export async function recomputeScores(container: MedusaContainer, opts: { force?
       ...(written ? { scores_version: now.toISOString() } : {}),
     }
     await saveState(container, state)
-    if (written) await revalidateCatalog()
+    // Порядок товаров пересчитан автоматически — страницы обновятся в фоне, посетители не ждут
+    if (written) await revalidateCatalog(["catalog"], { soft: true })
     return { ...(await sortState(container)) }
   } catch (e) {
     await saveState(container, { last_run_at: now.toISOString(), error: (e as Error).message }).catch(() => null)

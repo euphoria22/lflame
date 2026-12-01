@@ -1,5 +1,4 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { ArrowPath } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, Table, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
 
@@ -194,9 +193,6 @@ const MoyskladPage = () => {
   )
 }
 
-export const config = defineRouteConfig({
-  label: "МойСклад",
-  icon: ArrowPath,
-})
+export const config = defineRouteConfig({})
 
 export default MoyskladPage

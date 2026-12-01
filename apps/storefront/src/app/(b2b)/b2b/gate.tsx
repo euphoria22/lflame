@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { LoginForm } from "@/components/login-form"
 import { B2bApplyForm } from "@/components/b2b/apply-form"
 import { b2bMe } from "@/lib/b2b"
+import { getShopOptions } from "@/lib/catalog"
 
 /** Без входа — форма входа; без одобрения — анкета или статус заявки. Иначе — страница */
 export async function b2bGate(): Promise<{ ok: true } | { ok: false; view: React.ReactNode }> {
@@ -14,7 +15,18 @@ export async function b2bGate(): Promise<{ ok: true } | { ok: false; view: React
     }
   }
   const p = me.partner
-  if (!p) return { ok: false, view: <B2bApplyForm email={me.email} /> }
+  if (!p) {
+    // Приём заявок выключен в «Настройках сайта»
+    if (!(await getShopOptions()).features.b2b_apply) {
+      return { ok: false, view: (
+        <div className="mx-auto max-w-lg px-4 py-24 text-center">
+          <h1 className="text-[26px] tracking-tight">Приём заявок закрыт</h1>
+          <p className="mt-3 text-[14px] leading-relaxed text-muted">Сейчас мы не подключаем новых партнёров. Остались вопросы? Напишите в Telegram <a href="https://t.me/midassin" className="underline underline-offset-4">@midassin</a>.</p>
+        </div>
+      ) }
+    }
+    return { ok: false, view: <B2bApplyForm email={me.email} /> }
+  }
   if (p.status === "approved") return { ok: true }
   const text = {
     pending: ["Заявка на проверке", `Мы получили заявку от ${p.company} и скоро её проверим. Когда откроем доступ, придёт письмо на ${me.email}.`],

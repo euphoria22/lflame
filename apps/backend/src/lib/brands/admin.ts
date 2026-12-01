@@ -24,14 +24,15 @@ const aliasesOf = (b: { aliases?: unknown }) => (Array.isArray(b.aliases) ? (b.a
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** Сбросить кэш витрины: бренды видны в меню, фильтрах и на страницах брендов. */
-export async function revalidateCatalog(tags: string[] = ["catalog"]): Promise<void> {
+/** soft — автоматическое обновление (остатки, порядок товаров): посетители не ждут, страницы обновляются в фоне */
+export async function revalidateCatalog(tags: string[] = ["catalog"], opts: { soft?: boolean } = {}): Promise<void> {
   const url = process.env.STOREFRONT_URL
   const secret = process.env.STOREFRONT_REVALIDATE_SECRET
   if (!url || !secret) return
   await fetch(`${url.replace(/\/+$/, "")}/api/revalidate`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-revalidate-secret": secret },
-    body: JSON.stringify({ tags }),
+    body: JSON.stringify({ tags, soft: opts.soft === true }),
     signal: AbortSignal.timeout(10_000),
   }).catch(() => null)
 }

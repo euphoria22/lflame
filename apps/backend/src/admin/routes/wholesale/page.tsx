@@ -1006,6 +1006,6 @@ const WholesalePage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Опт", icon: Buildings })
+export const config = defineRouteConfig({ label: "Опт", icon: Buildings, rank: 70 })
 
 export default WholesalePage

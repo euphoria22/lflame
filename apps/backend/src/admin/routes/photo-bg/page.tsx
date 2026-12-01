@@ -283,6 +283,6 @@ const PhotoBgPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Фон фото", icon: Photo })
+export const config = defineRouteConfig({ label: "Фон фото", nested: "/products", rank: 40, icon: Photo })
 
 export default PhotoBgPage

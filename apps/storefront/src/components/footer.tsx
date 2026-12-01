@@ -50,7 +50,7 @@ export async function Footer() {
               <li key={c.handle}><Link href={routes.category("men", c.handle)}>{c.name}</Link></li>
             ))}
             <li><Link href={routes.brands()}>Бренды</Link></li>
-            <li><Link href={routes.outlet()}>Outlet</Link></li>
+            {pay.features.outlet && <li><Link href={routes.outlet()}>Outlet</Link></li>}
           </ul>
         </div>
         <div>
@@ -66,7 +66,7 @@ export async function Footer() {
             <li><Link href={routes.page("payment")}>Оплата</Link></li>
             <li><Link href={routes.page("returns")}>Обмен и возврат</Link></li>
             <li><Link href={routes.page("loyalty")}>Программа лояльности</Link></li>
-            <li><Link href="/gift-cards">Подарочные карты</Link></li>
+            {pay.gift_cards && <li><Link href="/gift-cards">Подарочные карты</Link></li>}
             <li><Link href={routes.page("faq")}>Частые вопросы</Link></li>
             <li><Link href={routes.page("contacts")}>Контакты</Link></li>
           </ul>
@@ -74,9 +74,9 @@ export async function Footer() {
         <div>
           <p className="eyebrow mb-4">О компании</p>
           <ul className={col}>
-            <li><Link href={routes.blog()}>Блог</Link></li>
+            {pay.features.blog && <li><Link href={routes.blog()}>Блог</Link></li>}
             <li><Link href={routes.page("about")}>О магазине</Link></li>
-            <li><Link href="/partner">Партнёрская программа</Link></li>
+            {pay.affiliate && <li><Link href="/partner">Партнёрская программа</Link></li>}
             <li><Link href={routes.page("offer")}>Публичная оферта</Link></li>
             <li><Link href={routes.page("privacy")}>Политика конфиденциальности</Link></li>
           </ul>

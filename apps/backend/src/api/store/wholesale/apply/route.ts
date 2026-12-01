@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { esc, sendTelegram } from "../../../../lib/notify/telegram"
 import { customerEmail } from "../../../../lib/wholesale/auth"
+import { getShopSettings } from "../../../../lib/settings/shop-settings"
 import { partnerByEmail, publicPartner, ws } from "../../../../lib/wholesale/core"
 
 type Body = { company?: string; inn?: string; contact_name?: string; phone?: string; city?: string; links?: string; about?: string }
@@ -31,6 +32,11 @@ export async function POST(req: AuthenticatedMedusaRequest<Body>, res: MedusaRes
   const cur = await partnerByEmail(req.scope, email)
   if (cur && cur.status !== "rejected") {
     res.json({ partner: publicPartner(cur) })
+    return
+  }
+  // Приём заявок выключен в «Настройках сайта»
+  if (!(await getShopSettings()).features.b2b_apply) {
+    res.status(403).json({ message: "Приём новых заявок сейчас закрыт" })
     return
   }
   const p = cur

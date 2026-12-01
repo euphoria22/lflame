@@ -8,7 +8,7 @@ import { ArrowIcon } from "@/components/icons"
 import { JsonLd } from "@/components/json-ld"
 import { StoreMap } from "@/components/store-map"
 import { safeAbout, type AboutStep, type MapRating } from "@/lib/blog"
-import { getCatalog, getVkReviews } from "@/lib/catalog"
+import { getCatalog, getShopOptions, getVkReviews } from "@/lib/catalog"
 import { plural } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { routes } from "@/lib/routes"
@@ -54,7 +54,9 @@ const month = (d: string | null) => (d ? new Date(d).toLocaleDateString("ru-RU",
 
 /** «О магазине»: история, откуда вещи, фото магазина, бренды, адрес и реквизиты. Фото и история — из CMS */
 export default async function AboutPage() {
-  const [about, items, vk] = await Promise.all([safeAbout(), getCatalog(), getVkReviews()])
+  const [about, items, opts] = await Promise.all([safeAbout(), getCatalog(), getShopOptions()])
+  // Отзывы ВКонтакте выключаются в «Настройках сайта»
+  const vk = opts.features.vk_reviews ? await getVkReviews() : null
   const all = scopeItems(items, {})
   const brands = new Map<string, { name: string; count: number }>()
   for (const i of all) {

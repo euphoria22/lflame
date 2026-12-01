@@ -479,6 +479,6 @@ const TelegramPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Соцсети", icon: PaperPlane })
+export const config = defineRouteConfig({ label: "Соцсети", nested: "/promotions", rank: 20, icon: PaperPlane })
 
 export default TelegramPage

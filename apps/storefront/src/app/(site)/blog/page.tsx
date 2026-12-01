@@ -4,6 +4,8 @@ import Link from "next/link"
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { PostCard, PostFeatured, PostRow, postGridCols } from "@/components/post-card"
 import { safePosts } from "@/lib/blog"
+import { getShopOptions } from "@/lib/catalog"
+import { notFound } from "next/navigation"
 import { routes } from "@/lib/routes"
 import { pageMeta } from "@/lib/seo"
 
@@ -16,7 +18,9 @@ export const instant = false
 
 /** Список статей (ТЗ, п. 6.1 «Журнал»). Рубрика — параметром ?rubric= (каноническая — /blog). */
 export default async function BlogPage({ searchParams }: { searchParams: Promise<{ rubric?: string }> }) {
-  const [{ rubric }, posts] = await Promise.all([searchParams, safePosts()])
+  const [{ rubric }, posts, opts] = await Promise.all([searchParams, safePosts(), getShopOptions()])
+  // Блог выключен в «Настройках сайта»
+  if (!opts.features.blog) notFound()
   const rubrics = [...new Map(posts.filter((p) => p.category).map((p) => [p.category!.slug, p.category!])).values()]
   const shown = rubric ? posts.filter((p) => p.category?.slug === rubric) : posts
   const [first, ...rest] = shown

@@ -223,6 +223,6 @@ const BrandsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Бренды", icon: Tag })
+export const config = defineRouteConfig({ label: "Бренды", nested: "/products", rank: 10, icon: Tag })
 
 export default BrandsPage
