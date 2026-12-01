@@ -11,7 +11,7 @@ export type PartnerRow = {
   links: string | null; about: string | null; status: "pending" | "approved" | "rejected" | "blocked"
   manager_note: string | null; approved_at: Date | null; ms_counterparty_id: string | null; created_at: Date
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean
-  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_k: number; site_no_commission: boolean
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; deposit_k: number; site_no_commission: boolean
   drop_sender: string | null; ms_channel: string | null; feed_token: string | null
 }
 
@@ -58,7 +58,7 @@ export function publicPartner(p: PartnerRow, me?: string) {
     // Владелец кабинета (почта анкеты) управляет сотрудниками
     owner: !me || me.toLowerCase() === p.email.toLowerCase(),
     dropship: p.status === "approved" && p.dropship
-      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, deposit_k: p.deposit_k, site_no_commission: p.site_no_commission, feed: Boolean(p.feed_token) }
+      ? { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, deposit: p.deposit_enabled, deposit_k: p.deposit_k, site_no_commission: p.site_no_commission, feed: Boolean(p.feed_token) }
       : null,
   }
 }

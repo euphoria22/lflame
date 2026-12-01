@@ -11,13 +11,18 @@ export function HeaderShell({ children }: { children: ReactNode }) {
   const path = usePathname()
   const [over, setOver] = useState(false)
   useEffect(() => {
-    // Прозрачная шапка — только если на странице есть полноэкранный баннер (на главной он может быть выключен в CMS)
-    const hero = document.querySelector("[data-fullscreen-hero]")
-    const update = () => setOver(Boolean(hero) && window.scrollY < window.innerHeight * 0.5)
+    // Прозрачная шапка — только на главной и только если баннер правда на странице (в CMS его можно выключить).
+    // Баннер ищем при каждой проверке: при переходе между страницами старая главная ещё мгновение в документе,
+    // и найденный тогда баннер оставлял шапку белой на других страницах.
+    const update = () => {
+      const hero = path === "/" ? document.querySelector("[data-fullscreen-hero]") : null
+      setOver(Boolean(hero?.isConnected) && window.scrollY < window.innerHeight * 0.5)
+    }
     const id = requestAnimationFrame(update)
-    if (!hero) return () => cancelAnimationFrame(id)
+    // Новая страница дорисовывается не сразу — проверяем ещё пару раз
+    const timers = [150, 600].map((ms) => setTimeout(update, ms))
     window.addEventListener("scroll", update, { passive: true })
-    return () => { cancelAnimationFrame(id); window.removeEventListener("scroll", update) }
+    return () => { cancelAnimationFrame(id); timers.forEach(clearTimeout); window.removeEventListener("scroll", update) }
   }, [path])
   return (
     <header data-over={over}

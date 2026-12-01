@@ -34,6 +34,8 @@ const WholesalePartner = model.define("wholesale_partner", {
   site_no_commission: model.boolean().default(false),
   /** Заказы по распродаже (скидка покупателю 10–30% или своя): без комиссии партнёру, но с пополнением депозита на выкуп */
   sale_enabled: model.boolean().default(false),
+  /** Депозит на выкуп включён: пополняется с распродаж, партнёр видит его в кабинете. Выключен — не начисляется и не показывается */
+  deposit_enabled: model.boolean().default(false),
   /** Пополнение депозита с заказа по распродаже: сумма заказа × этот множитель */
   deposit_k: model.float().default(2),
   /** Можно заказать отправку СДЭК от магазина (без упоминания LAFLAMME) */

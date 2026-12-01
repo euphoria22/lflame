@@ -23,7 +23,7 @@ type MsOrder = {
   agent?: Meta; demands?: Meta[]
 }
 type MsDoc = { id: string; name: string; moment: string; applicable?: boolean; returns?: Meta[] }
-type MsPos = { quantity: number; price: number; discount?: number; assortment: Meta }
+type MsPos = { quantity: number; price: number; discount?: number; assortment: Meta & { name?: string } }
 type MsAgent = { name?: string; phone?: string; email?: string }
 
 const API = "https://api.moysklad.ru/api/remap/1.2"
@@ -89,7 +89,15 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
   const byMs = new Map<string, { p: (typeof base)[number]; v: (typeof base)[number]["variants"][number] }>(base.flatMap((p) => p.variants.filter((v) => v.ms_id).map((v) => [`${v.ms_type}:${v.ms_id}`, { p, v }] as [string, { p: typeof p; v: typeof v }])))
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const agents = new Map<string, MsAgent>()
-  const toRow = (pos: MsPos) => ({ key: key(pos.assortment.meta.href), retail: unit(pos), qty: Math.round(pos.quantity) })
+  const offSite = new Map<string, { variant_id: string; size: string; sku: string | null; product_id: string; title: string; handle: string; thumbnail: string | null }>()
+  // Название позиции из МС — если товара уже нет на сайте (снят с продажи, архив), показываем его, а не «позиция из МС»
+  const names = new Map<string, string>()
+  const toRow = (pos: MsPos) => {
+    const k = key(pos.assortment.meta.href)
+    if (pos.assortment.name) names.set(k, pos.assortment.name)
+    return { key: k, retail: unit(pos), qty: Math.round(pos.quantity) }
+  }
+  const positions = (path: string) => ms.api.listAll<MsPos>(path, { expand: "assortment" })
   let created = 0, updated = 0, skippedEmpty = 0, withReturns = 0, preorders = 0
   for (const x of todo) {
     // Отгрузки заказа (проведённые) и возвраты к ним
@@ -104,30 +112,44 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
     const returned: ReturnType<typeof toRow>[] = []
     let returnsCount = 0
     for (const d of demands) {
-      shipped.push(...(await ms.api.listAll<MsPos>(`entity/demand/${d.id}/positions`)).map(toRow))
+      shipped.push(...(await positions(`entity/demand/${d.id}/positions`)).map(toRow))
       for (const r of d.returns ?? []) {
         const doc = await ms.api.get<MsDoc>(`entity/salesreturn/${idOf(r)}`)
         if (doc.applicable === false) continue
         returnsCount++
-        returned.push(...(await ms.api.listAll<MsPos>(`entity/salesreturn/${doc.id}/positions`)).map(toRow))
+        returned.push(...(await positions(`entity/salesreturn/${doc.id}/positions`)).map(toRow))
       }
     }
     const isShipped = demands.length > 0
     // Без отгрузок — предзаказ: состав по позициям заказа
-    const lines = isShipped ? netLines(shipped, returned) : netLines((await ms.api.listAll<MsPos>(`entity/customerorder/${x.id}/positions`)).map(toRow), [])
+    const all = isShipped ? netLines(shipped, returned) : netLines((await positions(`entity/customerorder/${x.id}/positions`)).map(toRow), [])
+    // Услуги (доставка и т. п.) — не товар: в сумму доставки заказа
+    const delivery = Math.round(all.filter((l) => l.key.startsWith("service:")).reduce((a, l) => a + (l.qty - l.returned) * l.retail, 0) * 100) / 100
+    const lines = all.filter((l) => !l.key.startsWith("service:"))
+    // Товары, которых нет в каталоге сайта сейчас (сняты с продажи) — ищем среди всех товаров сайта по id в МС
+    const missing = lines.filter((l) => !byMs.has(l.key)).map((l) => l.key.split(":")[1])
+    if (missing.length) {
+      const rows = (await pg.raw(
+        `select v.id as variant_id, v.title as size, v.sku, v.metadata->>'moysklad_id' as ms_id, p.id as product_id, p.title, p.handle, p.thumbnail
+           from product_variant v join product p on p.id = v.product_id
+          where v.deleted_at is null and v.metadata->>'moysklad_id' in (${missing.map(() => "?").join(",")})`, missing)).rows as { variant_id: string; size: string; sku: string | null; ms_id: string; product_id: string; title: string; handle: string; thumbnail: string | null }[]
+      for (const r of rows) offSite.set(r.ms_id, r)
+    }
     if (!lines.length) { skippedEmpty++; continue }
     if (returnsCount) withReturns++
     if (!isShipped) preorders++
 
     const items = lines.map((l) => {
       const hit = byMs.get(l.key)
+      const off = hit ? undefined : offSite.get(l.key.split(":")[1])
       const drop = hit
         ? wholesalePrice({ retail: l.retail, cost: hit.v.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null, preorder: hit.p.preorder }, partner.id, rules, cfg, "dropship").cash
-        : l.retail
+        // Товара нет в каталоге — цена по общему правилу партнёра (без бренда и себестоимости)
+        : wholesalePrice({ retail: l.retail, cost: null, brand: null, category: null }, partner.id, rules, cfg, "dropship").cash
       return {
-        variant_id: hit?.v.id ?? null, product_id: hit?.p.id ?? null, handle: hit?.p.handle ?? null,
-        title: hit?.p.title ?? "Позиция из МоегоСклада", brand: hit?.p.brand?.name ?? null, size: hit?.v.size ?? null,
-        sku: hit?.v.sku ?? null, image: hit?.p.images[0] ?? null, qty: l.qty, returned_qty: l.returned, price: drop, retail_price: l.retail, ms_assortment: l.key,
+        variant_id: hit?.v.id ?? off?.variant_id ?? null, product_id: hit?.p.id ?? off?.product_id ?? null, handle: hit?.p.handle ?? off?.handle ?? null,
+        title: hit?.p.title ?? off?.title ?? names.get(l.key) ?? "Позиция из МоегоСклада", brand: hit?.p.brand?.name ?? null, size: hit?.v.size ?? off?.size ?? null,
+        sku: hit?.v.sku ?? off?.sku ?? null, image: hit?.p.images[0] ?? off?.thumbnail ?? null, qty: l.qty, returned_qty: l.returned, price: drop, retail_price: l.retail, ms_assortment: l.key,
       }
     })
     const total = Math.round(items.reduce((a, i) => a + i.qty * i.price, 0) * 100) / 100
@@ -137,7 +159,7 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
     const what = `${isShipped ? `отгрузок ${demands.length}` : "отгрузок нет — предзаказ"}${returnsCount ? `, возвратов ${returnsCount}` : ""}`
     const money = {
       status: (isShipped ? "shipped" : "approved") as "shipped" | "approved",
-      total, units: items.reduce((a, i) => a + i.qty - i.returned_qty, 0), returned_total: returnedTotal, shipped_at: shippedAt,
+      total, units: items.reduce((a, i) => a + i.qty - i.returned_qty, 0), returned_total: returnedTotal, shipped_at: shippedAt, delivery_cost: delivery,
     }
 
     const ex = byMsId.get(x.id)

@@ -9,7 +9,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
   const p = await approvedPartner(req)
   if (!p.dropship) { res.status(403).json({ message: "Дропшиппинг не подключён" }); return }
   res.json({
-    terms: { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, deposit_k: p.deposit_k, site_no_commission: p.site_no_commission },
+    terms: { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, deposit: p.deposit_enabled, deposit_k: p.deposit_enabled ? p.deposit_k : 0, site_no_commission: p.site_no_commission },
     deposit: await depositOf(req.scope, p.id).then((d) => d.balance),
     debt: await dropDebt(req.scope, p.id),
     // Текущий взаиморасчёт: отправленные заказы, ещё не закрытые взаимозачётом
