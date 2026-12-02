@@ -53,6 +53,10 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Возвраты: сумма возвращённого товара, ₽; когда партнёру вернули деньги (если заказ был оплачен) */
   returned_total: model.float().default(0),
   refunded_at: model.dateTime().nullable(),
+  /** Своя цена партнёра: процент и как он считается (см. partner.custom_price_mode); заработок партнёра — в депозит, а не во взаимозачёт */
+  custom_pct: model.float().nullable(),
+  custom_mode: model.enum(["commission", "discount"]).nullable(),
+  custom_deposit: model.boolean().default(false),
   /** Фейк: партнёр прислал поддельный чек — заказ отменён (или, если уже отправлен, оплата снята) */
   fake: model.boolean().default(false),
 })

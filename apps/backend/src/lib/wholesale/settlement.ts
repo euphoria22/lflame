@@ -28,7 +28,7 @@ export type OrderMoney = {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
-export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
+export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission" | "custom_deposit">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
   const sale = o.sale_pct ?? null
   let retail = 0, drop = 0
   for (const i of items) {
@@ -40,11 +40,15 @@ export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Par
   }
   // Без комиссии: партнёр (или покупатель) платит полную цену — цена партнёра равна рознице
   if (o.no_commission) drop = retail
+  // Своя цена с заработком в депозит: во взаимозачёте комиссии нет (партнёр должен всю цену продажи),
+  // его заработок (цена продажи − его цена) — на депозит
+  let customDeposit = 0
+  if (o.custom_deposit && sale === null) { customDeposit = r2(retail - drop); drop = retail }
   // Всё вернули — и доставку в расчёт не берём
   const delivery = drop > 0 ? o.delivery_cost ?? 0 : 0
   return {
     retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery),
-    sale_pct: sale, deposit: sale === null ? 0 : r2(drop * (o.deposit_k ?? 2)),
+    sale_pct: sale, deposit: sale === null ? customDeposit : r2(drop * (o.deposit_k ?? 2)),
   }
 }
 

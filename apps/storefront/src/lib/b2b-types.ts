@@ -36,7 +36,7 @@ export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
 /** Раздел «Дроп» в кабинете: условия, неоплаченное, секрет ссылки на фид */
 export type B2bDrop = {
-  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit: boolean; deposit_k: number; site_no_commission: boolean }
+  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; custom: "commission" | "discount" | null; deposit: boolean; deposit_k: number; site_no_commission: boolean }
   /** Остаток депозита на выкуп */
   deposit: number
   debt: { total: number; overdue: number }

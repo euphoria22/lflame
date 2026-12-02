@@ -6,6 +6,7 @@ import { useState } from "react"
 import { rub, type B2bDrop, type B2bOrder } from "@/lib/b2b-types"
 import { ReceiptList, UploadDrop } from "./file-drop"
 import { B2bImg } from "./b2b-img"
+import { DropSummary } from "./drop-summary"
 
 const TONE: Record<string, string> = {
   new: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", confirmed: "bg-sky-100 text-sky-900",
@@ -96,7 +97,10 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
         </div>
         <Link href="/drop/new" className="rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Новый заказ</Link>
       </div>
-      {sent && <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-[14px] text-emerald-900">Заказ № {sent} отправлен. Менеджер подтвердит наличие{prepay ? ", для обычного заказа — пришлёт реквизиты для оплаты покупателем" : ""}.</p>}
+      {/* После оформления — подытог заказа (его удобно заскринить для менеджера); не нашли заказ — короткая строка */}
+      {sent && (orders.find((o) => String(o.number) === sent)
+        ? <DropSummary order={orders.find((o) => String(o.number) === sent)!} prepay={prepay} />
+        : <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-[14px] text-emerald-900">Заказ № {sent} отправлен. Менеджер подтвердит наличие{prepay ? ", для обычного заказа — пришлёт реквизиты для оплаты покупателем" : ""}.</p>)}
 
       <div className="mt-6 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <section className="rounded-2xl border border-line p-4">
@@ -155,6 +159,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
                       {d.money.sale_pct !== null
                         ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : null}</p>
+                        : d.money.deposit > 0
+                        ? <p className="mt-1">Своя цена: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Ваш заработок {rub(d.money.deposit)} — на депозит после отправки</p>
                         : d.money.commission === 0 && d.money.retail > 0
                         ? <p className="mt-1">Без комиссии: {d.deferred ? "вы должны" : "покупатель платит"} полную цену {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}</p>
                         : d.deferred
