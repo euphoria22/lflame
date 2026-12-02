@@ -422,7 +422,7 @@ function Receipts({ orderId, files, onChanged }: { orderId: string; files: OFile
   )
 }
 
-function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
+function OrderView({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted?: () => void }) {
   const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner; label?: { name: string } | null; files?: OFile[] } | null>(null)
   const [rows, setRows] = useState<{ id?: string; variant_id?: string; title: string; size: string | null; qty: number; price: number; stock?: number; image?: string | null; brand?: string | null; ms?: boolean; returned?: number; cost?: number | null }[]>([])
   const [note, setNote] = useState("")
@@ -473,6 +473,10 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
         <div className="flex flex-wrap gap-2">
           {next && <Button size="small" isLoading={busy} onClick={() => status(next.to)}>{next.label}</Button>}
           {order.status !== "canceled" && order.status !== "shipped" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Отменить заявку? Резерв в МоёмСкладе снимется.") && status("canceled")}>Отменить</Button>}
+          <Button size="small" variant="transparent" disabled={busy} onClick={async () => {
+            if (!confirm(`Удалить ${drop ? "дроп-заказ" : "заявку"} № ${order.number} совсем? ${order.ms_order_id && order.status !== "canceled" ? "Заказ в МоёмСкладе отменится, резерв снимется. " : ""}Отменить удаление нельзя.`)) return
+            try { await api(`/admin/wholesale/orders/${id}`, { method: "DELETE" }); toast.success("Заказ удалён"); onDeleted ? onDeleted() : onChanged() } catch (e) { toast.error((e as Error).message) }
+          }}>Удалить</Button>
           {order.fake
             ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку «Фейк»? Статус заказа не вернётся — поменяйте его сами, если нужно.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: false } }), "Отметка снята")}>Снять «Фейк»</Button>
             : order.status !== "canceled" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm(order.status === "shipped" ? "Пометить как фейк? Заказ уже отправлен — отметка об оплате снимется, партнёр будет должен." : "Пометить как фейк (поддельный чек)? Заказ отменится, резерв в МоёмСкладе снимется.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: true } }), "Помечен как фейк")}>Фейк (поддельный чек)</Button>}
@@ -608,11 +612,11 @@ function Orders({ initial }: { initial: string | null }) {
             {o.ms_error && <Badge size="2xsmall" color="red">МС</Badge>}
           </button>
           {/* Заказ раскрывается прямо под своей строкой — не нужно листать список вниз */}
-          {open === o.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><OrderView id={o.id} onChanged={load} /></div>}
+          {open === o.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><OrderView id={o.id} onChanged={load} onDeleted={() => { setOpen(null); load() }} /></div>}
           </Fragment>
         ))}
       </Container>
-      {open && !list.some((o) => o.id === open) && <OrderView id={open} onChanged={load} />}
+      {open && !list.some((o) => o.id === open) && <OrderView id={open} onChanged={load} onDeleted={() => { setOpen(null); load() }} />}
     </div>
   )
 }
@@ -875,6 +879,25 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
               if (w) w.location.href = url; else window.location.href = url
             } catch (e) { w?.close(); toast.error((e as Error).message) }
           }}>Войти в кабинет</Button>}
+          {p.status === "approved" && <Button size="small" variant="secondary" onClick={async () => {
+            // Excel-прайс партнёра: его опт и дроп цены, по брендам и категориям, с фото и остатками
+            try {
+              const r = await fetch(`/admin/wholesale/partners/${p.id}/pricelist?format=xlsx`, { credentials: "include" })
+              if (!r.ok) throw new Error(`Ошибка (ответ сервера ${r.status})`)
+              const a = document.createElement("a")
+              a.href = URL.createObjectURL(await r.blob())
+              a.download = `Прайс ${p.company} ${new Date().toLocaleDateString("ru-RU")}.xlsx`
+              a.click()
+            } catch (e) { toast.error((e as Error).message) }
+          }}>Прайс Excel</Button>}
+          {p.status === "approved" && <Button size="small" variant="secondary" onClick={async () => {
+            try {
+              const { url } = await api<{ url: string }>(`/admin/wholesale/partners/${p.id}/pricelist`)
+              await navigator.clipboard.writeText(url).catch(() => null)
+              window.open(url, "_blank")
+              toast.success("Ссылка на прайс скопирована")
+            } catch (e) { toast.error((e as Error).message) }
+          }}>Прайс по ссылке</Button>}
           {p.status === "approved" && <Button size="small" variant="danger" onClick={() => confirm("Закрыть доступ к опту?") && set({ status: "blocked" }, "Доступ закрыт")}>Закрыть доступ</Button>}
         </div>
       </div>

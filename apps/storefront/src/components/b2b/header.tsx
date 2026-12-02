@@ -23,7 +23,7 @@ export function B2bHeader({ company, drop = false }: { company: string | null; d
   }
   // Адрес в браузере — b2b.<домен>/x (внутри сайта это страница /b2b/x); на всякий случай понимаем оба вида
   const pub = path.replace(/^\/b2b(?=\/|$)/, "") || "/"
-  const active = (p: string) => (p === "/" ? pub === "/" || pub.startsWith("/product") : pub.startsWith(p))
+  const active = (p: string) => (p === "/" ? pub === "/" || pub.startsWith("/product") : p === "/prices" ? pub.startsWith("/price") : pub.startsWith(p))
   const tab = (href: string, label: React.ReactNode) => (
     <Link href={href} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] ${active(href) ? "bg-foreground text-background" : "hover:bg-black/5"}`}>{label}</Link>
   )
@@ -43,6 +43,7 @@ export function B2bHeader({ company, drop = false }: { company: string | null; d
             {tab("/orders", "Заявки")}
             {drop && tab("/drop", "Дроп")}
             {drop && tab("/money", "Расчёты")}
+            {tab("/prices", "Прайс")}
             {tab("/team", "Команда")}
             {tab("/cart", <>Корзина{ready && units > 0 && <span className="ml-1.5 font-mono text-[11px]">{units}</span>}</>)}
           </nav>

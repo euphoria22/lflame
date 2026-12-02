@@ -3,7 +3,7 @@ import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ws } from "../../../../../lib/wholesale/core"
 import { loadWholesaleBase } from "../../../../../lib/wholesale/catalog"
 import { orderFiles, refreshDropTrack } from "../../../../../lib/wholesale/dropship"
-import { orderWithItems, updateOrder } from "../../../../../lib/wholesale/orders"
+import { deleteOrder, orderWithItems, updateOrder } from "../../../../../lib/wholesale/orders"
 import { Payment } from "../../../../../lib/wholesale/pricing"
 
 type Body = { items?: { id?: string; variant_id?: string; qty: number; price?: number }[]; payment?: Payment; manager_note?: string | null; comment?: string | null }
@@ -31,4 +31,10 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
     manager_note: b.manager_note, comment: b.comment,
   })
   res.json(d)
+}
+
+/** Удалить заказ (не во взаимозачёте): резерв в МС снимается, депозит за заказ откатывается */
+export async function DELETE(req: MedusaRequest, res: MedusaResponse) {
+  await deleteOrder(req.scope, (req.params as { id: string }).id, "Менеджер")
+  res.json({ ok: true })
 }

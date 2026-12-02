@@ -399,3 +399,27 @@ export async function cancelByPartner(container: MedusaContainer, partner: Partn
   await ws(container).updateWholesaleOrders({ id, status: "canceled", history: note(cur.order, partner.company, "Отменена партнёром") })
   await sendTelegram(`Оптовая заявка № ${cur.order.number} отменена партнёром (${esc(partner.company)})`, container.resolve(ContainerRegistrationKeys.LOGGER))
 }
+
+/**
+ * Удалить заказ (по ошибке, тестовый, дубль). Заказ во взаимозачёте не удаляется.
+ * Резерв в МоёмСкладе снимается (заказ там отменяется), депозит, начисленный за заказ, откатывается.
+ */
+export async function deleteOrder(container: MedusaContainer, id: string, who: string) {
+  const cur = await orderWithItems(container, id)
+  if (!cur) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  if (order.settled_at) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже во взаимозачёте — удалить нельзя, только сделать возврат")
+  // Резерв в МС: отменяем заказ там (загруженные из МС не трогаем — сайт их в МС не меняет)
+  if (order.ms_order_id && order.status !== "canceled" && !order.imported) await setStatus(container, id, "canceled", who).catch(() => null)
+  const svc = ws(container)
+  const dep = (await svc.listWholesaleDeposits({ order_id: id }, { take: 1000 })) as unknown as { amount: number }[]
+  const sum = Math.round(dep.reduce((a, e) => a + e.amount, 0) * 100) / 100
+  if (sum) await addDeposit(container, order.partner_id, { amount: -sum, kind: "adjust", order_id: null, note: `Заказ № ${order.number} удалён`, who })
+  const items = await svc.listWholesaleOrderItems({ order_id: id }, { take: 10000, select: ["id"] })
+  if (items.length) await svc.deleteWholesaleOrderItems(items.map((i) => i.id))
+  const files = await svc.listWholesaleLabels({ order_id: id }, { select: ["id"] })
+  if (files.length) await svc.deleteWholesaleLabels(files.map((f) => f.id))
+  await svc.deleteWholesaleOrders(id)
+  resetWholesaleCatalog()
+  await sendTelegram(`🗑 ${order.kind === "dropship" ? "Дроп-заказ" : "Оптовая заявка"} № ${order.number} удалён (${esc(who)})`, container.resolve(ContainerRegistrationKeys.LOGGER))
+}
