@@ -13,6 +13,12 @@ function why(o: B2bSettlementRow, dep: boolean) {
       ? `Распродажа −${o.sale_pct}%, деньги у вас: вы должны ${rub(o.drop)}${ship}. Комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
       : `Распродажа −${o.sale_pct}%, покупатель заплатил нам. Комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
   }
+  // Своя цена, заработок — на депозит: во взаимозачёте комиссии нет
+  if (o.deposit > 0) {
+    return o.deferred
+      ? `Своя цена, деньги у вас: вы должны цену продажи ${rub(o.retail)}${ship}. Ваш заработок ${rub(o.deposit)} — на депозит`
+      : `Своя цена, покупатель заплатил нам ${rub(o.retail)}${ship}. Ваш заработок ${rub(o.deposit)} — на депозит`
+  }
   if (o.commission === 0 && o.retail > 0) {
     return o.deferred ? `Заказ с сайта без комиссии: вы должны полную цену ${rub(o.retail)}${ship}` : `Покупатель заплатил нам ${rub(o.retail)}${ship}, без комиссии`
   }

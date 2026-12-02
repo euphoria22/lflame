@@ -23,6 +23,18 @@ export type Recipient = {
 export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shipping: "own" | "cdek"; partner_ref?: string; comment?: string; from_site?: boolean
   /** Распродажа: скидка покупателю от розницы, % (если партнёру включено) */
   sale_pct?: number | null
+  /** Своя цена (если партнёру включено): цена продажи каждого размера, процент, заработок — на депозит */
+  custom?: { pct: number; deposit?: boolean; prices: Record<string, number> } | null
+}
+
+/**
+ * Своя цена: S — цена продажи, R — наша розница, N — процент.
+ * commission: цена партнёра = S − N% (его заработок — N% от цены продажи);
+ * discount: цена партнёра = R − N% (его заработок — всё, что выше).
+ */
+export function customDropPrice(mode: "commission" | "discount", sale: number, retail: number, pct: number): number {
+  const base = mode === "commission" ? sale : retail
+  return Math.round(base * (1 - pct / 100) * 100) / 100
 }
 
 /** Цена со скидкой распродажи: от розницы, до 10 ₽ */
@@ -87,8 +99,29 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     if (!Number.isFinite(salePct) || salePct <= 0 || salePct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Скидка распродажи — от 1 до 90%")
   }
   const built = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
-  // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
-  const items = salePct === null ? built.items : built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
+  // Своя цена: партнёр продал по своей цене и указал процент (как считается — задано ему в админке)
+  const custom = body.custom && salePct === null ? body.custom : null
+  let customPct: number | null = null
+  if (custom) {
+    if (!partner.custom_price_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Своя цена для вас не подключена — напишите менеджеру")
+    customPct = Math.round(Number(custom.pct) * 10) / 10
+    if (!Number.isFinite(customPct) || customPct < 0 || customPct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент — от 0 до 90")
+  }
+  const items = salePct !== null
+    // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
+    ? built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
+    : custom
+      ? built.items.map((i) => {
+        const sale = Math.round(Number(custom.prices?.[i.variant_id ?? ""]) * 100) / 100
+        const retail = i.retail_price ?? i.price
+        if (!Number.isFinite(sale) || sale <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: укажите цену продажи`)
+        if (sale > retail * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
+        const price = customDropPrice(partner.custom_price_mode, sale, retail, customPct!)
+        if (price > sale) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи ${rub(sale)} ниже вашей цены ${rub(price)}`)
+        // retail_price — цена, которую заплатил покупатель; price — цена партнёра
+        return { ...i, price, retail_price: sale }
+      })
+      : built.items
   if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
   const t = totals(items)
   const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
@@ -108,7 +141,10 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
     recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
     // Заказ с сайта у партнёра «без комиссии» — должен полную цену покупателя
-    no_commission: fromSite && partner.site_no_commission && salePct === null,
+    no_commission: fromSite && partner.site_no_commission && salePct === null && !custom,
+    custom_pct: customPct, custom_mode: custom ? partner.custom_price_mode : null,
+    // Заработок — на депозит, только если депозит партнёру включён
+    custom_deposit: Boolean(custom?.deposit) && partner.deposit_enabled,
     // Депозит выключен у партнёра — распродажа его не пополняет (множитель 0)
     sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_enabled ? partner.deposit_k ?? 2 : 0,
     history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
@@ -165,8 +201,18 @@ export async function attachFile(container: MedusaContainer, orderId: string, fi
   await ws(container).updateWholesaleOrders({ id: orderId, history: note(order, who, opts.kind === "label" ? (same.length ? "Накладная заменена" : "Накладная приложена") : by === "shop" ? "Магазин приложил чек" : "Приложен чек об оплате") })
   const stored = { name, mime: m[1], data: Buffer.from(m[2], "base64") }
   if (opts.notify) {
+    // Партнёры часто прикладывают накладные пачкой в конце дня — каждая приходит отдельным сообщением с файлом
     const [p] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
-    await sendTelegramFile(stored, `${FILE_LABEL[opts.kind]} · ${order.kind === "dropship" ? "дроп-заказ" : "оптовая заявка"} № ${order.number} · ${esc(p?.company ?? "")}\n<a href="${adminUrl(orderId)}">Открыть в админке</a>`, container.resolve(ContainerRegistrationKeys.LOGGER))
+    const r = (order.recipient ?? {}) as { name?: string; city?: string }
+    const caption = [
+      `📎 <b>${opts.kind === "label" ? (same.length ? "Накладная заменена" : "Пришла накладная") : by === "shop" ? "Наш чек приложен" : "Пришёл чек об оплате"}</b>`,
+      `${order.kind === "dropship" ? "Дроп-заказ" : "Оптовая заявка"} № ${order.number}${order.partner_ref ? ` (у партнёра ${esc(order.partner_ref)})` : ""} · ${esc(p?.company ?? "")}`,
+      [r.name, r.city].filter(Boolean).length ? `Получатель: ${esc([r.name, r.city].filter(Boolean).join(", "))}` : null,
+      `<a href="${adminUrl(orderId)}">Открыть в админке</a>`,
+    ].filter(Boolean).join("\n")
+    const log = container.resolve(ContainerRegistrationKeys.LOGGER)
+    // Файл не прошёл — хотя бы сообщение, что он есть (скачать — в админке)
+    if (!(await sendTelegramFile(stored, caption, log))) await sendTelegram(`${caption}\n(файл не удалось переслать — он в админке)`, log)
   }
   return stored
 }

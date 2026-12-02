@@ -43,3 +43,25 @@ describe("загрузка из МС: отгрузки минус возврат
     expect(netLines([{ key: "a", retail: 100, qty: 1 }, { key: "a", retail: 100, qty: 2 }], [])).toEqual([{ key: "a", retail: 100, qty: 3, returned: 0 }])
   })
 })
+
+import { customDropPrice } from "../dropship"
+import { orderMoney as money } from "../settlement"
+
+describe("своя цена партнёра", () => {
+  it("комиссия от цены продажи: 11 000 ₽, 10% — партнёру 1 100, нам 9 900", () => {
+    const price = customDropPrice("commission", 11000, 9990, 10)
+    expect(price).toBe(9900)
+    const m = money({ deferred: false, delivery_cost: 0, sale_pct: null }, [{ qty: 1, returned_qty: 0, price, retail_price: 11000 }])
+    expect([m.retail, m.drop, m.commission, m.due, m.deposit]).toEqual([11000, 9900, 1100, 11000, 0])
+  })
+  it("скидка от розницы: 9 990 − 10% = 8 991 нам, партнёру 2 009", () => {
+    const price = customDropPrice("discount", 11000, 9990, 10)
+    expect(price).toBe(8991)
+    const m = money({ deferred: true, delivery_cost: 0, sale_pct: null }, [{ qty: 1, returned_qty: 0, price, retail_price: 11000 }])
+    expect([m.commission, m.due]).toEqual([2009, 8991])
+  })
+  it("заработок на депозит: во взаимозачёте комиссии нет, партнёр с сайта должен всю цену продажи", () => {
+    const m = money({ deferred: true, delivery_cost: 0, sale_pct: null, custom_deposit: true }, [{ qty: 1, returned_qty: 0, price: 9900, retail_price: 11000 }])
+    expect([m.commission, m.due, m.deposit]).toEqual([0, 11000, 1100])
+  })
+})

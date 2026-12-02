@@ -36,7 +36,7 @@ export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
 /** Раздел «Дроп» в кабинете: условия, неоплаченное, секрет ссылки на фид */
 export type B2bDrop = {
-  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit: boolean; deposit_k: number; site_no_commission: boolean }
+  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; custom: "commission" | "discount" | null; deposit: boolean; deposit_k: number; site_no_commission: boolean }
   /** Остаток депозита на выкуп */
   deposit: number
   debt: { total: number; overdue: number }
@@ -56,3 +56,14 @@ export type B2bMoneyPage = {
   deposit_k: number; sale: boolean; deposit_enabled: boolean
 }
 export type B2bTeam = { owner: { email: string; name: string }; members: { id: string; email: string; name: string | null; created_at: string }[]; me: string }
+
+/** Прайс партнёра (страница по ссылке и Excel): бренды → категории → товары с размерами, остатками и ценами */
+export type B2bPriceSize = { size: string; stock: number; cash: number | null; transfer: number | null; drop: number | null; retail: number }
+export type B2bPriceProduct = {
+  id: string; handle: string; title: string; sku: string | null; color: string | null; image: string | null
+  description: string | null; preorder: boolean; preorder_date: string | null; sizes: B2bPriceSize[]
+}
+export type B2bPriceList = {
+  date: string; company: string; dropship: boolean; transfer_pct: number
+  brands: { name: string; categories: { name: string; products: B2bPriceProduct[] }[] }[]
+}

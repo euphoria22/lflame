@@ -1415,6 +1415,57 @@
           "enumItems": [],
           "mappedType": "datetime"
         },
+        "custom_pct": {
+          "name": "custom_pct",
+          "type": "real",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "float"
+        },
+        "custom_mode": {
+          "name": "custom_mode",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "commission",
+            "discount"
+          ],
+          "mappedType": "enum"
+        },
+        "custom_deposit": {
+          "name": "custom_deposit",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
         "fake": {
           "name": "fake",
           "type": "boolean",
@@ -2197,6 +2248,41 @@
           "comment": null,
           "enumItems": [],
           "mappedType": "boolean"
+        },
+        "custom_price_enabled": {
+          "name": "custom_price_enabled",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "false",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
+        "custom_price_mode": {
+          "name": "custom_price_mode",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "'commission'",
+          "comment": null,
+          "enumItems": [
+            "commission",
+            "discount"
+          ],
+          "mappedType": "enum"
         },
         "deposit_enabled": {
           "name": "deposit_enabled",

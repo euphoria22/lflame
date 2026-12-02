@@ -6,7 +6,7 @@ import { ws } from "../../../../../lib/wholesale/core"
 
 type Body = {
   status?: "pending" | "approved" | "rejected" | "blocked"; manager_note?: string | null; company?: string; inn?: string | null; contact_name?: string; phone?: string; city?: string
-  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_enabled?: boolean; deposit_k?: number; site_no_commission?: boolean
+  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_enabled?: boolean; custom_price_enabled?: boolean; custom_price_mode?: "commission" | "discount"; deposit_k?: number; site_no_commission?: boolean
 }
 const STATUSES = ["pending", "approved", "rejected", "blocked"]
 
@@ -30,6 +30,8 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   if (typeof b.drop_site_deferred === "boolean") patch.drop_site_deferred = b.drop_site_deferred
   if (typeof b.sale_enabled === "boolean") patch.sale_enabled = b.sale_enabled
   if (typeof b.deposit_enabled === "boolean") patch.deposit_enabled = b.deposit_enabled
+  if (typeof b.custom_price_enabled === "boolean") patch.custom_price_enabled = b.custom_price_enabled
+  if (b.custom_price_mode === "commission" || b.custom_price_mode === "discount") patch.custom_price_mode = b.custom_price_mode
   if (typeof b.site_no_commission === "boolean") patch.site_no_commission = b.site_no_commission
   if (b.deposit_k !== undefined) { const k = Number(b.deposit_k); if (Number.isFinite(k) && k >= 0 && k <= 20) patch.deposit_k = Math.round(k * 100) / 100 }
   if (b.drop_sender !== undefined) patch.drop_sender = b.drop_sender?.trim().slice(0, 120) || null

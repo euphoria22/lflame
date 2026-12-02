@@ -14,7 +14,7 @@ type Partner = {
   about: string | null; status: "pending" | "approved" | "rejected" | "blocked"; manager_note: string | null; created_at: string
   orders?: number; paid_total?: number; ms_counterparty_id: string | null
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean; drop_sender: string | null; ms_channel: string | null
-  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; deposit_k: number; site_no_commission: boolean
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean
 }
 type Scope = "wholesale" | "dropship"
 type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null; preorder: boolean }
@@ -28,6 +28,7 @@ type Order = {
   track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
   returned_total: number; refunded_at: string | null
   deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean; fake: boolean
+  custom_pct: number | null; custom_mode: "commission" | "discount" | null; custom_deposit: boolean
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
 type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number; cost?: number | null; ask?: boolean }
@@ -59,8 +60,11 @@ function dropMoney(o: Order, items: Item[]) {
     retail += q * (o.sale_pct === null && i.retail_price && i.retail_price > i.price ? i.retail_price : i.price)
   }
   if (o.no_commission) drop = retail
+  // Своя цена с заработком на депозит: во взаимозачёте комиссии нет, заработок — на депозит
+  let customDeposit = 0
+  if (o.custom_deposit && o.sale_pct === null) { customDeposit = retail - drop; drop = retail }
   const delivery = drop > 0 ? o.delivery_cost : 0
-  return { retail, drop, commission: retail - drop, delivery, due: (o.deferred ? drop : retail) + delivery, deposit: o.sale_pct === null ? 0 : drop * (o.deposit_k ?? 2) }
+  return { retail, drop, commission: retail - drop, delivery, due: (o.deferred ? drop : retail) + delivery, deposit: o.sale_pct === null ? customDeposit : drop * (o.deposit_k ?? 2) }
 }
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 const date = (s: string) => new Date(s).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -285,8 +289,14 @@ function DropPanel({ order, items, partner, label, busy, act }: {
         </div>
       </div>
       <div>
-        <Text size="small" weight="plus">Оплата{order.from_site ? " · заказ с сайта" : ""}{order.sale_pct !== null ? ` · распродажа −${order.sale_pct}%` : ""}</Text>
-        {order.sale_pct !== null ? (
+        <Text size="small" weight="plus">Оплата{order.from_site ? " · заказ с сайта" : ""}{order.sale_pct !== null ? ` · распродажа −${order.sale_pct}%` : ""}{order.custom_pct !== null ? ` · своя цена` : ""}</Text>
+        {order.custom_pct !== null ? (
+          <Text size="small" className="mt-1 text-ui-fg-subtle">
+            Цена продажи партнёра {rub(m.retail)}; {order.custom_mode === "discount" ? `его цена — наша розница −${order.custom_pct}%` : `его комиссия ${order.custom_pct}% от цены продажи`}.{" "}
+            {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}.{" "}
+            {order.custom_deposit ? <>Заработок партнёра {rub(m.deposit)} — на депозит после отправки</> : <>Заработок партнёра {rub(m.commission)} — во взаимозачёт</>}
+          </Text>
+        ) : order.sale_pct !== null ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
             {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}. Комиссии нет — депозит партнёра +{rub(m.deposit)} (× {order.deposit_k ?? 2}) после отправки
           </Text>
@@ -303,7 +313,7 @@ function DropPanel({ order, items, partner, label, busy, act }: {
             Предоплата: покупатель платит нам розницу {rub(m.retail)}{m.delivery ? ` + СДЭК ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Комиссия партнёру {rub(m.commission)} — во взаимозачёт
           </Text>
         )}
-        {order.sale_pct === null && !order.settled_at && order.status !== "canceled" && (
+        {order.sale_pct === null && order.custom_pct === null && !order.settled_at && order.status !== "canceled" && (
           <label className="mt-1 flex items-center gap-2 text-xs">
             <input type="checkbox" checked={!order.no_commission} disabled={busy} onChange={(e) => act(() => api(`${base}/commission`, { method: "POST", body: { no_commission: !e.target.checked } }), e.target.checked ? "С комиссией" : "Без комиссии")} />
             Комиссия партнёру{order.no_commission ? " не начисляется" : ""}
@@ -412,7 +422,7 @@ function Receipts({ orderId, files, onChanged }: { orderId: string; files: OFile
   )
 }
 
-function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
+function OrderView({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted?: () => void }) {
   const [d, setD] = useState<{ order: Order; items: Item[]; partner: Partner; label?: { name: string } | null; files?: OFile[] } | null>(null)
   const [rows, setRows] = useState<{ id?: string; variant_id?: string; title: string; size: string | null; qty: number; price: number; stock?: number; image?: string | null; brand?: string | null; ms?: boolean; returned?: number; cost?: number | null }[]>([])
   const [note, setNote] = useState("")
@@ -463,6 +473,10 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
         <div className="flex flex-wrap gap-2">
           {next && <Button size="small" isLoading={busy} onClick={() => status(next.to)}>{next.label}</Button>}
           {order.status !== "canceled" && order.status !== "shipped" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Отменить заявку? Резерв в МоёмСкладе снимется.") && status("canceled")}>Отменить</Button>}
+          <Button size="small" variant="transparent" disabled={busy} onClick={async () => {
+            if (!confirm(`Удалить ${drop ? "дроп-заказ" : "заявку"} № ${order.number} совсем? ${order.ms_order_id && order.status !== "canceled" ? "Заказ в МоёмСкладе отменится, резерв снимется. " : ""}Отменить удаление нельзя.`)) return
+            try { await api(`/admin/wholesale/orders/${id}`, { method: "DELETE" }); toast.success("Заказ удалён"); onDeleted ? onDeleted() : onChanged() } catch (e) { toast.error((e as Error).message) }
+          }}>Удалить</Button>
           {order.fake
             ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку «Фейк»? Статус заказа не вернётся — поменяйте его сами, если нужно.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: false } }), "Отметка снята")}>Снять «Фейк»</Button>
             : order.status !== "canceled" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm(order.status === "shipped" ? "Пометить как фейк? Заказ уже отправлен — отметка об оплате снимется, партнёр будет должен." : "Пометить как фейк (поддельный чек)? Заказ отменится, резерв в МоёмСкладе снимется.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: true } }), "Помечен как фейк")}>Фейк (поддельный чек)</Button>}
@@ -598,11 +612,11 @@ function Orders({ initial }: { initial: string | null }) {
             {o.ms_error && <Badge size="2xsmall" color="red">МС</Badge>}
           </button>
           {/* Заказ раскрывается прямо под своей строкой — не нужно листать список вниз */}
-          {open === o.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><OrderView id={o.id} onChanged={load} /></div>}
+          {open === o.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><OrderView id={o.id} onChanged={load} onDeleted={() => { setOpen(null); load() }} /></div>}
           </Fragment>
         ))}
       </Container>
-      {open && !list.some((o) => o.id === open) && <OrderView id={open} onChanged={load} />}
+      {open && !list.some((o) => o.id === open) && <OrderView id={open} onChanged={load} onDeleted={() => { setOpen(null); load() }} />}
     </div>
   )
 }
@@ -776,7 +790,7 @@ function SettlementView({ partnerId }: { partnerId: string }) {
 
 /** Условия дропшиппинга партнёра: включён ли, оплата, отсрочка и лимит, отправка СДЭК от магазина, канал в МС */
 function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
-  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_enabled: p.deposit_enabled, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred })
+  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_enabled: p.deposit_enabled, custom_price_enabled: p.custom_price_enabled, custom_price_mode: p.custom_price_mode, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred })
   const [f, setF] = useState(init)
   const dirty = JSON.stringify(f) !== JSON.stringify(init())
   const save = async () => {
@@ -785,7 +799,7 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
       onSaved(); toast.success("Условия сохранены")
     } catch (e) { toast.error((e as Error).message) }
   }
-  const check = (k: "dropship" | "drop_cdek" | "drop_auto" | "drop_site_deferred" | "sale_enabled" | "deposit_enabled" | "site_no_commission", label: string) => (
+  const check = (k: "dropship" | "drop_cdek" | "drop_auto" | "drop_site_deferred" | "sale_enabled" | "deposit_enabled" | "custom_price_enabled" | "site_no_commission", label: string) => (
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />{label}</label>
   )
   return (
@@ -815,6 +829,15 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
             </div>
           )}
           {check("sale_enabled", "Распродажа: партнёр может дать покупателю скидку 10–30% или свою. Комиссии нет")}
+          {check("custom_price_enabled", "Своя цена: партнёр указывает в заказе цену продажи (например, 11 000 ₽ вместо 9 990 ₽) и процент")}
+          {f.custom_price_enabled && (
+            <div className="ml-6 flex flex-col gap-1">
+              <Text size="xsmall" className="text-ui-fg-subtle">Процент партнёра означает:</Text>
+              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={f.custom_price_mode === "commission"} onChange={() => setF({ ...f, custom_price_mode: "commission" })} />Его комиссию от цены продажи (11 000 ₽, 10% — партнёру 1 100 ₽, нам 9 900 ₽)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={f.custom_price_mode === "discount"} onChange={() => setF({ ...f, custom_price_mode: "discount" })} />Скидку от нашей розницы (9 990 ₽ −10% = 8 991 ₽ нам, всё сверху до 11 000 ₽ — партнёру)</label>
+              <Text size="xsmall" className="text-ui-fg-muted">Если включён депозит — партнёр может отправить свой заработок с заказа на депозит вместо взаимозачёта.</Text>
+            </div>
+          )}
           {check("deposit_enabled", "Депозит на выкуп: пополняется с заказов по распродаже, партнёр видит его в кабинете. Выключен — не начисляется и не показывается")}
           {f.sale_enabled && f.deposit_enabled && <div className="w-64"><Label size="small">Депозит с распродажи: сумма заказа ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => setF({ ...f, deposit_k: e.target.value.replace(/[^\d.,]/g, "") })} /></div>}
           {check("drop_auto", "Принимать заказы автоматически: сразу резерв и заказ в МоёмСкладе, без ручной проверки")}
@@ -856,6 +879,25 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
               if (w) w.location.href = url; else window.location.href = url
             } catch (e) { w?.close(); toast.error((e as Error).message) }
           }}>Войти в кабинет</Button>}
+          {p.status === "approved" && <Button size="small" variant="secondary" onClick={async () => {
+            // Excel-прайс партнёра: его опт и дроп цены, по брендам и категориям, с фото и остатками
+            try {
+              const r = await fetch(`/admin/wholesale/partners/${p.id}/pricelist?format=xlsx`, { credentials: "include" })
+              if (!r.ok) throw new Error(`Ошибка (ответ сервера ${r.status})`)
+              const a = document.createElement("a")
+              a.href = URL.createObjectURL(await r.blob())
+              a.download = `Прайс ${p.company} ${new Date().toLocaleDateString("ru-RU")}.xlsx`
+              a.click()
+            } catch (e) { toast.error((e as Error).message) }
+          }}>Прайс Excel</Button>}
+          {p.status === "approved" && <Button size="small" variant="secondary" onClick={async () => {
+            try {
+              const { url } = await api<{ url: string }>(`/admin/wholesale/partners/${p.id}/pricelist`)
+              await navigator.clipboard.writeText(url).catch(() => null)
+              window.open(url, "_blank")
+              toast.success("Ссылка на прайс скопирована")
+            } catch (e) { toast.error((e as Error).message) }
+          }}>Прайс по ссылке</Button>}
           {p.status === "approved" && <Button size="small" variant="danger" onClick={() => confirm("Закрыть доступ к опту?") && set({ status: "blocked" }, "Доступ закрыт")}>Закрыть доступ</Button>}
         </div>
       </div>
@@ -865,7 +907,7 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
       </div>
       <div className="px-6 py-4">
         <Heading level="h3">Дропшиппинг</Heading>
-        <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.deposit_k}-${p.site_no_commission}`} p={p} onSaved={onChanged} /></div>
+        <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.custom_price_enabled}-${p.custom_price_mode}-${p.deposit_k}-${p.site_no_commission}`} p={p} onSaved={onChanged} /></div>
       </div>
       {p.dropship && (
         <div className="px-6 py-4">
