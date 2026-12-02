@@ -1,7 +1,7 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { Buildings } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, Input, Label, Select, Text, Textarea, toast } from "@medusajs/ui"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 /**
  * Опт: заявки партнёров (одобрение → резерв в МоёмСкладе → согласование → оплата → отгрузка),
@@ -544,11 +544,28 @@ function OrderView({ id, onChanged }: { id: string; onChanged: () => void }) {
   )
 }
 
+/** Открыть/закрыть строку списка; открытая строка прокручивается к верху экрана, раскрытое — сразу под ней */
+function useRowToggle(open: string | null, setOpen: (v: string | null) => void) {
+  return (id: string) => {
+    const next = open === id ? null : id
+    setOpen(next)
+    if (next) requestAnimationFrame(() => document.getElementById(`row-${next}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))
+  }
+}
+
 function Orders({ initial }: { initial: string | null }) {
   const [orders, setOrders] = useState<Order[]>([])
   const [filter, setFilter] = useState<"" | Status>("")
   const [kind, setKind] = useState<"" | Order["kind"]>("")
   const [open, setOpen] = useState<string | null>(initial)
+  const toggle = useRowToggle(open, setOpen)
+  // Открыт по ссылке (из Telegram) — сразу к нему
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (!initial || scrolled.current || !orders.length) return
+    scrolled.current = true
+    requestAnimationFrame(() => document.getElementById(`row-${initial}`)?.scrollIntoView({ block: "start" }))
+  }, [initial, orders.length])
   const load = useCallback(() => { api<{ orders: Order[] }>("/admin/wholesale/orders").then((d) => setOrders(d.orders)).catch((e) => toast.error(e.message)) }, [])
   useEffect(load, [load])
   const list = orders.filter((o) => (!filter || o.status === filter) && (!kind || o.kind === kind))
@@ -566,7 +583,8 @@ function Orders({ initial }: { initial: string | null }) {
       <Container className="p-0">
         {!list.length && <div className="px-6 py-6"><Text size="small" className="text-ui-fg-subtle">Заявок нет</Text></div>}
         {list.map((o) => (
-          <button key={o.id} type="button" onClick={() => setOpen(open === o.id ? null : o.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === o.id ? "bg-ui-bg-base-hover" : ""}`}>
+          <Fragment key={o.id}>
+          <button id={`row-${o.id}`} type="button" onClick={() => toggle(o.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === o.id ? "bg-ui-bg-base-hover" : ""}`}>
             <span className="w-16 font-medium">№ {o.number}</span>
             <Badge size="2xsmall" color={STATUS[o.status].color}>{STATUS[o.status].label}</Badge>
             {o.kind === "dropship" && <Badge size="2xsmall" color="purple">Дроп</Badge>}
@@ -579,9 +597,12 @@ function Orders({ initial }: { initial: string | null }) {
             {o.returned_total > 0 && <Badge size="2xsmall" color="red">возврат</Badge>}
             {o.ms_error && <Badge size="2xsmall" color="red">МС</Badge>}
           </button>
+          {/* Заказ раскрывается прямо под своей строкой — не нужно листать список вниз */}
+          {open === o.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><OrderView id={o.id} onChanged={load} /></div>}
+          </Fragment>
         ))}
       </Container>
-      {open && <OrderView id={open} onChanged={load} />}
+      {open && !list.some((o) => o.id === open) && <OrderView id={open} onChanged={load} />}
     </div>
   )
 }
@@ -893,6 +914,7 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
 function Partners() {
   const [list, setList] = useState<Partner[]>([])
   const [open, setOpen] = useState<string | null>(null)
+  const toggle = useRowToggle(open, setOpen)
   const load = useCallback(() => { api<{ partners: Partner[] }>("/admin/wholesale/partners").then((d) => setList(d.partners)).catch((e) => toast.error(e.message)) }, [])
   useEffect(load, [load])
   const cur = list.find((p) => p.id === open)
@@ -901,16 +923,18 @@ function Partners() {
       <Container className="p-0">
         {!list.length && <div className="px-6 py-6"><Text size="small" className="text-ui-fg-subtle">Анкет пока нет. Партнёры регистрируются на b2b.laflamme.ru</Text></div>}
         {list.map((p) => (
-          <button key={p.id} type="button" onClick={() => setOpen(open === p.id ? null : p.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === p.id ? "bg-ui-bg-base-hover" : ""}`}>
+          <Fragment key={p.id}>
+          <button id={`row-${p.id}`} type="button" onClick={() => toggle(p.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === p.id ? "bg-ui-bg-base-hover" : ""}`}>
             <Badge size="2xsmall" color={PSTATUS[p.status].color}>{PSTATUS[p.status].label}</Badge>
             <span className="flex-1 truncate font-medium">{p.company} <span className="font-normal text-ui-fg-subtle">· {p.city} · {p.contact_name}</span></span>
             {p.dropship && <Badge size="2xsmall" color="purple">Дроп</Badge>}
             <span className="text-ui-fg-subtle">{p.orders ?? 0} заявок</span>
             <span className="w-32 text-right">{p.paid_total ? rub(p.paid_total) : "—"}</span>
           </button>
+          {cur?.id === p.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><PartnerView p={cur} onChanged={load} /></div>}
+          </Fragment>
         ))}
       </Container>
-      {cur && <PartnerView p={cur} onChanged={load} />}
     </div>
   )
 }

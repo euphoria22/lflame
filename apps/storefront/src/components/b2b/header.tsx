@@ -25,17 +25,20 @@ export function B2bHeader({ company, drop = false }: { company: string | null; d
   const pub = path.replace(/^\/b2b(?=\/|$)/, "") || "/"
   const active = (p: string) => (p === "/" ? pub === "/" || pub.startsWith("/product") : pub.startsWith(p))
   const tab = (href: string, label: React.ReactNode) => (
-    <Link href={href} className={`rounded-full px-3 py-1.5 text-[13px] ${active(href) ? "bg-foreground text-background" : "hover:bg-black/5"}`}>{label}</Link>
+    <Link href={href} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] ${active(href) ? "bg-foreground text-background" : "hover:bg-black/5"}`}>{label}</Link>
   )
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-background/95 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4 md:gap-6 md:px-6">
+      {/* На телефоне — две строки: логотип и «Выйти», ниже меню с прокруткой вбок (иначе страница шире экрана) */}
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-3 px-4 md:h-14 md:flex-nowrap md:gap-6 md:px-6">
+        <div className="flex h-12 items-center md:h-auto">
         <Link href="/" className="flex items-baseline gap-2">
           <span className="text-[20px] font-medium tracking-tight">la:flamme</span>
           <span className="eyebrow text-muted">b2b</span>
         </Link>
+        </div>
         {company && (
-          <nav className="flex items-center gap-1">
+          <nav className="chips-rail order-last -mx-4 flex w-[calc(100%+2rem)] items-center gap-1 overflow-x-auto px-4 pb-2 md:order-none md:mx-0 md:w-auto md:overflow-visible md:px-0 md:pb-0">
             {tab("/", "Каталог")}
             {tab("/orders", "Заявки")}
             {drop && tab("/drop", "Дроп")}
