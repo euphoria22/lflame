@@ -31,8 +31,9 @@ export function B2bProductView({ product: p, config }: { product: B2bProduct; co
   return (
     <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-5 md:px-6">
       <Link href="/" className="text-[13px] text-muted hover:text-foreground">← Каталог</Link>
-      <div className="mt-4 grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div>
+      {/* min-w-0: на телефоне фото и таблица размеров не растягивают страницу шире экрана */}
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
           <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-[#f2f2f2]">
             {p.images[photo] && <B2bImg src={p.images[photo]} alt={p.title} sizes="(min-width: 1024px) 50vw, 100vw" priority />}
             {p.images[photo] && <a href={p.images[photo]} target="_blank" rel="noreferrer" className="pill pill-sm absolute bottom-3 right-3 bg-white">Открыть оригинал</a>}
