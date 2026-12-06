@@ -123,9 +123,30 @@ export function campaignPrices2(cur: number, row: Pick<SaleRow, "old" | "price" 
   if (!s.promo_code) return table === null ? null : { price: table, promo: null }
   const pct = brandPctOf(row.brand, s)
   const pub = pct > 0 ? roundPrice(cur * (1 - pct / 100), s.rounding) : cur
-  const price = pub < cur ? pub : cur
+  // Скидка бренда не ниже цены таблицы: там учтены «своя скидка 0%» и защита от продажи ниже себестоимости
+  const price = Math.min(cur, Math.max(pub, tableBase(cur, row, s)))
   const promo = table !== null && table < price ? table : null
   return price < cur || promo !== null ? { price, promo } : null
+}
+
+/** Цена таблицы для размера без наценки (пропорционально, если цена размера другая) — нижняя граница для скидки бренда */
+export function tableBase(cur: number, row: Pick<SaleRow, "old" | "price">, s: CampaignSettings): number {
+  return roundPrice(Math.abs(cur - row.old) < 1 ? row.price : (cur * row.price) / row.old, s.rounding)
+}
+
+/**
+ * Секретная акция: что с размером по промокоду, когда он не дешевле каталога.
+ * brand_only — своей скидки в таблице нет, цена таблицы = цена со скидкой бренда (не проблема);
+ * capped — в таблице скидка меньше скидки бренда (своя 0% или защита от минуса): в каталоге цена таблицы;
+ * problem — по промокоду должно быть дешевле, но не прошло по настройкам (мин. скидка, наценка).
+ */
+export function promoKind(cur: number, catalog: number, row: Pick<SaleRow, "old" | "price" | "brand">, s: CampaignSettings): "brand_only" | "capped" | "problem" {
+  const base = tableBase(cur, row, s)
+  const pct = brandPctOf(row.brand, s)
+  const pub = pct > 0 ? roundPrice(cur * (1 - pct / 100), s.rounding) : cur
+  if (base > pub && catalog === Math.min(cur, base)) return "capped"
+  if (base >= catalog) return "brand_only"
+  return "problem"
 }
 
 /** Цена размера в акции: цена таблицы (пропорционально, если цена размера другая) + наценка, округление; null — не участвует */
@@ -161,7 +182,7 @@ export function promoSkipReason(cur: number, catalog: number, row: Pick<SaleRow,
 
 export type PlanItem = { variant_id: string; product_id: string; title: string; old_price: number; old_compare_at: number | null; new_price: number; new_compare_at: number | null; promo_price: number | null }
 /** skipped — модели, где акция не применилась (по размерам), с причиной */
-export type Plan = { items: PlanItem[]; products: number; unmatched: SaleRow[]; same: number; rows: number; brands: string[]; skipped: string[] }
+export type Plan = { items: PlanItem[]; products: number; unmatched: SaleRow[]; same: number; rows: number; brands: string[]; skipped: string[]; brand_only: string[]; capped: string[] }
 
 /** Сопоставить строки таблицы с товарами сайта (по названию) и посчитать цену каждого размера */
 export async function planCampaign(container: MedusaContainer, rows: SaleRow[], settings: CampaignSettings = DEFAULT_CAMPAIGN_SETTINGS): Promise<Plan> {
@@ -183,6 +204,9 @@ export async function planCampaign(container: MedusaContainer, rows: SaleRow[], 
   const seen = new Set<string>()
   // Не применилась: модель + причина → размеры
   const skip = new Map<string, string[]>()
+  // Для справки (не ошибки): только скидка бренда; скидка бренда ограничена ценой таблицы
+  const brandOnly = new Map<string, string[]>()
+  const capped = new Map<string, string[]>()
   const addSkip = (title: string, reason: string, size: string) => { const k = `${title} — ${reason}`; skip.set(k, [...(skip.get(k) ?? []), size]) }
   let excludedRows = 0
   for (const r of rows) {
@@ -199,7 +223,11 @@ export async function planCampaign(container: MedusaContainer, rows: SaleRow[], 
         const next = campaignPrices2(cur, r, settings)
         if (next === null) { same++; addSkip(p.title, skipReason(cur, r, settings), v.title); continue }
         // Секретная акция: скидка бренда есть, а по промокоду не дешевле — тоже в список, с причиной
-        if (settings.promo_code && next.promo === null) addSkip(p.title, promoSkipReason(cur, next.price, r, settings), v.title)
+        if (settings.promo_code && next.promo === null) {
+          const kind = promoKind(cur, next.price, r, settings)
+          if (kind === "problem") addSkip(p.title, promoSkipReason(cur, next.price, r, settings), v.title)
+          else (kind === "capped" ? capped : brandOnly).set(p.title, [...((kind === "capped" ? capped : brandOnly).get(p.title) ?? []), v.title])
+        }
         const compare = run ? run.old_compare_at : typeof v.metadata?.compare_at_price === "number" ? (v.metadata.compare_at_price as number) : null
         // Зачёркнутая — только если цена в каталоге правда снижена
         const strike = settings.strike && next.price < cur ? Math.max(compare ?? 0, cur) : compare
@@ -210,7 +238,8 @@ export async function planCampaign(container: MedusaContainer, rows: SaleRow[], 
   const brands = [...new Set(rows.map((r) => r.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"))
   const skipped = [...skip.entries()].map(([k, sizes]) => `${k.replace(" — ", ` (${sizes.join(", ")}) — `)}`)
   if (excludedRows) skipped.unshift(`Исключены бренды из настроек: ${excludedRows} моделей`)
-  return { items, products: new Set(items.map((i) => i.product_id)).size, unmatched, same, rows: rows.length, brands, skipped }
+  const list = (m: Map<string, string[]>) => [...m.entries()].map(([t, sizes]) => `${t} (${sizes.join(", ")})`)
+  return { items, products: new Set(items.map((i) => i.product_id)).size, unmatched, same, rows: rows.length, brands, skipped, brand_only: list(brandOnly), capped: list(capped) }
 }
 
 /** Записать цены размеров (пачками). metadata — целиком: ключи, которых нет, Medusa удаляет */
@@ -306,7 +335,7 @@ export async function createCampaign(container: MedusaContainer, input: StartInp
   const c = await campaigns(container).createSaleCampaigns({
     name: input.name.trim().slice(0, 200) || "Распродажа", status: later ? "scheduled" : "active", starts_at: input.startsAt, ends_at: input.endsAt,
     settings: input.settings as never, source: { file: input.file, rows: input.rows } as never,
-    stats: { products: plan.products, variants: plan.items.length, unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`).slice(0, 500), skipped: plan.skipped.slice(0, 1000), same: plan.same, rows: plan.rows } as never,
+    stats: { products: plan.products, variants: plan.items.length, unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`).slice(0, 500), skipped: plan.skipped.slice(0, 1000), brand_only: plan.brand_only.slice(0, 1500), capped: plan.capped.slice(0, 1500), same: plan.same, rows: plan.rows } as never,
   })
   // Цены у тысяч размеров ставятся несколько минут — в фоне, чтобы админка не ждала; страница видит статус «ставим цены»
   if (!later) {
@@ -347,7 +376,7 @@ async function applyCampaignNow(container: MedusaContainer, id: string) {
       const { data } = await query.graph({ entity: "product", fields: ["id", "discountable"], filters: { id: [...new Set(plan.items.map((i) => i.product_id))] } })
       noPromo = (data as { id: string; discountable?: boolean | null }[]).filter((p) => p.discountable !== false).map((p) => p.id)
     }
-    stats = { ...stats, products: plan.products, variants: plan.items.length, unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`).slice(0, 500), skipped: plan.skipped.slice(0, 1000), same: plan.same, rows: plan.rows, no_promo: noPromo }
+    stats = { ...stats, products: plan.products, variants: plan.items.length, unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`).slice(0, 500), skipped: plan.skipped.slice(0, 1000), brand_only: plan.brand_only.slice(0, 1500), capped: plan.capped.slice(0, 1500), same: plan.same, rows: plan.rows, no_promo: noPromo }
     await svc.updateSaleCampaigns({ id, stats: stats as never })
   }
   const noPromo = (stats.no_promo as string[] | undefined) ?? []

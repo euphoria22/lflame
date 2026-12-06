@@ -17,10 +17,10 @@ type Row = { title: string; brand: string; old: number; price: number }
 type Campaign = {
   id: string; name: string; status: "scheduled" | "active" | "ended"; starts_at: string | null; ends_at: string | null; ended_at: string | null; created_at: string
   settings: Settings | null; source: { file: string | null; rows: number } | null
-  stats: { products: number; variants: number; unmatched: string[]; skipped?: string[]; errors?: string[]; end_errors?: string[]; ending?: boolean; same: number; rows: number } | null
+  stats: { products: number; variants: number; unmatched: string[]; skipped?: string[]; brand_only?: string[]; capped?: string[]; errors?: string[]; end_errors?: string[]; ending?: boolean; same: number; rows: number } | null
 }
 type Preview = {
-  rows?: Row[]; brand_pct?: Record<string, number>; count: number; products: number; variants: number; same: number; avg_discount: number; brands: string[]; unmatched: string[]; skipped: string[]
+  rows?: Row[]; brand_pct?: Record<string, number>; count: number; products: number; variants: number; same: number; avg_discount: number; brands: string[]; unmatched: string[]; skipped: string[]; brand_only: string[]; capped: string[]
   public_variants: number; promo_variants: number; avg_promo: number; sample: { title: string; old: number; price: number; promo: number | null }[]
 }
 
@@ -52,7 +52,7 @@ function Radio<T extends string>({ value, options, onChange }: { value: T; optio
 }
 
 /** Что не применилось: не нашлись на сайте, без скидки (с причиной), ошибки записи цен */
-function Problems({ unmatched = [], skipped = [], errors = [], endErrors = [] }: { unmatched?: string[]; skipped?: string[]; errors?: string[]; endErrors?: string[] }) {
+function Problems({ unmatched = [], skipped = [], errors = [], endErrors = [], brandOnly = [], capped = [] }: { unmatched?: string[]; skipped?: string[]; errors?: string[]; endErrors?: string[]; brandOnly?: string[]; capped?: string[] }) {
   const block = (title: string, list: string[], hint: string, tone = "text-ui-fg-subtle") => list.length > 0 && (
     <details className="text-sm">
       <summary className={`cursor-pointer ${tone}`}>{title} ({list.length}) — {hint}</summary>
@@ -65,6 +65,8 @@ function Problems({ unmatched = [], skipped = [], errors = [], endErrors = [] }:
       {block("Ошибки при записи цен", errors, "у этих размеров цена акции не встала, повторим через час", "text-ui-fg-error")}
       {block("Акция не применилась", skipped, "товар есть на сайте, но цена не снижена — причина в каждой строке")}
       {block("Не нашлись на сайте", unmatched, "нет в продаже на сайте или название отличается от таблицы")}
+      {block("Скидка бренда ограничена таблицей", capped, "в таблице скидка меньше (своя скидка 0% или защита от продажи ниже себестоимости) — в каталоге цена из таблицы, промокод не дешевле", "text-ui-fg-muted")}
+      {block("Только скидка бренда", brandOnly, "своей скидки в таблице нет — по промокоду та же цена, что в каталоге; это нормально", "text-ui-fg-muted")}
     </div>
   )
 }
@@ -148,7 +150,7 @@ const CampaignsPage = () => {
             </Text>
           </div>
           <Button variant="danger" isLoading={busy} onClick={() => end(current)}>{current.status === "scheduled" ? "Отменить" : current.stats?.ending ? "Вернуть цены ещё раз" : "Вернуть цены сейчас"}</Button>
-          <div className="w-full"><Problems unmatched={current.stats?.unmatched} skipped={current.stats?.skipped} errors={current.stats?.errors} endErrors={current.stats?.end_errors} /></div>
+          <div className="w-full"><Problems unmatched={current.stats?.unmatched} skipped={current.stats?.skipped} errors={current.stats?.errors} endErrors={current.stats?.end_errors} brandOnly={current.stats?.brand_only} capped={current.stats?.capped} /></div>
         </Container>
       )}
 
@@ -233,7 +235,7 @@ const CampaignsPage = () => {
                   {preview.sample.map((s, i) => <div key={i} className="flex justify-between gap-3 border-b border-ui-border-base px-3 py-1.5 last:border-0"><span className="truncate">{s.title}</span><span className="shrink-0"><s className="text-ui-fg-muted">{rub(s.old)}</s> → <b>{rub(s.price)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.price / s.old) * 100)}%</span>{s.promo !== null && <> · по промокоду <b>{rub(s.promo)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.promo / s.old) * 100)}%</span></>}</span></div>)}
                 </div>
               )}
-              {!dirty && <Problems unmatched={preview.unmatched} skipped={preview.skipped} />}
+              {!dirty && <Problems unmatched={preview.unmatched} skipped={preview.skipped} brandOnly={preview.brand_only} capped={preview.capped} />}
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 <div><Label size="small">Название</Label><Input className="mt-1" value={name} onChange={(e) => setName(e.target.value)} /></div>
