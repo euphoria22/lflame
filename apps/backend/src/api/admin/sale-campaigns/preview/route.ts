@@ -22,6 +22,7 @@ export async function POST(req: MedusaRequest<{ data?: string; rows?: SaleRow[];
     public_variants: plan.items.filter((i) => i.new_price < i.old_price).length, promo_variants: promo.length,
     avg_promo: promo.length ? Math.round((promo.reduce((a, i) => a + (1 - i.promo_price! / i.old_price), 0) / promo.length) * 100) : 0, products: plan.products, variants: plan.items.length, same: plan.same, avg_discount: avg, brands: plan.brands,
     unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`),
+    skipped: plan.skipped,
     sample: plan.items.filter((_, i) => i % Math.max(1, Math.floor(plan.items.length / 15)) === 0).slice(0, 15).map((i) => ({ title: i.title, old: i.old_price, price: i.new_price, promo: i.promo_price })),
   })
 }
