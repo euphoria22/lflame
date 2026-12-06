@@ -39,6 +39,12 @@ export default defineMiddlewares({
       bodyParser: false,
     },
     {
+      // Акции: таблица распродажи Excel (с фото внутри бывает 10–20 МБ)
+      method: ["POST"],
+      matcher: "/admin/sale-campaigns*",
+      bodyParser: { sizeLimit: "40mb" },
+    },
+    {
       // Мерчендайзинг: фото отчёта и снимки из 3D приходят в теле запроса (до ~4 МБ)
       method: ["POST"],
       matcher: "/staff/merch/*",

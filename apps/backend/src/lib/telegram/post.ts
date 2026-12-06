@@ -19,6 +19,8 @@ export type PostProduct = {
   compare_at: number | null
   /** Цена по действующей автоматической акции (11.11 и т. п.) */
   promo?: PromoPrice | null
+  /** Секретная акция (Админка → Акции): цена по промокоду, цена до акции, название, до какого дня, промокод */
+  secret?: { price: number; old: number; label: string; until: string | null; code: string } | null
   preorder: boolean
   /** Ожидаемая дата поступления предзаказа, ГГГГ-ММ-ДД */
   preorder_date?: string | null
@@ -62,9 +64,9 @@ export const visibleLength = (html: string) => stripHtml(html).length
 export const inStockSizes = (p: Pick<PostProduct, "sizes">) => p.sizes.filter((s) => s.in_stock).map((s) => s.size)
 
 /** Что видно в посте и может измениться: цена, размеры, наличие. Изменился — подпись обновляем. */
-export const postState = (p: Pick<PostProduct, "title" | "price" | "compare_at" | "preorder" | "preorder_date" | "sizes" | "promo">) =>
+export const postState = (p: Pick<PostProduct, "title" | "price" | "compare_at" | "preorder" | "preorder_date" | "sizes" | "promo" | "secret">) =>
   // Версия оформления: меняем, когда меняется текст поста, — подписи выложенных постов обновятся сами
-  ["v3", p.title, p.price, p.compare_at ?? "", p.preorder ? `pre:${p.preorder_date ?? ""}` : "", inStockSizes(p).join(","), p.promo ? `${p.promo.price}:${p.promo.label}` : ""].join("|")
+  ["v3", p.title, p.price, p.compare_at ?? "", p.preorder ? `pre:${p.preorder_date ?? ""}` : "", inStockSizes(p).join(","), p.promo ? `${p.promo.price}:${p.promo.label}` : "", p.secret ? `s:${p.secret.price}:${p.secret.code}:${p.secret.until ?? ""}:${p.secret.label}` : ""].join("|")
 
 /** Текст о товаре для цитаты: описание и характеристики «Состав: …», как на сайте */
 function about(p: PostProduct): string {
@@ -91,11 +93,16 @@ export function buildCaption(p: PostProduct, opts: { site: string; contact: stri
   // Итоговая цена — с учётом акции; зачёркнутая — старая цена (или цена каталога, если старой нет)
   const final = p.promo?.price ?? p.price
   const was = p.compare_at && p.compare_at > final ? p.compare_at : p.promo ? p.price : null
+  // Секретная акция: цена по промокоду, зачёркнутая — цена до акции, «— скидка N% по акции «…» до … по промокоду …»
+  const s = p.secret && p.secret.price < p.secret.old ? p.secret : null
+  const priceLine = s
+    ? `<b>${rub(s.price)}</b> <b><s>${rub(s.old)}</s></b> — скидка ${Math.round((1 - s.price / s.old) * 100)}% по акции «${esc(s.label)}»${s.until ? ` до ${esc(s.until)}` : ""} по промокоду <b>${esc(s.code)}</b>`
+    : was ? `<b>${rub(final)}</b> <b><s>${rub(was)}</s></b>${p.promo && !p.preorder ? " — <b>SALE</b> 🔥" : ""}` : `<b>${rub(final)}</b>`
   const head = [
     `<b><a href="${esc(url)}">${esc(p.title)}</a></b>`,
     "",
-    was ? `<b>${rub(final)}</b> <b><s>${rub(was)}</s></b>${p.promo && !p.preorder ? " — <b>SALE</b> 🔥" : ""}` : `<b>${rub(final)}</b>`,
-    p.promo ? `Дополнительная скидка −${p.promo.pct}% по акции «${esc(p.promo.label)}» уже в цене` : null,
+    priceLine,
+    p.promo && !s ? `Дополнительная скидка −${p.promo.pct}% по акции «${esc(p.promo.label)}» уже в цене` : null,
     ...(p.preorder ? ["", `🕓 <b>Предзаказ</b> — ${arrival(p.preorder_date) ? `ориентировочная дата поступления до ${arrival(p.preorder_date)}` : "товар уже едет к нам"}`] : []),
     p.outlet ? "Outlet: вещь с небольшим дефектом, поэтому дешевле" : null,
     "",
