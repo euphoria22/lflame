@@ -59,3 +59,17 @@ describe("скидка бренда не ниже цены таблицы", () =
     expect(campaignPrices2(10000, { old: 10000, price: 8000, brand: "Calvin Klein" }, sec)).toEqual({ price: 8000, promo: null })
   })
 })
+
+describe("предзаказы в акции", () => {
+  it("по умолчанию скидка на предзаказы выключена", () => {
+    expect(cleanSettings({}).preorders).toBe(false)
+    expect(cleanSettings({ preorders: true }).preorders).toBe(true)
+  })
+})
+
+describe("в таблице скидки нет — скидку бренда не ставим", () => {
+  it("кардиган C.P. Company 27 990 без скидки в таблице", () => {
+    const s = cleanSettings({ promo_code: "FINAL26", brand_pct: { "C.P. Company": 15 } })
+    expect(campaignPrices2(27990, { old: 27990, price: 27990, brand: "C.P. Company" }, s)).toBeNull()
+  })
+})
