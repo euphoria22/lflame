@@ -1,0 +1,299 @@
+import { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
+import { updateProductsWorkflow, updateProductVariantsWorkflow } from "@medusajs/medusa/core-flows"
+import ExcelJS from "exceljs"
+
+import { CAMPAIGN_MODULE } from "../../modules/campaign"
+import CampaignModuleService from "../../modules/campaign/service"
+import { revalidateCatalog } from "../brands/admin"
+import { resetWholesaleCatalog } from "../wholesale/catalog"
+
+/**
+ * Акции: цены из таблицы распродажи ставятся товарам на сайте, исходные запоминаются.
+ * Пока акция идёт, синхронизация с МоимСкладом цены не перезаписывает (новую цену МС запоминает — её и вернём).
+ * По окончании (дата или кнопка) цены и зачёркнутые «старые» возвращаются как были.
+ */
+export const campaigns = (c: MedusaContainer) => c.resolve<CampaignModuleService>(CAMPAIGN_MODULE)
+
+export type SaleRow = { title: string; brand: string; old: number; price: number }
+
+const cellValue = (v: ExcelJS.CellValue): unknown => (v && typeof v === "object" ? ("result" in v ? v.result : "text" in v ? v.text : "richText" in v ? v.richText.map((t) => t.text).join("") : null) : v)
+export const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/[«»"“”']/g, "").replace(/\s+/g, " ").trim()
+
+/** Таблица распродажи: на каждом листе — столбцы «Модель», «Цена сейчас», «Цена со скидкой» (итоговая, после защиты от минуса) */
+export async function parseSaleXlsx(data: Buffer): Promise<SaleRow[]> {
+  const wb = new ExcelJS.Workbook()
+  await wb.xlsx.load(data as never)
+  const out: SaleRow[] = []
+  for (const ws of wb.worksheets) {
+    let head = 0
+    const col: Record<string, number> = {}
+    for (let r = 1; r <= Math.min(5, ws.rowCount) && !head; r++) {
+      ws.getRow(r).eachCell((c, i) => { const t = String(cellValue(c.value) ?? "").trim(); if (t) col[t] = i })
+      if (col["Модель"] && col["Цена со скидкой"] && col["Цена сейчас"]) head = r
+      else for (const k of Object.keys(col)) delete col[k]
+    }
+    if (!head) continue
+    for (let r = head + 1; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r)
+      const title = String(cellValue(row.getCell(col["Модель"]).value) ?? "").trim()
+      const old = Number(cellValue(row.getCell(col["Цена сейчас"]).value))
+      const price = Number(cellValue(row.getCell(col["Цена со скидкой"]).value))
+      if (!title || /^итого/i.test(title) || !(old > 0) || !(price > 0)) continue
+      out.push({ title, brand: col["Бренд"] ? String(cellValue(row.getCell(col["Бренд"]).value) ?? "") : ws.name, old, price: Math.round(price) })
+    }
+  }
+  return out
+}
+
+type VariantRow = { id: string; title: string; metadata?: Record<string, unknown> | null; prices?: { amount: number; currency_code: string }[] }
+type ProductRow = { id: string; title: string; variants?: VariantRow[] }
+
+/**
+ * Настройки акции.
+ * markup_pct — наценка на цены таблицы (но не выше цены до акции); rounding — до 10 ₽ или «на 90» (2 790);
+ * min_discount_pct — меньшая скидка не ставится; exclude_brands — бренды из таблицы, которые не участвуют;
+ * loyalty — скидка Club на товары акции: stack (от цены акции, как обычно), max (большая из двух: от цены до акции
+ * или цена акции), none (не действует); promo_codes — действуют ли промокоды; b2b — цены партнёров от цены акции
+ * (sale) или от обычной (regular); strike — показывать цену до акции зачёркнутой.
+ */
+export type CampaignSettings = {
+  markup_pct: number; rounding: "10" | "90"; min_discount_pct: number; exclude_brands: string[]
+  loyalty: "stack" | "max" | "none"; promo_codes: boolean; b2b: "sale" | "regular"; strike: boolean
+}
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true }
+
+export function cleanSettings(v: Partial<CampaignSettings> | null | undefined): CampaignSettings {
+  const d = DEFAULT_CAMPAIGN_SETTINGS
+  const num = (x: unknown, def: number, max: number) => { const n = Number(x); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 10) / 10 : def }
+  return {
+    markup_pct: num(v?.markup_pct, d.markup_pct, 500), rounding: v?.rounding === "90" ? "90" : "10", min_discount_pct: num(v?.min_discount_pct, d.min_discount_pct, 95),
+    exclude_brands: Array.isArray(v?.exclude_brands) ? v!.exclude_brands.map(String).slice(0, 200) : [],
+    loyalty: v?.loyalty === "max" || v?.loyalty === "none" ? v.loyalty : "stack", promo_codes: v?.promo_codes !== false,
+    b2b: v?.b2b === "regular" ? "regular" : "sale", strike: v?.strike !== false,
+  }
+}
+
+/** Цена размера в акции: цена таблицы (пропорционально, если цена размера другая) + наценка, округление; null — не участвует */
+export function campaignPrice(cur: number, row: Pick<SaleRow, "old" | "price">, s: CampaignSettings): number | null {
+  let p = Math.abs(cur - row.old) < 1 ? row.price : (cur * row.price) / row.old
+  p *= 1 + s.markup_pct / 100
+  p = s.rounding === "90" ? Math.max(90, Math.round(p / 100) * 100 - 10) : Math.round(p / 10) * 10
+  if (p >= cur) return null
+  if ((1 - p / cur) * 100 < s.min_discount_pct - 1e-9) return null
+  return p
+}
+
+export type PlanItem = { variant_id: string; product_id: string; title: string; old_price: number; old_compare_at: number | null; new_price: number; new_compare_at: number | null }
+export type Plan = { items: PlanItem[]; products: number; unmatched: SaleRow[]; same: number; rows: number; brands: string[] }
+
+/** Сопоставить строки таблицы с товарами сайта (по названию) и посчитать цену каждого размера */
+export async function planCampaign(container: MedusaContainer, rows: SaleRow[], settings: CampaignSettings = DEFAULT_CAMPAIGN_SETTINGS): Promise<Plan> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const all: ProductRow[] = []
+  for (let skip = 0; ; skip += 500) {
+    const { data } = await query.graph({ entity: "product", fields: ["id", "title", "variants.id", "variants.title", "variants.metadata", "variants.prices.amount", "variants.prices.currency_code"], pagination: { take: 500, skip } })
+    all.push(...(data as ProductRow[]))
+    if (data.length < 500) break
+  }
+  const byTitle = new Map<string, ProductRow[]>()
+  for (const p of all) byTitle.set(norm(p.title), [...(byTitle.get(norm(p.title)) ?? []), p])
+  const excluded = new Set(settings.exclude_brands.map(norm))
+  const items: PlanItem[] = []
+  const unmatched: SaleRow[] = []
+  let same = 0
+  const seen = new Set<string>()
+  for (const r of rows) {
+    if (excluded.has(norm(r.brand))) continue
+    const products = byTitle.get(norm(r.title))
+    if (!products?.length) { unmatched.push(r); continue }
+    for (const p of products) {
+      for (const v of p.variants ?? []) {
+        if (seen.has(v.id)) continue
+        seen.add(v.id)
+        const cur = Number(v.prices?.find((x) => x.currency_code === "rub")?.amount ?? 0)
+        if (!(cur > 0)) continue
+        const next = campaignPrice(cur, r, settings)
+        if (next === null) { same++; continue }
+        const compare = typeof v.metadata?.compare_at_price === "number" ? (v.metadata.compare_at_price as number) : null
+        items.push({ variant_id: v.id, product_id: p.id, title: `${p.title} · ${v.title}`, old_price: cur, old_compare_at: compare, new_price: next, new_compare_at: settings.strike ? Math.max(compare ?? 0, cur) : compare })
+      }
+    }
+  }
+  const brands = [...new Set(rows.map((r) => r.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"))
+  return { items, products: new Set(items.map((i) => i.product_id)).size, unmatched, same, rows: rows.length, brands }
+}
+
+/** Записать цены размеров (пачками). metadata — целиком: ключи, которых нет, Medusa удаляет */
+async function writePrices(container: MedusaContainer, list: { id: string; price: number; compare_at: number | null; campaign_id: string | null }[]) {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  for (let i = 0; i < list.length; i += 200) {
+    const chunk = list.slice(i, i + 200)
+    const { data } = await query.graph({ entity: "product_variant", fields: ["id", "metadata"], filters: { id: chunk.map((x) => x.id) } })
+    const meta = new Map((data as { id: string; metadata?: Record<string, unknown> | null }[]).map((v) => [v.id, v.metadata ?? {}]))
+    await updateProductVariantsWorkflow(container).run({
+      input: {
+        product_variants: chunk.map((x) => ({
+          id: x.id,
+          prices: [{ currency_code: "rub", amount: x.price }],
+          metadata: { ...meta.get(x.id), compare_at_price: x.compare_at, campaign_id: x.campaign_id },
+        })),
+      } as never,
+    })
+  }
+}
+
+/** Промокоды не на товары акции: товарам ставится «без скидок» (discountable), запоминаем кому — вернём */
+async function setDiscountable(container: MedusaContainer, productIds: string[], value: boolean) {
+  for (let i = 0; i < productIds.length; i += 100) {
+    await updateProductsWorkflow(container).run({ input: { products: productIds.slice(i, i + 100).map((id) => ({ id, discountable: value })) } as never })
+  }
+}
+
+async function refreshSite() {
+  resetWholesaleCatalog()
+  activeCache = null
+  await revalidateCatalog()
+}
+
+export async function activeCampaign(container: MedusaContainer) {
+  const [c] = await campaigns(container).listSaleCampaigns({ status: "active" }, { take: 1 })
+  return c ?? null
+}
+
+/** Идущая акция для корзины и каталога b2b: настройки и товары, у которых сняты промокоды (кэш 60 с) */
+let activeCache: { at: number; value: { id: string; settings: CampaignSettings; noPromo: Set<string> } | null } | null = null
+export async function activeCampaignInfo(container: MedusaContainer) {
+  if (activeCache && Date.now() - activeCache.at < 60_000) return activeCache.value
+  const c = await activeCampaign(container)
+  const value = c ? { id: c.id, settings: cleanSettings(c.settings as never), noPromo: new Set(((c.stats as { no_promo?: string[] } | null)?.no_promo) ?? []) } : null
+  activeCache = { at: Date.now(), value }
+  return value
+}
+
+type StartInput = { name: string; startsAt: Date | null; endsAt: Date | null; rows: SaleRow[]; file: string | null; settings: CampaignSettings }
+
+/** Создать акцию: сразу (цены ставятся) или запланированную (цены поставит задача в дату начала). Одна за раз */
+export async function createCampaign(container: MedusaContainer, input: StartInput) {
+  const busy = await campaigns(container).listSaleCampaigns({ status: ["active", "scheduled"] }, { take: 1 })
+  if (busy.length) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Уже есть идущая или запланированная акция — сначала завершите или отмените её")
+  if (input.endsAt && input.startsAt && input.endsAt <= input.startsAt) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Дата окончания раньше даты начала")
+  const plan = await planCampaign(container, input.rows, input.settings)
+  if (!plan.items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Ни один товар из таблицы не получит скидку — проверьте таблицу и настройки")
+  const later = input.startsAt && input.startsAt.getTime() > Date.now() + 60_000
+  const c = await campaigns(container).createSaleCampaigns({
+    name: input.name.trim().slice(0, 200) || "Распродажа", status: later ? "scheduled" : "active", starts_at: input.startsAt, ends_at: input.endsAt,
+    settings: input.settings as never, source: { file: input.file, rows: input.rows } as never,
+    stats: { products: plan.products, variants: plan.items.length, unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`).slice(0, 500), same: plan.same, rows: plan.rows } as never,
+  })
+  // Цены у тысяч размеров ставятся несколько минут — в фоне, чтобы админка не ждала; страница видит статус «ставим цены»
+  if (!later) {
+    await campaigns(container).updateSaleCampaigns({ id: c.id, status: "scheduled", starts_at: new Date() })
+    applyCampaign(container, c.id).catch((e) => container.resolve(ContainerRegistrationKeys.LOGGER).error(`Акция «${c.name}»: цены не поставились: ${(e as Error).message}`))
+  }
+  const [fresh] = await campaigns(container).listSaleCampaigns({ id: c.id })
+  return { campaign: fresh, plan }
+}
+
+/** Поставить цены акции (пересчёт по текущим ценам сайта — к дате начала они могли измениться) */
+const applying = new Set<string>()
+export async function applyCampaign(container: MedusaContainer, id: string) {
+  // Задача по расписанию не запускает ту же акцию второй раз, пока цены ставятся
+  if (applying.has(id)) return
+  applying.add(id)
+  try { await applyCampaignNow(container, id) } finally { applying.delete(id) }
+}
+
+async function applyCampaignNow(container: MedusaContainer, id: string) {
+  const svc = campaigns(container)
+  const [c] = await svc.listSaleCampaigns({ id })
+  if (!c) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Акция не найдена")
+  if (c.status !== "scheduled") return
+  const settings = cleanSettings(c.settings as never)
+  let items = await svc.listSaleCampaignItems({ campaign_id: id }, { take: 100000 })
+  let stats = (c.stats ?? {}) as Record<string, unknown>
+  // Позиции уже есть — прошлый запуск прервался (перезапуск сервера): докручиваем, не пересчитывая.
+  // Иначе часть размеров уже с ценой акции, и пересчёт запомнил бы её как «цену до акции»
+  if (!items.length) {
+    const plan = await planCampaign(container, ((c.source ?? {}) as { rows?: SaleRow[] }).rows ?? [], settings)
+    for (let i = 0; i < plan.items.length; i += 500) await svc.createSaleCampaignItems(plan.items.slice(i, i + 500).map((it) => ({ ...it, campaign_id: id })))
+    items = await svc.listSaleCampaignItems({ campaign_id: id }, { take: 100000 })
+    // Промокоды не действуют на товары акции — снимаем «участвует в скидках» только у тех, у кого оно было
+    let noPromo: string[] = []
+    if (!settings.promo_codes) {
+      const query = container.resolve(ContainerRegistrationKeys.QUERY)
+      const { data } = await query.graph({ entity: "product", fields: ["id", "discountable"], filters: { id: [...new Set(plan.items.map((i) => i.product_id))] } })
+      noPromo = (data as { id: string; discountable?: boolean | null }[]).filter((p) => p.discountable !== false).map((p) => p.id)
+    }
+    stats = { ...stats, products: plan.products, variants: plan.items.length, unmatched: plan.unmatched.map((u) => `${u.brand}: ${u.title}`).slice(0, 500), same: plan.same, rows: plan.rows, no_promo: noPromo }
+    await svc.updateSaleCampaigns({ id, stats: stats as never })
+  }
+  const noPromo = (stats.no_promo as string[] | undefined) ?? []
+  if (noPromo.length) await setDiscountable(container, noPromo, false)
+  await writeMissing(container, id, items)
+  await svc.updateSaleCampaigns({ id, status: "active", starts_at: c.starts_at ?? new Date() })
+  await refreshSite()
+  container.resolve(ContainerRegistrationKeys.LOGGER).info(`Акция «${c.name}»: цены поставлены у ${items.length} размеров`)
+}
+
+/** Поставить цену акции размерам, у которых её ещё нет (после прерванного запуска) */
+async function writeMissing(container: MedusaContainer, id: string, items: { variant_id: string; new_price: number; new_compare_at: number | null }[]): Promise<number> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const done = new Set<string>()
+  for (let i = 0; i < items.length; i += 500) {
+    const { data } = await query.graph({ entity: "product_variant", fields: ["id", "metadata"], filters: { id: items.slice(i, i + 500).map((x) => x.variant_id) } })
+    for (const v of data as { id: string; metadata?: Record<string, unknown> | null }[]) if (v.metadata?.campaign_id === id) done.add(v.id)
+  }
+  const todo = items.filter((it) => !done.has(it.variant_id))
+  if (todo.length) await writePrices(container, todo.map((it) => ({ id: it.variant_id, price: it.new_price, compare_at: it.new_compare_at, campaign_id: id })))
+  return todo.length
+}
+
+/** Проверка идущей акции (раз в час): все ли размеры с ценой акции — например, после перезапуска сервера */
+export async function repairCampaign(container: MedusaContainer, id: string): Promise<number> {
+  const items = await campaigns(container).listSaleCampaignItems({ campaign_id: id }, { take: 100000 })
+  const n = await writeMissing(container, id, items)
+  if (n) await refreshSite()
+  return n
+}
+
+/** Завершить акцию: вернуть цены до неё (с поправкой на изменения в МоёмСкладе во время акции). Запланированную — отменить */
+export async function endCampaign(container: MedusaContainer, id: string, who = "Менеджер") {
+  const svc = campaigns(container)
+  const [c] = await svc.listSaleCampaigns({ id })
+  if (!c) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Акция не найдена")
+  if (c.status === "scheduled") return svc.updateSaleCampaigns({ id, status: "ended", ended_at: new Date() })
+  if (c.status !== "active") return c
+  // Отметка «возвращаем цены»: если сервер перезапустится на середине, задача по расписанию доделает возврат, а не поставит цены акции обратно
+  await svc.updateSaleCampaigns({ id, stats: { ...((c.stats ?? {}) as object), ending: true } as never })
+  const items = await svc.listSaleCampaignItems({ campaign_id: id }, { take: 100000 })
+  // Размеры, удалённые с сайта за время акции, пропускаем
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const alive = new Set<string>()
+  for (let i = 0; i < items.length; i += 500) {
+    const { data } = await query.graph({ entity: "product_variant", fields: ["id"], filters: { id: items.slice(i, i + 500).map((x) => x.variant_id) } })
+    for (const v of data as { id: string }[]) alive.add(v.id)
+  }
+  await writePrices(container, items.filter((it) => alive.has(it.variant_id)).map((it) => ({ id: it.variant_id, price: it.old_price, compare_at: it.old_compare_at, campaign_id: null })))
+  const noPromo = ((c.stats as { no_promo?: string[] } | null)?.no_promo) ?? []
+  if (noPromo.length) await setDiscountable(container, noPromo, true).catch(() => null)
+  const done = await svc.updateSaleCampaigns({ id, status: "ended", ended_at: new Date() })
+  await refreshSite()
+  container.resolve(ContainerRegistrationKeys.LOGGER).info(`Акция «${c.name}»: цены возвращены (${who})`)
+  return done
+}
+
+/**
+ * Для синхронизации с МС: размеры в идущей акции. МС прислал новую цену — запоминаем её как «цену до акции»
+ * (её и вернём), а на сайте оставляем цену акции.
+ */
+export async function campaignPrices(container: MedusaContainer): Promise<Map<string, { item_id: string; campaign_id: string; price: number; compare_at: number | null; old_price: number }>> {
+  const c = await activeCampaign(container)
+  if (!c) return new Map()
+  const items = await campaigns(container).listSaleCampaignItems({ campaign_id: c.id }, { take: 100000 })
+  return new Map(items.map((it) => [it.variant_id, { item_id: it.id, campaign_id: c.id, price: it.new_price, compare_at: it.new_compare_at, old_price: it.old_price }]))
+}
+
+export async function rememberMsPrice(container: MedusaContainer, itemId: string, price: number, compareAt: number | null) {
+  await campaigns(container).updateSaleCampaignItems({ id: itemId, old_price: price, old_compare_at: compareAt })
+}

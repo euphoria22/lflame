@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, getVariantAvailability } from "@medusajs/fra
 
 import { sortSizes } from "../catalog/sizes"
 import { PriceRule, PricingConfig, Scope, wholesalePrice } from "./pricing"
+import { activeCampaignInfo, campaignPrices } from "../campaign"
 
 /**
  * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
@@ -81,6 +82,10 @@ export async function loadWholesaleBase(container: MedusaContainer, opts: { fres
 
 async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProduct[]> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  // Идёт акция, а цены партнёров — от обычной цены: берём розницу до акции
+  const camp = await activeCampaignInfo(container)
+  const campRegular = new Map<string, number>()
+  if (camp?.settings.b2b === "regular") for (const [vid, it] of await campaignPrices(container)) campRegular.set(vid, it.old_price)
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const { data: store } = await query.graph({ entity: "store", fields: ["default_sales_channel_id"] })
   const channel = store[0]?.default_sales_channel_id as string
@@ -122,8 +127,9 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
         const msId = typeof v.metadata?.moysklad_id === "string" ? v.metadata.moysklad_id : null
         return {
           id: v.id, size: v.title, sku: v.sku ?? null, rank: v.variant_rank ?? 0,
-          retail: Number(v.prices?.find((p) => p.currency_code === "rub")?.amount ?? 0),
-          compare_at: typeof v.metadata?.compare_at_price === "number" ? v.metadata.compare_at_price : null,
+          // Акция с ценами партнёров «от обычной цены» — розница до акции
+          retail: campRegular.get(v.id) ?? Number(v.prices?.find((p) => p.currency_code === "rub")?.amount ?? 0),
+          compare_at: campRegular.has(v.id) ? null : typeof v.metadata?.compare_at_price === "number" ? v.metadata.compare_at_price : null,
           stock: stock.get(v.id) ?? 0,
           ms_id: msId,
           ms_type: (msId && msId === r.external_id ? "product" : "variant") as BaseVariant["ms_type"],

@@ -3,9 +3,10 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { updateLineItemInCartWorkflow } from "@medusajs/medusa/core-flows"
 import { discountFor, getLoyaltySettings } from "./engine"
 import { loyaltyPrice } from "./rules"
+import { activeCampaignInfo } from "../campaign"
 
 type CartItem = { id: string; variant_id: string | null; quantity: number; unit_price: unknown; is_custom_price?: boolean; metadata?: Record<string, unknown> | null; adjustments?: { code?: string | null; amount?: unknown }[] | null }
-type VariantRow = { id: string; metadata?: Record<string, unknown> | null; prices?: { amount: unknown; currency_code: string }[]; product?: { brand?: { name?: string } | null; metadata?: Record<string, unknown> | null; discountable?: boolean | null } | null }
+type VariantRow = { id: string; metadata?: Record<string, unknown> | null; prices?: { amount: unknown; currency_code: string }[]; product?: { id?: string; brand?: { name?: string } | null; metadata?: Record<string, unknown> | null; discountable?: boolean | null } | null }
 
 /** На строку действует автоматическая акция Medusa: есть скидка не от введённого покупателем промокода. */
 export function hasAutoPromo(item: Pick<CartItem, "adjustments">, cartMeta?: Record<string, unknown> | null): boolean {
@@ -47,11 +48,13 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
   const ids = cart.items.map((i) => i.variant_id).filter(Boolean) as string[]
   const { data: variants } = await query.graph({
     entity: "variant",
-    fields: ["id", "metadata", "prices.amount", "prices.currency_code", "product.brand.name", "product.metadata", "product.discountable"],
+    fields: ["id", "metadata", "prices.amount", "prices.currency_code", "product.id", "product.brand.name", "product.metadata", "product.discountable"],
     filters: { id: ids },
   })
   const byId = new Map((variants as unknown as VariantRow[]).map((v) => [v.id, v]))
 
+  // Идущая акция: как скидка Club и промокоды действуют на её товары (настройки акции)
+  const camp = await activeCampaignInfo(c)
   let saved = 0
   for (const item of cart.items) {
     const v = item.variant_id ? byId.get(item.variant_id) : undefined
@@ -61,9 +64,17 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
     const brand = v.product?.brand?.name?.toLowerCase() ?? ""
     // Исключения: бренды из настроек, товары с флажком «Не действуют скидки лояльности»
     // и товары, на которые действует автоматическая акция (не суммируется со скидкой уровня, как и промокод)
-    const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && v.product?.discountable !== false && !hasAutoPromo(item, cart.metadata)
-      && !(opts.force && v.product?.metadata?.outlet) ? discount.pct : 0
-    const target = loyaltyPrice(price, compareAt, pct)
+    const inCamp = Boolean(camp && v.metadata?.campaign_id === camp.id)
+    // «Без скидок» у товара поставила акция (промокоды не действуют) — скидке Club это не мешает
+    const discountable = v.product?.discountable !== false || (inCamp && camp!.noPromo.has(v.product?.id ?? ""))
+    // Товар акции: Club — по настройке акции (none — не действует); промокод партнёра — если промокоды разрешены
+    const campOff = inCamp && (opts.force ? !camp!.settings.promo_codes : camp!.settings.loyalty === "none")
+    const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && discountable && !hasAutoPromo(item, cart.metadata)
+      && !(opts.force && v.product?.metadata?.outlet) && !campOff ? discount.pct : 0
+    // «Большая из двух»: скидка Club от цены до акции или цена акции — что выгоднее покупателю
+    const target = inCamp && !opts.force && camp!.settings.loyalty === "max" && compareAt && compareAt > price
+      ? Math.min(price, loyaltyPrice(compareAt, null, pct))
+      : loyaltyPrice(price, compareAt, pct)
     const meta = { ...(item.metadata ?? {}) }
     const want = pct && target < price ? { level: discount!.tier.name, pct, base: price } : null
     saved += (price - target) * item.quantity

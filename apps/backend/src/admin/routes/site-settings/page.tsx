@@ -88,6 +88,7 @@ const SiteSettingsPage = () => {
       ))}
       <Container className="px-6 py-4">
         <HubCards title="Другие настройки" items={[
+          { to: "/sales", title: "Акции", text: "Распродажа по таблице Excel: цены на время акции, наценка, даты, откат" },
           { to: "/delivery", title: "Доставка и оплата", text: "Бесплатная доставка, СДЭК, Почта, курьер, способы оплаты, вес посылок" },
           { to: "/moysklad", title: "МойСклад", text: "Синхронизация каталога, остатков и заказов" },
           { to: "/loyalty", title: "Лояльность", text: "LAFLAMME Club: уровни, скидки, бонусы" },

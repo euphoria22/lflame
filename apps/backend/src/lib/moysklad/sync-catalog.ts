@@ -18,6 +18,7 @@ import { DEFAULT_MAP_OPTIONS, MapOptions, MappedProduct, attrValue, mapProduct }
 import { syncStockLevels } from "./sync-stock"
 import { MsFolder, MsImage, MsProduct, MsVariant, idFromHref } from "./types"
 import { applyPromoAttributes } from "../catalog/promo-attributes"
+import { campaignPrices, rememberMsPrice } from "../campaign"
 
 export const SIZE_OPTION = "Размер"
 
@@ -574,6 +575,15 @@ async function updateProduct(
   }
 
   if (updates.length) {
+    // Идёт акция: на сайте остаётся цена акции, а новую цену из МС запоминаем — её вернём после акции
+    const camp = await campaignPrices(ctx.container)
+    for (const u of updates as (ReturnType<typeof variantInput> & { id: string })[]) {
+      const c = camp.get(u.id)
+      if (!c) continue
+      await rememberMsPrice(ctx.container, c.item_id, u.prices[0].amount, u.metadata.compare_at_price ?? null)
+      u.prices = [{ currency_code: "rub", amount: c.price }]
+      u.metadata = { ...u.metadata, compare_at_price: c.compare_at ?? undefined, campaign_id: c.campaign_id } as typeof u.metadata
+    }
     await updateProductVariantsWorkflow(ctx.container).run({
       input: {
         product_variants: updates.map(({ options: _o, title: _t, ...rest }) => rest),
