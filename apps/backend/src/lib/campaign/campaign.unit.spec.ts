@@ -34,8 +34,8 @@ describe("секретная акция по промокоду", () => {
   it("бренда нет в списке — скидка «Прочие»", () => {
     expect(campaignPrices2(10000, { old: 10000, price: 5000, brand: "Stussy" }, sec)).toEqual({ price: 9000, promo: 5000 })
   })
-  it("цена таблицы не ниже каталожной — по промокоду не дешевле", () => {
-    expect(campaignPrices2(10000, { old: 10000, price: 8000, brand: "MISBHV" }, sec)).toEqual({ price: 7000, promo: null })
+  it("цена таблицы не ниже каталожной — в каталоге цена таблицы, промокод не нужен", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 8000, brand: "MISBHV" }, sec)).toEqual({ price: 8000, promo: null })
   })
   it("без промокода — цена таблицы сразу в каталоге", () => {
     expect(campaignPrices2(10000, { old: 10000, price: 5000, brand: "MISBHV" }, cleanSettings({}))).toEqual({ price: 5000, promo: null })
@@ -44,5 +44,18 @@ describe("секретная акция по промокоду", () => {
     const c = buildCaption({ handle: "x", title: "Худи", price: 7000, compare_at: 10000, preorder: false, outlet: false, description: null, specs: null, sizes: [{ size: "M", in_stock: true }], images: [],
       secret: { price: 3000, old: 10000, label: "Финальная распродажа", until: "15 января", code: "TGSALE" } }, { site: "https://laflamme.ru", contact: "@laflamme" })
     expect(c).toContain("<b>3 000 ₽</b> <b><s>10 000 ₽</s></b> — скидка 70% по акции «Финальная распродажа» до 15 января по промокоду <b>TGSALE</b>")
+  })
+})
+
+describe("скидка бренда не ниже цены таблицы", () => {
+  const sec = cleanSettings({ promo_code: "TG", brand_pct: { "Calvin Klein": 20 } })
+  it("в таблице скидки нет (своя 0% / защита от минуса) — в каталоге цена таблицы, а не −20%", () => {
+    expect(campaignPrices2(12790, { old: 12790, price: 12790, brand: "Calvin Klein" }, sec)).toBeNull()
+  })
+  it("в таблице скидка меньше бренда — в каталоге цена таблицы", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 9000, brand: "Calvin Klein" }, sec)).toEqual({ price: 9000, promo: null })
+  })
+  it("своей скидки нет — цена таблицы = скидка бренда", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 8000, brand: "Calvin Klein" }, sec)).toEqual({ price: 8000, promo: null })
   })
 })
