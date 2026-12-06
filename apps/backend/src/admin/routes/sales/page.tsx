@@ -9,18 +9,18 @@ import { useCallback, useEffect, useRef, useState } from "react"
  */
 type Settings = {
   markup_pct: number; rounding: "10" | "90"; min_discount_pct: number; exclude_brands: string[]
-  loyalty: "stack" | "max" | "none"; promo_codes: boolean; b2b: "sale" | "regular"; strike: boolean
+  loyalty: "stack" | "max" | "none"; promo_codes: boolean; b2b: "sale" | "regular"; strike: boolean; preorders: boolean
   promo_code: string; brand_pct: Record<string, number>; label: string
 }
-const DEFAULTS: Settings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа" }
+const DEFAULTS: Settings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа", preorders: false }
 type Row = { title: string; brand: string; old: number; price: number }
 type Campaign = {
   id: string; name: string; status: "scheduled" | "active" | "ended"; starts_at: string | null; ends_at: string | null; ended_at: string | null; created_at: string
   settings: Settings | null; source: { file: string | null; rows: number } | null
-  stats: { products: number; variants: number; unmatched: string[]; skipped?: string[]; brand_only?: string[]; capped?: string[]; errors?: string[]; end_errors?: string[]; ending?: boolean; same: number; rows: number } | null
+  stats: { products: number; variants: number; unmatched: string[]; skipped?: string[]; brand_only?: string[]; capped?: string[]; banned?: string[]; errors?: string[]; end_errors?: string[]; ending?: boolean; same: number; rows: number } | null
 }
 type Preview = {
-  rows?: Row[]; brand_pct?: Record<string, number>; count: number; products: number; variants: number; same: number; avg_discount: number; brands: string[]; unmatched: string[]; skipped: string[]; brand_only: string[]; capped: string[]
+  rows?: Row[]; brand_pct?: Record<string, number>; count: number; products: number; variants: number; same: number; avg_discount: number; brands: string[]; unmatched: string[]; skipped: string[]; brand_only: string[]; capped: string[]; banned?: string[]
   public_variants: number; promo_variants: number; avg_promo: number; sample: { title: string; old: number; price: number; promo: number | null }[]
 }
 
@@ -52,7 +52,7 @@ function Radio<T extends string>({ value, options, onChange }: { value: T; optio
 }
 
 /** Что не применилось: не нашлись на сайте, без скидки (с причиной), ошибки записи цен */
-function Problems({ unmatched = [], skipped = [], errors = [], endErrors = [], brandOnly = [], capped = [] }: { unmatched?: string[]; skipped?: string[]; errors?: string[]; endErrors?: string[]; brandOnly?: string[]; capped?: string[] }) {
+function Problems({ unmatched = [], skipped = [], errors = [], endErrors = [], brandOnly = [], capped = [], banned = [] }: { unmatched?: string[]; skipped?: string[]; errors?: string[]; endErrors?: string[]; brandOnly?: string[]; capped?: string[]; banned?: string[] }) {
   const block = (title: string, list: string[], hint: string, tone = "text-ui-fg-subtle") => list.length > 0 && (
     <details className="text-sm">
       <summary className={`cursor-pointer ${tone}`}>{title} ({list.length}) — {hint}</summary>
@@ -65,6 +65,7 @@ function Problems({ unmatched = [], skipped = [], errors = [], endErrors = [], b
       {block("Ошибки при записи цен", errors, "у этих размеров цена акции не встала, повторим через час", "text-ui-fg-error")}
       {block("Акция не применилась", skipped, "товар есть на сайте, но цена не снижена — причина в каждой строке")}
       {block("Не нашлись на сайте", unmatched, "нет в продаже на сайте или название отличается от таблицы")}
+      {block("Без скидки по правилам магазина", banned, "предзаказы и товары с выключенными скидками в акции не участвуют", "text-ui-fg-muted")}
       {block("Скидка бренда ограничена таблицей", capped, "в таблице скидка меньше (своя скидка 0% или защита от продажи ниже себестоимости) — в каталоге цена из таблицы, промокод не дешевле", "text-ui-fg-muted")}
       {block("Только скидка бренда", brandOnly, "своей скидки в таблице нет — по промокоду та же цена, что в каталоге; это нормально", "text-ui-fg-muted")}
     </div>
@@ -150,7 +151,7 @@ const CampaignsPage = () => {
             </Text>
           </div>
           <Button variant="danger" isLoading={busy} onClick={() => end(current)}>{current.status === "scheduled" ? "Отменить" : current.stats?.ending ? "Вернуть цены ещё раз" : "Вернуть цены сейчас"}</Button>
-          <div className="w-full"><Problems unmatched={current.stats?.unmatched} skipped={current.stats?.skipped} errors={current.stats?.errors} endErrors={current.stats?.end_errors} brandOnly={current.stats?.brand_only} capped={current.stats?.capped} /></div>
+          <div className="w-full"><Problems unmatched={current.stats?.unmatched} skipped={current.stats?.skipped} errors={current.stats?.errors} endErrors={current.stats?.end_errors} brandOnly={current.stats?.brand_only} capped={current.stats?.capped} banned={current.stats?.banned} /></div>
         </Container>
       )}
 
@@ -201,6 +202,7 @@ const CampaignsPage = () => {
                   <Text size="xsmall" className="text-ui-fg-muted">Наценка не поднимет цену выше цены до акции. Если скидка получилась меньше минимальной, товар в акцию не попадает.</Text>
                   <Radio value={settings.rounding} options={{ "10": "Округлять до 10 ₽ (2 796 → 2 800)", "90": "Округлять «на 90» (2 796 → 2 790)" }} onChange={(v) => set({ rounding: v })} />
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.strike} onChange={(e) => set({ strike: e.target.checked })} />Показывать цену до акции зачёркнутой</label>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.preorders} onChange={(e) => set({ preorders: e.target.checked })} />Скидка на предзаказы (по умолчанию предзаказы в акции не участвуют)</label>
                   {preview.brands.length > 1 && (
                     <details className="text-sm">
                       <summary className="cursor-pointer">Бренды в акции: {preview.brands.length - settings.exclude_brands.length} из {preview.brands.length}</summary>
@@ -235,7 +237,7 @@ const CampaignsPage = () => {
                   {preview.sample.map((s, i) => <div key={i} className="flex justify-between gap-3 border-b border-ui-border-base px-3 py-1.5 last:border-0"><span className="truncate">{s.title}</span><span className="shrink-0"><s className="text-ui-fg-muted">{rub(s.old)}</s> → <b>{rub(s.price)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.price / s.old) * 100)}%</span>{s.promo !== null && <> · по промокоду <b>{rub(s.promo)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.promo / s.old) * 100)}%</span></>}</span></div>)}
                 </div>
               )}
-              {!dirty && <Problems unmatched={preview.unmatched} skipped={preview.skipped} brandOnly={preview.brand_only} capped={preview.capped} />}
+              {!dirty && <Problems unmatched={preview.unmatched} skipped={preview.skipped} brandOnly={preview.brand_only} capped={preview.capped} banned={preview.banned} />}
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 <div><Label size="small">Название</Label><Input className="mt-1" value={name} onChange={(e) => setName(e.target.value)} /></div>
