@@ -21,3 +21,28 @@ describe("цена размера в акции", () => {
     expect(campaignPrice(10000, { old: 10000, price: 9000 }, s({ min_discount_pct: 10 }))).toBe(9000)
   })
 })
+
+import { campaignPrices2 } from "."
+import { buildCaption } from "../telegram/post"
+
+describe("секретная акция по промокоду", () => {
+  const sec = cleanSettings({ promo_code: "tg sale", brand_pct: { MISBHV: 30, "Calvin Klein": 20, Прочие: 10 } })
+  it("промокод приводится к виду TGSALE", () => expect(sec.promo_code).toBe("TGSALE"))
+  it("в каталоге — скидка бренда, по промокоду — цена таблицы", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 5000, brand: "MISBHV" }, sec)).toEqual({ price: 7000, promo: 5000 })
+  })
+  it("бренда нет в списке — скидка «Прочие»", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 5000, brand: "Stussy" }, sec)).toEqual({ price: 9000, promo: 5000 })
+  })
+  it("цена таблицы не ниже каталожной — по промокоду не дешевле", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 8000, brand: "MISBHV" }, sec)).toEqual({ price: 7000, promo: null })
+  })
+  it("без промокода — цена таблицы сразу в каталоге", () => {
+    expect(campaignPrices2(10000, { old: 10000, price: 5000, brand: "MISBHV" }, cleanSettings({}))).toEqual({ price: 5000, promo: null })
+  })
+  it("подпись поста: новая цена, старая зачёркнутая — скидка по акции до даты по промокоду", () => {
+    const c = buildCaption({ handle: "x", title: "Худи", price: 7000, compare_at: 10000, preorder: false, outlet: false, description: null, specs: null, sizes: [{ size: "M", in_stock: true }], images: [],
+      secret: { price: 3000, old: 10000, label: "Финальная распродажа", until: "15 января", code: "TGSALE" } }, { site: "https://laflamme.ru", contact: "@laflamme" })
+    expect(c).toContain("<b>3 000 ₽</b> <b><s>10 000 ₽</s></b> — скидка 70% по акции «Финальная распродажа» до 15 января по промокоду <b>TGSALE</b>")
+  })
+})

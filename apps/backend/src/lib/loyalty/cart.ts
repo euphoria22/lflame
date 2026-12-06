@@ -22,7 +22,7 @@ export type CartLoyalty = { level: string; pct: number; saved: number } | null
  * без входа (или без уровня) — возвращается обычная цена.
  * С промокодом не суммируется: какую скидку применить, решает cart-pricing.ts.
  */
-export async function applyCartLoyalty(c: MedusaContainer, cartId: string, customerId: string | null, opts: { off?: boolean; dryRun?: boolean; force?: { pct: number; code: string } } = {}): Promise<CartLoyalty> {
+export async function applyCartLoyalty(c: MedusaContainer, cartId: string, customerId: string | null, opts: { off?: boolean; dryRun?: boolean; force?: { pct: number; code: string; prices?: Map<string, number> } } = {}): Promise<CartLoyalty> {
   const query = c.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "cart",
@@ -72,11 +72,16 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
     const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && discountable && !hasAutoPromo(item, cart.metadata)
       && !(opts.force && v.product?.metadata?.outlet) && !campOff ? discount.pct : 0
     // «Большая из двух»: скидка Club от цены до акции или цена акции — что выгоднее покупателю
-    const target = inCamp && !opts.force && camp!.settings.loyalty === "max" && compareAt && compareAt > price
-      ? Math.min(price, loyaltyPrice(compareAt, null, pct))
-      : loyaltyPrice(price, compareAt, pct)
+    // Промокод секретной акции: цена размера из таблицы (только у товаров акции), процент не применяется
+    const secret = opts.force?.prices ? opts.force.prices.get(v.id) : undefined
+    const target = opts.force?.prices
+      ? (secret !== undefined && secret < price ? secret : price)
+      : inCamp && !opts.force && camp!.settings.loyalty === "max" && compareAt && compareAt > price
+        ? Math.min(price, loyaltyPrice(compareAt, null, pct))
+        : loyaltyPrice(price, compareAt, pct)
     const meta = { ...(item.metadata ?? {}) }
-    const want = pct && target < price ? { level: discount!.tier.name, pct, base: price } : null
+    const shownPct = opts.force?.prices ? Math.round((1 - target / price) * 100) : pct
+    const want = (opts.force?.prices ? target < price : pct && target < price) ? { level: opts.force?.code ?? discount!.tier.name, pct: shownPct, base: price } : null
     saved += (price - target) * item.quantity
     if (opts.dryRun) continue
     const current = Number(item.unit_price)

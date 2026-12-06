@@ -33,4 +33,6 @@ export const SaleCampaignItem = model.define("sale_campaign_item", {
   old_compare_at: model.float().nullable(),
   new_price: model.float(),
   new_compare_at: model.float().nullable(),
+  /** Цена по промокоду акции (секретная, из таблицы); null — по промокоду не дешевле */
+  promo_price: model.float().nullable(),
 })

@@ -20,12 +20,34 @@ export type SaleRow = { title: string; brand: string; old: number; price: number
 const cellValue = (v: ExcelJS.CellValue): unknown => (v && typeof v === "object" ? ("result" in v ? v.result : "text" in v ? v.text : "richText" in v ? v.richText.map((t) => t.text).join("") : null) : v)
 export const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/[«»"“”']/g, "").replace(/\s+/g, " ").trim()
 
-/** Таблица распродажи: на каждом листе — столбцы «Модель», «Цена сейчас», «Цена со скидкой» (итоговая, после защиты от минуса) */
+/**
+ * Таблица распродажи: на каждом листе — столбцы «Модель», «Цена сейчас», «Цена со скидкой» (итоговая, после защиты от минуса).
+ * Скидки брендов (для каталога, когда цены таблицы — по промокоду) — лист с «Бренд» и «Скидка бренда» (0,2 или 20 — это 20%).
+ */
 export async function parseSaleXlsx(data: Buffer): Promise<SaleRow[]> {
+  return (await parseSaleFile(data)).rows
+}
+
+export async function parseSaleFile(data: Buffer): Promise<{ rows: SaleRow[]; brandPct: Record<string, number> }> {
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(data as never)
   const out: SaleRow[] = []
+  const brandPct: Record<string, number> = {}
   for (const ws of wb.worksheets) {
+    // Скидки брендов: строка заголовков «Бренд» | «Скидка бренда» где угодно на листе
+    let bCol = 0, pCol = 0
+    for (let r = 1; r <= Math.min(80, ws.rowCount); r++) {
+      const row = ws.getRow(r)
+      if (!bCol) {
+        row.eachCell((c, i) => { const t = String(cellValue(c.value) ?? "").trim().toLowerCase(); if (t === "бренд") bCol = i; if (t === "скидка бренда") pCol = i })
+        if (!(bCol && pCol)) { bCol = 0; pCol = 0 }
+        continue
+      }
+      const b = String(cellValue(row.getCell(bCol).value) ?? "").trim()
+      const v = Number(cellValue(row.getCell(pCol).value))
+      if (!b) break
+      if (Number.isFinite(v) && v >= 0) brandPct[b] = Math.round((v <= 1 ? v * 100 : v) * 10) / 10
+    }
     let head = 0
     const col: Record<string, number> = {}
     for (let r = 1; r <= Math.min(5, ws.rowCount) && !head; r++) {
@@ -43,7 +65,7 @@ export async function parseSaleXlsx(data: Buffer): Promise<SaleRow[]> {
       out.push({ title, brand: col["Бренд"] ? String(cellValue(row.getCell(col["Бренд"]).value) ?? "") : ws.name, old, price: Math.round(price) })
     }
   }
-  return out
+  return { rows: out, brandPct }
 }
 
 type VariantRow = { id: string; title: string; metadata?: Record<string, unknown> | null; prices?: { amount: number; currency_code: string }[] }
@@ -60,8 +82,15 @@ type ProductRow = { id: string; title: string; variants?: VariantRow[] }
 export type CampaignSettings = {
   markup_pct: number; rounding: "10" | "90"; min_discount_pct: number; exclude_brands: string[]
   loyalty: "stack" | "max" | "none"; promo_codes: boolean; b2b: "sale" | "regular"; strike: boolean
+  /**
+   * Секретная акция: promo_code задан — цены таблицы только по этому промокоду, а в каталоге — скидки брендов (brand_pct, %;
+   * «Прочие» — для брендов, которых нет в списке). Пусто — цены таблицы сразу в каталоге.
+   */
+  promo_code: string; brand_pct: Record<string, number>
+  /** Название акции для подписи постов в Telegram: «скидка 70% по акции «…» до … по промокоду …» */
+  label: string
 }
-export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true }
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа" }
 
 export function cleanSettings(v: Partial<CampaignSettings> | null | undefined): CampaignSettings {
   const d = DEFAULT_CAMPAIGN_SETTINGS
@@ -71,20 +100,45 @@ export function cleanSettings(v: Partial<CampaignSettings> | null | undefined): 
     exclude_brands: Array.isArray(v?.exclude_brands) ? v!.exclude_brands.map(String).slice(0, 200) : [],
     loyalty: v?.loyalty === "max" || v?.loyalty === "none" ? v.loyalty : "stack", promo_codes: v?.promo_codes !== false,
     b2b: v?.b2b === "regular" ? "regular" : "sale", strike: v?.strike !== false,
+    promo_code: String(v?.promo_code ?? "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 40),
+    brand_pct: Object.fromEntries(Object.entries(v?.brand_pct ?? {}).map(([k, x]) => [String(k).slice(0, 80), num(x, 0, 95)]).slice(0, 300)),
+    label: String(v?.label ?? d.label).trim().slice(0, 80) || d.label,
   }
+}
+
+const roundPrice = (p: number, rounding: CampaignSettings["rounding"]) => (rounding === "90" ? Math.max(90, Math.round(p / 100) * 100 - 10) : Math.round(p / 10) * 10)
+
+/** Скидка бренда для каталога (секретная акция): по названию бренда, иначе «Прочие» */
+export function brandPctOf(brand: string, s: CampaignSettings): number {
+  const map = new Map(Object.entries(s.brand_pct).map(([k, v]) => [norm(k), v]))
+  return map.get(norm(brand)) ?? map.get("прочие") ?? 0
+}
+
+/**
+ * Цены размера в акции. Секретная (есть промокод): в каталоге — цена со скидкой бренда, по промокоду — цена таблицы
+ * (если дешевле). Обычная: в каталоге — цена таблицы. null — размер не участвует.
+ */
+export function campaignPrices2(cur: number, row: Pick<SaleRow, "old" | "price" | "brand">, s: CampaignSettings): { price: number; promo: number | null } | null {
+  const table = campaignPrice(cur, row, s)
+  if (!s.promo_code) return table === null ? null : { price: table, promo: null }
+  const pct = brandPctOf(row.brand, s)
+  const pub = pct > 0 ? roundPrice(cur * (1 - pct / 100), s.rounding) : cur
+  const price = pub < cur ? pub : cur
+  const promo = table !== null && table < price ? table : null
+  return price < cur || promo !== null ? { price, promo } : null
 }
 
 /** Цена размера в акции: цена таблицы (пропорционально, если цена размера другая) + наценка, округление; null — не участвует */
 export function campaignPrice(cur: number, row: Pick<SaleRow, "old" | "price">, s: CampaignSettings): number | null {
   let p = Math.abs(cur - row.old) < 1 ? row.price : (cur * row.price) / row.old
   p *= 1 + s.markup_pct / 100
-  p = s.rounding === "90" ? Math.max(90, Math.round(p / 100) * 100 - 10) : Math.round(p / 10) * 10
+  p = roundPrice(p, s.rounding)
   if (p >= cur) return null
   if ((1 - p / cur) * 100 < s.min_discount_pct - 1e-9) return null
   return p
 }
 
-export type PlanItem = { variant_id: string; product_id: string; title: string; old_price: number; old_compare_at: number | null; new_price: number; new_compare_at: number | null }
+export type PlanItem = { variant_id: string; product_id: string; title: string; old_price: number; old_compare_at: number | null; new_price: number; new_compare_at: number | null; promo_price: number | null }
 export type Plan = { items: PlanItem[]; products: number; unmatched: SaleRow[]; same: number; rows: number; brands: string[] }
 
 /** Сопоставить строки таблицы с товарами сайта (по названию) и посчитать цену каждого размера */
@@ -113,10 +167,12 @@ export async function planCampaign(container: MedusaContainer, rows: SaleRow[], 
         seen.add(v.id)
         const cur = Number(v.prices?.find((x) => x.currency_code === "rub")?.amount ?? 0)
         if (!(cur > 0)) continue
-        const next = campaignPrice(cur, r, settings)
+        const next = campaignPrices2(cur, r, settings)
         if (next === null) { same++; continue }
         const compare = typeof v.metadata?.compare_at_price === "number" ? (v.metadata.compare_at_price as number) : null
-        items.push({ variant_id: v.id, product_id: p.id, title: `${p.title} · ${v.title}`, old_price: cur, old_compare_at: compare, new_price: next, new_compare_at: settings.strike ? Math.max(compare ?? 0, cur) : compare })
+        // Зачёркнутая — только если цена в каталоге правда снижена
+        const strike = settings.strike && next.price < cur ? Math.max(compare ?? 0, cur) : compare
+        items.push({ variant_id: v.id, product_id: p.id, title: `${p.title} · ${v.title}`, old_price: cur, old_compare_at: compare, new_price: next.price, new_compare_at: strike, promo_price: next.promo })
       }
     }
   }
@@ -162,11 +218,31 @@ export async function activeCampaign(container: MedusaContainer) {
 }
 
 /** Идущая акция для корзины и каталога b2b: настройки и товары, у которых сняты промокоды (кэш 60 с) */
-let activeCache: { at: number; value: { id: string; settings: CampaignSettings; noPromo: Set<string> } | null } | null = null
-export async function activeCampaignInfo(container: MedusaContainer) {
+export type CampaignInfo = {
+  id: string; name: string; ends_at: Date | null; settings: CampaignSettings; noPromo: Set<string>
+  /** Секретные цены по промокоду: размер → цена; товар → самая низкая цена по промокоду и цена до акции (для постов) */
+  promo: Map<string, number>; productPromo: Map<string, { price: number; old: number }>
+}
+let activeCache: { at: number; value: CampaignInfo | null } | null = null
+export async function activeCampaignInfo(container: MedusaContainer): Promise<CampaignInfo | null> {
   if (activeCache && Date.now() - activeCache.at < 60_000) return activeCache.value
   const c = await activeCampaign(container)
-  const value = c ? { id: c.id, settings: cleanSettings(c.settings as never), noPromo: new Set(((c.stats as { no_promo?: string[] } | null)?.no_promo) ?? []) } : null
+  let value: CampaignInfo | null = null
+  if (c) {
+    const settings = cleanSettings(c.settings as never)
+    const promo = new Map<string, number>()
+    const productPromo = new Map<string, { price: number; old: number }>()
+    if (settings.promo_code) {
+      for (const it of await campaigns(container).listSaleCampaignItems({ campaign_id: c.id }, { take: 100000, select: ["variant_id", "product_id", "promo_price", "old_price", "old_compare_at"] })) {
+        if (it.promo_price === null || it.promo_price === undefined) continue
+        promo.set(it.variant_id, it.promo_price)
+        const old = Math.max(it.old_price, it.old_compare_at ?? 0)
+        const cur = productPromo.get(it.product_id)
+        if (!cur || it.promo_price < cur.price) productPromo.set(it.product_id, { price: it.promo_price, old })
+      }
+    }
+    value = { id: c.id, name: c.name, ends_at: c.ends_at ? new Date(c.ends_at) : null, settings, noPromo: new Set(((c.stats as { no_promo?: string[] } | null)?.no_promo) ?? []), promo, productPromo }
+  }
   activeCache = { at: Date.now(), value }
   return value
 }

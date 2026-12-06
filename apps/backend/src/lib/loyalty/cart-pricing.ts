@@ -2,6 +2,7 @@ import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules, PromotionActions } from "@medusajs/framework/utils"
 import { updateCartPromotionsWorkflow } from "@medusajs/medusa/core-flows"
 import { getSettings as affiliateSettings, partnerByPromo } from "../affiliate/core"
+import { activeCampaignInfo } from "../campaign"
 import { applyCartLoyalty, CartLoyalty } from "./cart"
 
 export type CartPromo = { code: string; applied: boolean; saved: number; note: string | null } | null
@@ -45,6 +46,24 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
     if (active.length) await setPromotions(c, cartId, [])
     await setCode(c, cart, null)
     return { loyalty: await applyCartLoyalty(c, cartId, customerId), promo: null }
+  }
+
+  // Промокод секретной акции (цены таблицы): цена строки, как скидка уровня; с Club не суммируется — действует выгодная
+  const camp = await activeCampaignInfo(c)
+  if (camp?.settings.promo_code && camp.settings.promo_code === wanted) {
+    if (active.length) await setPromotions(c, cartId, [])
+    const force = { pct: 0, code: wanted, prices: camp.promo }
+    const club = (await applyCartLoyalty(c, cartId, customerId, { dryRun: true }))?.saved ?? 0
+    const promo = (await applyCartLoyalty(c, cartId, customerId, { dryRun: true, force }))?.saved ?? 0
+    if (club > promo || promo <= 0) {
+      const note = promo <= 0 ? "Промокод действует только на товары акции" : "Скидка Laflamme Club выгоднее — применили её. Промокод и скидка не суммируются."
+      await setCode(c, cart, wanted, note)
+      const loyalty = await applyCartLoyalty(c, cartId, customerId)
+      return { loyalty, promo: { code: wanted, applied: false, saved: promo, note } }
+    }
+    await setCode(c, cart, wanted)
+    await applyCartLoyalty(c, cartId, customerId, { force })
+    return { loyalty: null, promo: { code: wanted, applied: true, saved: Math.round(promo), note: null } }
   }
 
   // Промокод партнёра (партнёрская программа): скидка ценой строки, как скидка уровня; не на аутлет; с Club не суммируется

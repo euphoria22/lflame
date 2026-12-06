@@ -10,15 +10,19 @@ import { useCallback, useEffect, useRef, useState } from "react"
 type Settings = {
   markup_pct: number; rounding: "10" | "90"; min_discount_pct: number; exclude_brands: string[]
   loyalty: "stack" | "max" | "none"; promo_codes: boolean; b2b: "sale" | "regular"; strike: boolean
+  promo_code: string; brand_pct: Record<string, number>; label: string
 }
-const DEFAULTS: Settings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true }
+const DEFAULTS: Settings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа" }
 type Row = { title: string; brand: string; old: number; price: number }
 type Campaign = {
   id: string; name: string; status: "scheduled" | "active" | "ended"; starts_at: string | null; ends_at: string | null; ended_at: string | null; created_at: string
   settings: Settings | null; source: { file: string | null; rows: number } | null
   stats: { products: number; variants: number; unmatched: string[]; same: number; rows: number } | null
 }
-type Preview = { rows?: Row[]; count: number; products: number; variants: number; same: number; avg_discount: number; brands: string[]; unmatched: string[]; sample: { title: string; old: number; price: number }[] }
+type Preview = {
+  rows?: Row[]; brand_pct?: Record<string, number>; count: number; products: number; variants: number; same: number; avg_discount: number; brands: string[]; unmatched: string[]
+  public_variants: number; promo_variants: number; avg_promo: number; sample: { title: string; old: number; price: number; promo: number | null }[]
+}
 
 const api = async <T,>(path: string, body?: unknown): Promise<T> => {
   const r = await fetch(`/admin/sale-campaigns${path}`, {
@@ -73,6 +77,8 @@ const CampaignsPage = () => {
     try {
       const d = await api<Preview>("/preview", { data: await readFile(f), settings })
       setFile(f.name); setRows(d.rows ?? null); setPreview(d); setDirty(false)
+      // Скидки брендов из таблицы (лист «Параметры») — для каталога, если цены таблицы будут по промокоду
+      if (d.brand_pct && Object.keys(d.brand_pct).length) setSettings((s) => ({ ...s, brand_pct: d.brand_pct! }))
       setName(f.name.replace(/\.xlsx$/i, "").replace(/_/g, " "))
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
@@ -120,7 +126,7 @@ const CampaignsPage = () => {
             <Text weight="plus">{current.name} <Badge size="2xsmall" color={applyingNow ? "orange" : STATUS[current.status].color} className="ml-2 align-middle">{applyingNow ? "ставим цены… (несколько минут)" : STATUS[current.status].label}</Badge></Text>
             <Text size="small" className="text-ui-fg-subtle">
               {current.status === "scheduled" ? `Начнётся ${day(current.starts_at)}` : `С ${day(current.starts_at ?? current.created_at)}`} · до {current.ends_at ? day(current.ends_at) : "без даты"} · {current.stats?.products ?? 0} моделей, {current.stats?.variants ?? 0} размеров
-              {current.settings?.markup_pct ? ` · наценка ${current.settings.markup_pct}%` : ""}{current.source?.file ? ` · ${current.source.file}` : ""}
+              {current.settings?.markup_pct ? ` · наценка ${current.settings.markup_pct}%` : ""}{current.settings?.promo_code ? ` · цены таблицы по промокоду ${current.settings.promo_code}` : ""}{current.source?.file ? ` · ${current.source.file}` : ""}
             </Text>
           </div>
           <Button variant="danger" isLoading={busy} onClick={() => end(current)}>{current.status === "scheduled" ? "Отменить" : "Вернуть цены сейчас"}</Button>
@@ -138,9 +144,35 @@ const CampaignsPage = () => {
 
           {preview && (
             <>
+              <div className="flex flex-col gap-3 rounded-md border border-ui-border-base p-4">
+                <Text size="small" weight="plus">Секретная акция по промокоду</Text>
+                <Text size="xsmall" className="text-ui-fg-muted">Промокод задан — цены из таблицы действуют только по нему (например, для подписчиков Telegram), а в каталоге видны общие скидки брендов. Пусто — цены таблицы сразу в каталоге.</Text>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div><Label size="small">Промокод</Label><Input className="mt-1" placeholder="например, TGSALE" value={settings.promo_code} onChange={(e) => set({ promo_code: e.target.value.toUpperCase().replace(/\s+/g, "") })} /></div>
+                  <div><Label size="small">Название акции в постах Telegram</Label><Input className="mt-1" value={settings.label} onChange={(e) => set({ label: e.target.value })} /></div>
+                </div>
+                {settings.promo_code && (
+                  <>
+                    <Text size="xsmall" className="text-ui-fg-subtle">Подпись поста: «3 000 ₽ <s>10 000 ₽</s> — скидка 70% по акции «{settings.label || "…"}»{ends ? ` до ${new Date(ends).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : ""} по промокоду {settings.promo_code}»</Text>
+                    <div>
+                      <Text size="xsmall" className="mb-1 text-ui-fg-subtle">Скидки брендов в каталоге, % (из таблицы; «Прочие» — для брендов, которых нет в списке)</Text>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-4">
+                        {[...new Set([...Object.keys(settings.brand_pct), ...preview.brands, "Прочие"])].map((b) => (
+                          <label key={b} className="flex items-center justify-between gap-2 text-sm">
+                            <span className="truncate">{b}</span>
+                            <input className="h-7 w-14 rounded border border-ui-border-base bg-ui-bg-field px-2 text-right" inputMode="decimal" value={String(settings.brand_pct[b] ?? "")} placeholder="0"
+                              onChange={(e) => set({ brand_pct: { ...settings.brand_pct, [b]: Number(e.target.value.replace(",", ".").replace(/[^\d.]/g, "")) || 0 } })} />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                 <div className="flex flex-col gap-3">
-                  <Text size="small" weight="plus">Цены</Text>
+                  <Text size="small" weight="plus">Цены{settings.promo_code ? " по промокоду (из таблицы)" : ""}</Text>
                   <div className="grid grid-cols-2 gap-3">
                     <div><Label size="small">Наценка на цены таблицы, %</Label><Input className="mt-1" inputMode="decimal" value={String(settings.markup_pct)} onChange={(e) => set({ markup_pct: Number(e.target.value.replace(",", ".").replace(/[^\d.]/g, "")) || 0 })} /></div>
                     <div><Label size="small">Минимальная скидка, %</Label><Input className="mt-1" inputMode="decimal" value={String(settings.min_discount_pct)} onChange={(e) => set({ min_discount_pct: Number(e.target.value.replace(",", ".").replace(/[^\d.]/g, "")) || 0 })} /></div>
@@ -168,12 +200,18 @@ const CampaignsPage = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-3 rounded-md bg-ui-bg-subtle px-3 py-2 text-sm">
-                <span>В таблице {preview.count} моделей → на сайте <b>{preview.products}</b> моделей, <b>{preview.variants}</b> размеров получат цену акции, средняя скидка <b>{preview.avg_discount}%</b>.{preview.same ? ` Без скидки: ${preview.same} размеров.` : ""}{preview.unmatched.length ? ` Не нашлось на сайте: ${preview.unmatched.length}.` : ""}</span>
+                <span>
+                  В таблице {preview.count} моделей → на сайте <b>{preview.products}</b> моделей.{" "}
+                  {settings.promo_code && !dirty
+                    ? <>В каталоге со скидкой бренда: <b>{preview.public_variants}</b> размеров (в среднем −{preview.avg_discount}%). По промокоду <b>{settings.promo_code}</b> дешевле: <b>{preview.promo_variants}</b> размеров (в среднем −{preview.avg_promo}% от цены до акции).</>
+                    : <><b>{preview.variants}</b> размеров получат цену акции, средняя скидка <b>{preview.avg_discount}%</b>.</>}
+                  {preview.same ? ` Без скидки: ${preview.same} размеров.` : ""}{preview.unmatched.length ? ` Не нашлось на сайте: ${preview.unmatched.length}.` : ""}
+                </span>
                 {dirty && <Button size="small" variant="secondary" isLoading={busy} onClick={recount}>Пересчитать с настройками</Button>}
               </div>
               {!dirty && (
                 <div className="rounded-md border border-ui-border-base text-sm">
-                  {preview.sample.map((s, i) => <div key={i} className="flex justify-between gap-3 border-b border-ui-border-base px-3 py-1.5 last:border-0"><span className="truncate">{s.title}</span><span className="shrink-0"><s className="text-ui-fg-muted">{rub(s.old)}</s> → <b>{rub(s.price)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.price / s.old) * 100)}%</span></span></div>)}
+                  {preview.sample.map((s, i) => <div key={i} className="flex justify-between gap-3 border-b border-ui-border-base px-3 py-1.5 last:border-0"><span className="truncate">{s.title}</span><span className="shrink-0"><s className="text-ui-fg-muted">{rub(s.old)}</s> → <b>{rub(s.price)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.price / s.old) * 100)}%</span>{s.promo !== null && <> · по промокоду <b>{rub(s.promo)}</b> <span className="text-ui-fg-muted">−{Math.round((1 - s.promo / s.old) * 100)}%</span></>}</span></div>)}
                 </div>
               )}
               {preview.unmatched.length > 0 && (
