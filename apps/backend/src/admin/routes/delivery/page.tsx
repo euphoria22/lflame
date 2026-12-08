@@ -476,6 +476,6 @@ const DeliveryPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Доставка и оплата", nested: "/orders", rank: 20, icon: RocketLaunch })
+export const config = defineRouteConfig({ label: "Доставка и оплата", rank: 85, icon: RocketLaunch })
 
 export default DeliveryPage
