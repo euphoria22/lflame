@@ -15,7 +15,7 @@ type Partner = {
   orders?: number; paid_total?: number; ms_counterparty_id: string | null
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean; drop_sender: string | null; ms_channel: string | null
   drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean
-}
+; terms_template_id?: string | null }
 type Scope = "wholesale" | "dropship"
 type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null; preorder: boolean }
 type Recipient = { name: string; phone: string; email: string | null; delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null }
@@ -1028,6 +1028,11 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
         <div className="mt-1 flex gap-2"><Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} /><Button variant="secondary" disabled={note === (p.manager_note ?? "")} onClick={() => set({ manager_note: note }, "Сохранено")}>Сохранить</Button></div>
       </div>
       <div className="px-6 py-4">
+        <Heading level="h3">Условия заказа по брендам</Heading>
+        <Text size="small" className="mb-2 text-ui-fg-subtle">Шаблоны настраиваются во вкладке «Условия».</Text>
+        <PartnerTerms p={p} onChanged={onChanged} />
+      </div>
+      <div className="px-6 py-4">
         <Heading level="h3">Дропшиппинг</Heading>
         <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.custom_price_enabled}-${p.custom_price_mode}-${p.deposit_k}-${p.site_no_commission}`} p={p} onSaved={onChanged} /></div>
       </div>
@@ -1159,6 +1164,136 @@ function Prices() {
   )
 }
 
+// ——— Условия заказа по брендам: шаблоны ———
+
+type BrandTerm = { brand: string; min: number | null; with_brands: string[]; with_pct: number | null; mode: "or" | "and" }
+type TermsTemplate = { id: string; name: string; is_default: boolean; rules: BrandTerm[] }
+type TermDraft = { brand: string; min: string; with_brands: string[]; with_pct: string; mode: "or" | "and" }
+
+const toDraft = (r: BrandTerm): TermDraft => ({ brand: r.brand, min: r.min ? String(r.min) : "", with_brands: r.with_brands, with_pct: r.with_pct ? String(r.with_pct) : "", mode: r.mode })
+const fromDraft = (d: TermDraft) => ({ brand: d.brand, min: Number(d.min) || null, with_brands: d.with_brands, with_pct: Number(d.with_pct.replace(",", ".")) || null, mode: d.mode })
+
+function TermsEditor({ t, used, brands, onChanged }: { t: TermsTemplate; used: number; brands: { name: string }[]; onChanged: () => void }) {
+  const [name, setName] = useState(t.name)
+  const [rows, setRows] = useState<TermDraft[]>(t.rules.map(toDraft))
+  const [busy, setBusy] = useState(false)
+  const upd = (i: number, p: Partial<TermDraft>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...p } : r)))
+  const call = async (fn: () => Promise<unknown>, ok: string) => { setBusy(true); try { await fn(); toast.success(ok); onChanged() } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) } }
+  const save = () => call(() => api(`/admin/wholesale/terms/${t.id}`, { method: "POST", body: { name, rules: rows.filter((r) => r.brand).map(fromDraft) } }), "Шаблон сохранён")
+  const opts = brands.map((b) => b.name)
+  return (
+    <div className="flex flex-col gap-3 px-6 py-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input size="small" className="w-64" value={name} onChange={(e) => setName(e.target.value)} />
+        {t.is_default ? <Badge size="2xsmall" color="green">по умолчанию — для всех партнёров без своего шаблона</Badge> : <Button size="small" variant="transparent" disabled={busy} onClick={() => call(() => api(`/admin/wholesale/terms/${t.id}`, { method: "POST", body: { is_default: true } }), "Теперь это шаблон по умолчанию")}>Сделать по умолчанию</Button>}
+        <Text size="xsmall" className="text-ui-fg-muted">партнёров: {used}</Text>
+        <div className="flex-1" />
+        <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm(`Удалить шаблон «${t.name}»?${used ? " Его партнёры перейдут на шаблон по умолчанию." : ""}`) && call(() => api(`/admin/wholesale/terms/${t.id}`, { method: "DELETE" }), "Шаблон удалён")}>Удалить</Button>
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-md border border-ui-border-base p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-ui-fg-subtle">Бренд</span>
+            <select className="h-8 rounded-md border border-ui-border-base bg-ui-bg-field px-2" value={r.brand} onChange={(e) => upd(i, { brand: e.target.value, with_brands: r.with_brands.filter((b) => b !== e.target.value) })}>
+              <option value="">— выберите —</option>
+              {opts.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <div className="flex-1" />
+            <Button size="small" variant="transparent" onClick={() => setRows(rows.filter((_, k) => k !== i))}>Убрать</Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span>Минимальный заказ бренда, ₽</span>
+            <Input size="small" className="w-32 text-right" placeholder="нет" value={r.min} onChange={(e) => upd(i, { min: e.target.value.replace(/\D/g, "") })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select className="h-8 rounded-md border border-ui-border-base bg-ui-bg-field px-2" value={r.mode} onChange={(e) => upd(i, { mode: e.target.value as "or" | "and" })}>
+              <option value="or">или</option><option value="and">и обязательно</option>
+            </select>
+            <span>другие бренды на</span>
+            <Input size="small" className="w-20 text-right" placeholder="нет" value={r.with_pct} onChange={(e) => upd(i, { with_pct: e.target.value.replace(/[^\d.,]/g, "") })} />
+            <span>% от суммы {r.brand || "бренда"}</span>
+          </div>
+          {r.with_pct && (
+            <div className="flex flex-wrap items-center gap-1 text-xs">
+              <span className="text-ui-fg-subtle">Какие бренды засчитываются:</span>
+              {!r.with_brands.length && <span>любые другие</span>}
+              {r.with_brands.map((b) => <button key={b} type="button" className="rounded-full border border-ui-border-base px-2 py-0.5" onClick={() => upd(i, { with_brands: r.with_brands.filter((x) => x !== b) })}>{b} ×</button>)}
+              <select className="h-7 rounded-md border border-ui-border-base bg-ui-bg-field px-1" value="" onChange={(e) => e.target.value && upd(i, { with_brands: [...r.with_brands, e.target.value] })}>
+                <option value="">+ бренд</option>
+                {opts.filter((n) => n !== r.brand && !r.with_brands.includes(n)).map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+          )}
+          {r.brand && (r.min || r.with_pct) && (
+            <Text size="xsmall" className="text-ui-fg-muted">
+              {r.brand} можно заказать, {[r.min ? `если его в заявке от ${rub(Number(r.min))}` : null, r.with_pct ? `если вместе с ним ${r.with_brands.length ? r.with_brands.join(", ") : "другие бренды"} на ${r.with_pct}% от его суммы` : null].filter(Boolean).join(r.mode === "and" ? " и " : " или ")}
+            </Text>
+          )}
+        </div>
+      ))}
+      <div className="flex justify-between gap-2">
+        <Button size="small" variant="secondary" onClick={() => setRows([...rows, { brand: "", min: "", with_brands: [], with_pct: "", mode: "or" }])}>+ Условие на бренд</Button>
+        <Button size="small" disabled={busy} onClick={save}>Сохранить шаблон</Button>
+      </div>
+    </div>
+  )
+}
+
+function TermsTab() {
+  const { brands } = useTaxonomy()
+  const [data, setData] = useState<{ templates: TermsTemplate[]; used: Record<string, number> } | null>(null)
+  const [name, setName] = useState("")
+  const load = useCallback(() => { api<{ templates: TermsTemplate[]; used: Record<string, number> }>("/admin/wholesale/terms").then(setData).catch((e) => toast.error(e.message)) }, [])
+  useEffect(load, [load])
+  const add = async () => {
+    try { await api("/admin/wholesale/terms", { method: "POST", body: { name: name.trim(), rules: [] } }); setName(""); load(); toast.success("Шаблон создан") } catch (e) { toast.error((e as Error).message) }
+  }
+  const usedBy = (t: TermsTemplate) => (data?.used[t.id] ?? 0) + (t.is_default ? data?.used.default ?? 0 : 0)
+  return (
+    <div className="flex flex-col gap-3">
+      <Container className="px-6 py-4">
+        <Heading level="h2">Условия заказа по брендам</Heading>
+        <Text size="small" className="text-ui-fg-subtle">Для оптовых заявок. Например: C.P. Company — от 100 000 ₽ или вместе с другими брендами на 30% от суммы C.P. Company. Шаблон по умолчанию действует для всех партнёров; в карточке партнёра можно выбрать другой шаблон или «без условий». Партнёр видит условия в корзине и не может отправить заявку, пока они не выполнены. Менеджер в админке может править заявку без этих ограничений.</Text>
+        <div className="mt-3 flex gap-2">
+          <Input size="small" className="w-64" placeholder="Название нового шаблона" value={name} onChange={(e) => setName(e.target.value)} />
+          <Button size="small" variant="secondary" disabled={!name.trim()} onClick={add}>Создать шаблон</Button>
+        </div>
+      </Container>
+      {data?.templates.map((t) => (
+        <Container key={`${t.id}-${t.is_default}-${JSON.stringify(t.rules)}-${t.name}`} className="p-0">
+          <TermsEditor t={t} used={usedBy(t)} brands={brands} onChanged={load} />
+        </Container>
+      ))}
+    </div>
+  )
+}
+
+/** Выбор шаблона условий в карточке партнёра */
+function PartnerTerms({ p, onChanged }: { p: Partner; onChanged: () => void }) {
+  const [list, setList] = useState<TermsTemplate[]>([])
+  useEffect(() => { api<{ templates: TermsTemplate[] }>("/admin/wholesale/terms").then((d) => setList(d.templates)).catch(() => null) }, [])
+  const def = list.find((t) => t.is_default)
+  const value = p.terms_template_id || ""
+  const save = async (v: string) => {
+    try { await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body: { terms_template_id: v || null } }); onChanged(); toast.success("Условия партнёра сохранены") } catch (e) { toast.error((e as Error).message) }
+  }
+  const cur = value === "none" ? null : list.find((t) => t.id === value) ?? def
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <select className="h-8 w-80 rounded-md border border-ui-border-base bg-ui-bg-field px-2" value={value} onChange={(e) => save(e.target.value)}>
+        <option value="">По умолчанию{def ? ` — «${def.name}»` : " (шаблона нет)"}</option>
+        {list.filter((t) => !t.is_default).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        <option value="none">Без условий</option>
+      </select>
+      {cur && cur.rules.length > 0 && (
+        <ul className="list-disc pl-5 text-xs text-ui-fg-subtle">
+          {cur.rules.map((r, i) => <li key={i}>{r.brand}: {[r.min ? `от ${rub(r.min)}` : null, r.with_pct ? `${r.with_brands.length ? r.with_brands.join(", ") : "другие бренды"} на ${r.with_pct}% от суммы` : null].filter(Boolean).join(r.mode === "and" ? " и " : " или ")}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function CatalogTab() {
   return (
     <Container className="divide-y p-0">
@@ -1171,7 +1306,7 @@ function CatalogTab() {
 const WholesalePage = () => {
   const params = new URLSearchParams(window.location.search)
   const initial = params.get("tab")
-  const [tab, setTab] = useState<"orders" | "partners" | "prices" | "catalog">(initial === "partners" || initial === "prices" || initial === "catalog" ? initial : "orders")
+  const [tab, setTab] = useState<"orders" | "partners" | "prices" | "terms" | "catalog">(initial === "partners" || initial === "prices" || initial === "terms" || initial === "catalog" ? initial : "orders")
   return (
     <div className="flex flex-col gap-y-3">
       <Container className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
@@ -1183,12 +1318,14 @@ const WholesalePage = () => {
           <Button size="small" variant={tab === "orders" ? "primary" : "secondary"} onClick={() => setTab("orders")}>Заявки</Button>
           <Button size="small" variant={tab === "partners" ? "primary" : "secondary"} onClick={() => setTab("partners")}>Партнёры</Button>
           <Button size="small" variant={tab === "prices" ? "primary" : "secondary"} onClick={() => setTab("prices")}>Цены</Button>
+          <Button size="small" variant={tab === "terms" ? "primary" : "secondary"} onClick={() => setTab("terms")}>Условия</Button>
           <Button size="small" variant={tab === "catalog" ? "primary" : "secondary"} onClick={() => setTab("catalog")}>Каталог</Button>
         </div>
       </Container>
       {tab === "orders" && <Orders initial={params.get("order")} />}
       {tab === "partners" && <Partners />}
       {tab === "prices" && <Prices />}
+      {tab === "terms" && <TermsTab />}
       {tab === "catalog" && <CatalogTab />}
     </div>
   )

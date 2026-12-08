@@ -5,7 +5,8 @@ import { WholesaleLabel, WholesaleOrder, WholesaleOrderItem } from "./models/ord
 import { WholesaleDeposit, WholesaleMember, WholesaleSettlement } from "./models/ledger"
 import WholesalePartner from "./models/partner"
 import WholesalePriceRule from "./models/price-rule"
+import WholesaleTermsTemplate from "./models/terms"
 
-class WholesaleModuleService extends MedusaService({ WholesalePartner, WholesalePriceRule, WholesaleOrder, WholesaleOrderItem, WholesaleConfig, WholesaleHidden, WholesaleLabel, WholesaleDeposit, WholesaleSettlement, WholesaleMember }) {}
+class WholesaleModuleService extends MedusaService({ WholesalePartner, WholesalePriceRule, WholesaleOrder, WholesaleOrderItem, WholesaleConfig, WholesaleHidden, WholesaleLabel, WholesaleDeposit, WholesaleSettlement, WholesaleMember, WholesaleTermsTemplate }) {}
 
 export default WholesaleModuleService

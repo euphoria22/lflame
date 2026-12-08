@@ -6,7 +6,7 @@ import { ws } from "../../../../../lib/wholesale/core"
 
 type Body = {
   status?: "pending" | "approved" | "rejected" | "blocked"; manager_note?: string | null; company?: string; inn?: string | null; contact_name?: string; phone?: string; city?: string
-  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_enabled?: boolean; custom_price_enabled?: boolean; custom_price_mode?: "commission" | "discount"; deposit_k?: number; site_no_commission?: boolean
+  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_enabled?: boolean; custom_price_enabled?: boolean; custom_price_mode?: "commission" | "discount"; deposit_k?: number; site_no_commission?: boolean; terms_template_id?: string | null
 }
 const STATUSES = ["pending", "approved", "rejected", "blocked"]
 
@@ -34,6 +34,8 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   if (b.custom_price_mode === "commission" || b.custom_price_mode === "discount") patch.custom_price_mode = b.custom_price_mode
   if (typeof b.site_no_commission === "boolean") patch.site_no_commission = b.site_no_commission
   if (b.deposit_k !== undefined) { const k = Number(b.deposit_k); if (Number.isFinite(k) && k >= 0 && k <= 20) patch.deposit_k = Math.round(k * 100) / 100 }
+  // Условия по брендам: пусто — шаблон по умолчанию, "none" — без условий
+  if (b.terms_template_id !== undefined) patch.terms_template_id = b.terms_template_id ? String(b.terms_template_id).slice(0, 60) : null
   if (b.drop_sender !== undefined) patch.drop_sender = b.drop_sender?.trim().slice(0, 120) || null
   if (b.ms_channel !== undefined) patch.ms_channel = b.ms_channel?.trim().slice(0, 120) || null
   if (b.status && STATUSES.includes(b.status) && b.status !== cur.status) {
