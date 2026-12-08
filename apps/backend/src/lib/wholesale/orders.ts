@@ -320,6 +320,42 @@ export async function setNoCommission(container: MedusaContainer, id: string, no
   return orderWithItems(container, id)
 }
 
+/**
+ * Дроп: цена для покупателя и процент партнёра вручную — пока заказ не закрыт взаимозачётом.
+ * Цена позиции у покупателя (retail_price) задаётся как есть, цена партнёра = цена покупателя − процент.
+ * Дальше заказ считается как «своя цена» с комиссией: заработок партнёра = цена покупателя − его цена.
+ */
+export async function setDropPricing(container: MedusaContainer, id: string, who: string, input: { pct: number; items: { id: string; retail: number }[] }) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order, items } = cur
+  if (order.settled_at) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже во взаимозачёте")
+  if (order.status === "canceled") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ отменён")
+  if (order.sale_pct !== null) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ по распродаже — комиссии в нём нет")
+  if (order.custom_deposit && order.status === "shipped") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заработок по заказу уже ушёл на депозит — цену после отправки не менять")
+  const pct = Math.round(Number(input.pct) * 10) / 10
+  if (!Number.isFinite(pct) || pct < 0 || pct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент партнёра — от 0 до 90")
+  const want = new Map((input.items ?? []).map((i) => [i.id, Math.round(Number(i.retail) * 100) / 100]))
+  const changes: string[] = []
+  for (const it of items) {
+    const retail = want.has(it.id) ? want.get(it.id)! : it.retail_price ?? it.price
+    if (!Number.isFinite(retail) || retail <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: укажите цену для покупателя`)
+    const price = Math.round(retail * (1 - pct / 100) * 100) / 100
+    if (retail !== (it.retail_price ?? it.price) || price !== it.price) {
+      await ws(container).updateWholesaleOrderItems({ id: it.id, retail_price: retail, price })
+      changes.push(`${it.title}${it.size ? ` ${it.size}` : ""}: покупатель ${rub(retail)}, партнёр ${rub(price)}`)
+    }
+  }
+  if (!changes.length && order.custom_pct === pct && order.custom_mode === "commission" && !order.no_commission) return orderWithItems(container, id)
+  const fresh = (await orderWithItems(container, id))!.items
+  await ws(container).updateWholesaleOrders({
+    id, ...totals(fresh), custom_pct: pct, custom_mode: "commission", no_commission: false,
+    history: note(order, who, [`Цена и процент партнёра изменены вручную: комиссия ${pct}%`, ...changes].join("; ")),
+  })
+  if (order.ms_order_id) await pushOrderToMs(container, id)
+  return orderWithItems(container, id)
+}
+
 /** Дроп: номер отслеживания вручную (накладная партнёра или исправление) */
 export async function setTrack(container: MedusaContainer, id: string, track: string | null, who: string) {
   const cur = await orderWithItems(container, id)
