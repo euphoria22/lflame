@@ -319,6 +319,9 @@ function DropPanel({ order, items, partner, label, busy, act }: {
             Комиссия партнёру{order.no_commission ? " не начисляется" : ""}
           </label>
         )}
+        {order.sale_pct === null && !order.settled_at && order.status !== "canceled" && !(order.custom_deposit && order.status === "shipped") && (
+          <DropPricing order={order} items={items} busy={busy} act={act} />
+        )}
         {order.settled_at && <Badge size="2xsmall" color="grey" className="mt-1">Во взаимозачёте {new Date(order.settled_at).toLocaleDateString("ru-RU")}</Badge>}
         {order.paid_at
           ? <Badge size="2xsmall" color="green" className="mt-1">Оплачено {new Date(order.paid_at).toLocaleDateString("ru-RU")}</Badge>
@@ -328,6 +331,44 @@ function DropPanel({ order, items, partner, label, busy, act }: {
             ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку об оплате?") && act(() => api(`${base}/paid`, { method: "POST", body: { paid: false } }), "Отметка снята")}>Снять отметку</Button>
             : <Button size="small" variant="secondary" disabled={busy || order.status === "new"} onClick={() => act(() => api(`${base}/paid`, { method: "POST", body: { paid: true } }), "Оплата отмечена")}>Оплата получена</Button>)}
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Цена для покупателя по позициям и процент партнёра — вручную */
+function DropPricing({ order, items, busy, act }: {
+  order: Order; items: Item[]; busy: boolean
+  act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const m = dropMoney(order, items)
+  const curPct = order.custom_pct ?? (order.no_commission || !m.retail ? 0 : Math.round((m.commission / m.retail) * 1000) / 10)
+  const [pct, setPct] = useState(String(curPct))
+  const initRetail = () => Object.fromEntries(items.map((i) => [i.id, String(i.retail_price ?? i.price)]))
+  const [retail, setRetail] = useState<Record<string, string>>(initRetail)
+  if (!open) return <button type="button" className="mt-1 block text-xs text-ui-fg-interactive" disabled={busy} onClick={() => { setPct(String(curPct)); setRetail(initRetail()); setOpen(true) }}>Изменить цену и процент партнёра</button>
+  const p = Number(pct.replace(",", "."))
+  const okPct = Number.isFinite(p) && p >= 0 && p <= 90
+  const live = items.filter((i) => i.qty - (i.returned_qty ?? 0) > 0)
+  const sum = live.reduce((a, i) => a + (i.qty - (i.returned_qty ?? 0)) * (Number(retail[i.id]) || 0), 0)
+  const earn = okPct ? Math.round(sum * p) / 100 : 0
+  return (
+    <div className="mt-2 flex flex-col gap-2 rounded-md border border-ui-border-base p-3">
+      {items.map((i) => (
+        <label key={i.id} className="flex items-center gap-2 text-xs">
+          <span className="flex-1 truncate text-ui-fg-subtle">{i.title}{i.size ? `, ${i.size}` : ""} — цена для покупателя</span>
+          <Input size="small" className="w-28 text-right" value={retail[i.id] ?? ""} onChange={(e) => setRetail({ ...retail, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+        </label>
+      ))}
+      <label className="flex items-center gap-2 text-xs">
+        <span className="flex-1 text-ui-fg-subtle">Процент партнёра, % от цены покупателя</span>
+        <Input size="small" className="w-28 text-right" value={pct} onChange={(e) => setPct(e.target.value.replace(/[^\d.,]/g, ""))} />
+      </label>
+      <Text size="xsmall" className="text-ui-fg-muted">Покупатель платит {rub(sum)}, партнёру {rub(earn)}, нам {rub(sum - earn)}</Text>
+      <div className="flex justify-end gap-2">
+        <Button size="small" variant="transparent" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
+        <Button size="small" variant="secondary" disabled={busy || !okPct || !sum} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/pricing`, { method: "POST", body: { pct: p, items: items.map((i) => ({ id: i.id, retail: Number(retail[i.id]) })) } }), "Цена и процент сохранены").then(() => setOpen(false))}>Сохранить</Button>
       </div>
     </div>
   )
