@@ -195,6 +195,6 @@ const StatsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Статистика", nested: "/orders", rank: 10, icon: ChartBar })
+export const config = defineRouteConfig({ label: "Статистика", icon: ChartBar, rank: 60 })
 
 export default StatsPage

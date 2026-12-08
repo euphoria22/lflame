@@ -311,6 +311,6 @@ const GiftCardsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Подарочные карты", nested: "/orders", rank: 30, icon: Gift })
+export const config = defineRouteConfig({ label: "Подарочные карты", nested: "/customers", rank: 30, icon: Gift })
 
 export default GiftCardsPage
