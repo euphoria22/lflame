@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 
+import { checkBrandTerms } from "@/lib/b2b-terms"
 import { rub, type B2bConfig } from "@/lib/b2b-types"
 import { useB2bCart } from "./cart"
 import { B2bImg } from "./b2b-img"
@@ -19,6 +20,8 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
   const total = cart.lines.reduce((a, l) => a + l.qty * (pay === "cash" ? l.cash : l.transfer), 0)
   const retail = cart.lines.reduce((a, l) => a + l.qty * l.retail, 0)
   const short = config.min_order > 0 && total < config.min_order
+  // Условия по брендам: минимум на бренд или другие бренды на % от его суммы
+  const terms = checkBrandTerms(config.brand_terms ?? [], cart.lines.map((l) => ({ brand: l.brand, sum: l.qty * (pay === "cash" ? l.cash : l.transfer) })))
 
   const send = async () => {
     setBusy(true); setError(null)
@@ -91,8 +94,9 @@ export function B2bCartPage({ config }: { config: B2bConfig }) {
           <div className="flex justify-between text-[16px]"><dt>Итого</dt><dd className="font-mono font-medium">{rub(total)}</dd></div>
         </dl>
         {short && <p className="mt-3 text-[12px] text-sale">Минимальная сумма заявки — {rub(config.min_order)}</p>}
+        {terms.map((t) => <p key={t.brand} className="mt-3 text-[12px] leading-relaxed text-sale">{t.text}</p>)}
         {error && <p className="mt-3 text-[13px] text-sale" role="alert">{error}</p>}
-        <button type="button" disabled={busy || short} onClick={send} className="mt-4 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">{busy ? "Отправляем…" : "Отправить заявку"}</button>
+        <button type="button" disabled={busy || short || terms.length > 0} onClick={send} className="mt-4 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">{busy ? "Отправляем…" : "Отправить заявку"}</button>
         <p className="mt-3 text-[12px] leading-relaxed text-muted">Это заявка, а не оплата. Менеджер проверит наличие, зарезервирует товар и пришлёт итоговую сумму и реквизиты.</p>
       </aside>
     </div>

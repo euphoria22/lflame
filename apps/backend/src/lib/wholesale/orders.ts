@@ -7,6 +7,7 @@ import { getConfig, hiddenFor, isHidden, PartnerRow, rulesFor, ws } from "./core
 import { Payment, priceFor, Scope } from "./pricing"
 import { pushOrderToMs } from "./moysklad"
 import { addDeposit, orderMoney } from "./settlement"
+import { assertBrandTerms } from "./terms"
 
 /**
  * Оптовые заявки: партнёр собирает корзину → заявка (Telegram + админка) → одобрение и резерв в МоёмСкладе →
@@ -159,6 +160,8 @@ export async function createOrder(container: MedusaContainer, partner: PartnerRo
   if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Корзина пуста")
   const t = totals(items)
   if (cfg.min_order > 0 && t.total < cfg.min_order) throw new MedusaError(MedusaError.Types.INVALID_DATA, `Минимальная сумма заявки — ${rub(cfg.min_order)}`)
+  // Условия по брендам (шаблон партнёра или общий): минимум на бренд или другие бренды на % от его суммы
+  await assertBrandTerms(container, partner, items)
 
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)

@@ -3,7 +3,7 @@ export type B2bDropTerms = { payment: "prepay" | "deferred"; days: number; limit
 /** Деньги дроп-заказа: розница, цена партнёра, комиссия, доставка; due — сколько платит покупатель (обычный) или партнёр (с сайта) */
 export type B2bMoney = { retail: number; drop: number; commission: number; delivery: number; due: number; sale_pct: number | null; deposit: number }
 export type B2bPartner = { company: string; inn: string | null; contact_name: string; phone: string; city: string; email: string; status: "pending" | "approved" | "rejected" | "blocked"; owner: boolean; dropship: B2bDropTerms | null }
-export type B2bConfig = { transfer_pct: number; min_order: number }
+export type B2bConfig = { transfer_pct: number; min_order: number; brand_terms?: import("./b2b-terms").BrandTerm[] }
 /** drop — цена дропшиппинга (есть только у партнёров с дропом) */
 /** ask / drop_ask — цена требует уточнения (нет себестоимости): не показываем и не даём заказать */
 export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean }

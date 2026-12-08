@@ -12,7 +12,7 @@ export type PartnerRow = {
   manager_note: string | null; approved_at: Date | null; ms_counterparty_id: string | null; created_at: Date
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean
   drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean
-  drop_sender: string | null; ms_channel: string | null; feed_token: string | null
+  drop_sender: string | null; ms_channel: string | null; feed_token: string | null; terms_template_id?: string | null
 }
 
 export const ws = (container: MedusaContainer) => container.resolve<WholesaleModuleService>(WHOLESALE_MODULE)

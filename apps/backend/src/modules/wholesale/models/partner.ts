@@ -50,6 +50,8 @@ const WholesalePartner = model.define("wholesale_partner", {
   drop_sender: model.text().nullable(),
   /** Канал продаж в МоёмСкладе для дроп-заказов (по умолчанию — название партнёра) */
   ms_channel: model.text().nullable(),
+  /** Условия заказа по брендам: пусто — шаблон по умолчанию, "none" — без условий, иначе id шаблона */
+  terms_template_id: model.text().nullable(),
   /** Секрет ссылки на фид товаров */
   feed_token: model.text().nullable(),
 })
