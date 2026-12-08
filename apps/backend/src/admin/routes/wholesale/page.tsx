@@ -24,7 +24,7 @@ type Order = {
   id: string; number: number; partner_id: string; status: Status; payment: Pay; comment: string | null; manager_note: string | null
   total: number; units: number; ms_order_id: string | null; ms_error: string | null; created_at: string
   history?: { at: string; who: string; text: string }[] | null; partner?: { company: string; city: string } | null
-  kind: "wholesale" | "dropship"; recipient: Recipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
+  kind: "wholesale" | "dropship"; recipient: Recipient | null; shipping: "own" | "cdek" | null; carrier?: string | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
   returned_total: number; refunded_at: string | null
   deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean; fake: boolean
@@ -271,11 +271,11 @@ function DropPanel({ order, items, partner, label, busy, act }: {
       <div>
         <Text size="small" weight="plus">Отправка</Text>
         <Text size="small" className="mt-1 text-ui-fg-subtle">
-          {order.shipping === "cdek" ? `СДЭК от магазина, отправитель «${partner.drop_sender || partner.company}» · доставка ${rub(order.delivery_cost)}` : "Накладная партнёра"}
+          {order.shipping === "cdek" ? `СДЭК от магазина, отправитель «${partner.drop_sender || partner.company}» · доставка ${rub(order.delivery_cost)}` : order.carrier ? `${order.carrier} от магазина · доставка ${rub(order.delivery_cost)}` : `Накладная партнёра${order.delivery_cost ? ` · доставка ${rub(order.delivery_cost)}` : ""}`}
         </Text>
         <Text size="xsmall" className="text-ui-fg-muted">Без чека и фирменной упаковки LAFLAMME</Text>
         <div className="mt-2 flex flex-wrap gap-2">
-          {order.shipping !== "cdek" && (label
+          {order.shipping !== "cdek" && !order.carrier && (label
             ? <a className="text-ui-fg-interactive" href={`${base}/label`} target="_blank" rel="noreferrer">Накладная: {label.name} ↗</a>
             : <Badge size="2xsmall" color="orange">Ждём накладную от партнёра</Badge>)}
           {order.shipping === "cdek" && !order.cdek_uuid && order.status !== "canceled" && (
@@ -283,6 +283,7 @@ function DropPanel({ order, items, partner, label, busy, act }: {
           )}
           {order.cdek_uuid && <a className="text-ui-fg-interactive" href={`${base}/cdek-label`} target="_blank" rel="noreferrer">Ярлык СДЭК (PDF) ↗</a>}
         </div>
+        {!order.settled_at && order.status !== "canceled" && <DropDelivery order={order} busy={busy} act={act} />}
         <div className="mt-2 flex gap-2">
           <Input size="small" placeholder="Трек-номер" value={track} onChange={(e) => setTrack(e.target.value)} />
           <Button size="small" variant="secondary" disabled={busy || track === (order.track_number ?? "")} onClick={() => act(() => api(`${base}/track`, { method: "POST", body: { track } }), "Трек сохранён")}>Сохранить</Button>
@@ -293,24 +294,24 @@ function DropPanel({ order, items, partner, label, busy, act }: {
         {order.custom_pct !== null ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
             Цена продажи партнёра {rub(m.retail)}; {order.custom_mode === "discount" ? `его цена — наша розница −${order.custom_pct}%` : `его комиссия ${order.custom_pct}% от цены продажи`}.{" "}
-            {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}.{" "}
+            {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}.{" "}
             {order.custom_deposit ? <>Заработок партнёра {rub(m.deposit)} — на депозит после отправки</> : <>Заработок партнёра {rub(m.commission)} — во взаимозачёт</>}
           </Text>
         ) : order.sale_pct !== null ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
-            {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}. Комиссии нет — депозит партнёра +{rub(m.deposit)} (× {order.deposit_k ?? 2}) после отправки
+            {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}. Комиссии нет — депозит партнёра +{rub(m.deposit)} (× {order.deposit_k ?? 2}) после отправки
           </Text>
         ) : order.no_commission ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
-            Без комиссии: {order.deferred ? "партнёр должен" : "покупатель платит нам"} полную цену <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}
+            Без комиссии: {order.deferred ? "партнёр должен" : "покупатель платит нам"} полную цену <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}
           </Text>
         ) : order.deferred ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
-            Отсрочка {partner.drop_days} дн. Деньги у партнёра: он должен цену дропа {rub(m.drop)}{m.delivery ? ` + СДЭК ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b> во взаимозачёт
+            Отсрочка {partner.drop_days} дн. Деньги у партнёра: он должен цену дропа {rub(m.drop)}{m.delivery ? ` + доставка ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b> во взаимозачёт
           </Text>
         ) : (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
-            Предоплата: покупатель платит нам розницу {rub(m.retail)}{m.delivery ? ` + СДЭК ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Комиссия партнёру {rub(m.commission)} — во взаимозачёт
+            Предоплата: покупатель платит нам розницу {rub(m.retail)}{m.delivery ? ` + доставка ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Комиссия партнёру {rub(m.commission)} — во взаимозачёт
           </Text>
         )}
         {order.sale_pct === null && order.custom_pct === null && !order.settled_at && order.status !== "canceled" && (
@@ -336,7 +337,56 @@ function DropPanel({ order, items, partner, label, busy, act }: {
   )
 }
 
-/** Цена для покупателя по позициям и процент партнёра — вручную */
+const CARRIERS = ["Почта России", "Boxberry", "Яндекс Доставка", "5Post", "DPD"]
+
+/** Отправка нашей службой (Почта России и т. п.) с ценой доставки вручную; у СДЭК — только цена */
+function DropDelivery({ order, busy, act }: {
+  order: Order; busy: boolean
+  act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const cdek = order.shipping === "cdek"
+  const [kind, setKind] = useState<"partner" | "ours">(order.carrier ? "ours" : "partner")
+  const [carrier, setCarrier] = useState(order.carrier ?? "Почта России")
+  const [cost, setCost] = useState(String(order.delivery_cost ?? 0))
+  if (!open) return (
+    <button type="button" className="mt-2 block text-xs text-ui-fg-interactive" disabled={busy}
+      onClick={() => { setKind(order.carrier ? "ours" : "partner"); setCarrier(order.carrier ?? "Почта России"); setCost(String(order.delivery_cost ?? 0)); setOpen(true) }}>
+      {cdek ? "Изменить цену доставки" : "Изменить отправку и цену доставки"}
+    </button>
+  )
+  const c = Number(cost.replace(",", "."))
+  const ok = Number.isFinite(c) && c >= 0 && (cdek || kind === "partner" || carrier.trim().length > 0)
+  return (
+    <div className="mt-2 flex flex-col gap-2 rounded-md border border-ui-border-base p-3 text-xs">
+      {!cdek && (
+        <>
+          <label className="flex items-center gap-2"><input type="radio" checked={kind === "partner"} onChange={() => setKind("partner")} />Накладная партнёра</label>
+          <label className="flex items-center gap-2"><input type="radio" checked={kind === "ours"} onChange={() => setKind("ours")} />Отправляем мы другой службой</label>
+          {kind === "ours" && (
+            <>
+              <div className="flex flex-wrap gap-1">
+                {CARRIERS.map((n) => <button key={n} type="button" onClick={() => setCarrier(n)} className={`rounded-full border px-2 py-0.5 ${carrier === n ? "border-ui-fg-interactive text-ui-fg-interactive" : "border-ui-border-base text-ui-fg-subtle"}`}>{n}</button>)}
+              </div>
+              <Input size="small" placeholder="Название службы" value={carrier} onChange={(e) => setCarrier(e.target.value)} />
+            </>
+          )}
+        </>
+      )}
+      <label className="flex items-center gap-2">
+        <span className="flex-1 text-ui-fg-subtle">Цена доставки, ₽</span>
+        <Input size="small" className="w-28 text-right" value={cost} onChange={(e) => setCost(e.target.value.replace(/[^\d.,]/g, ""))} />
+      </label>
+      <Text size="xsmall" className="text-ui-fg-muted">Доставку платит {order.deferred ? "партнёр" : "покупатель"} вместе с заказом. В комиссию и депозит партнёра она не входит.</Text>
+      <div className="flex justify-end gap-2">
+        <Button size="small" variant="transparent" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
+        <Button size="small" variant="secondary" disabled={busy || !ok} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/delivery`, { method: "POST", body: { carrier: !cdek && kind === "ours" ? carrier.trim() : null, cost: c } }), "Доставка сохранена").then(() => setOpen(false))}>Сохранить</Button>
+      </div>
+    </div>
+  )
+}
+
+/** Цена для покупателя по позициям и процент партнёра — вручную: комиссия от цены продажи или скидка от нашей розницы */
 function DropPricing({ order, items, busy, act }: {
   order: Order; items: Item[]; busy: boolean
   act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
@@ -345,30 +395,61 @@ function DropPricing({ order, items, busy, act }: {
   const m = dropMoney(order, items)
   const curPct = order.custom_pct ?? (order.no_commission || !m.retail ? 0 : Math.round((m.commission / m.retail) * 1000) / 10)
   const [pct, setPct] = useState(String(curPct))
+  const [mode, setMode] = useState<"commission" | "discount">(order.custom_mode ?? "commission")
   const initRetail = () => Object.fromEntries(items.map((i) => [i.id, String(i.retail_price ?? i.price)]))
   const [retail, setRetail] = useState<Record<string, string>>(initRetail)
-  if (!open) return <button type="button" className="mt-1 block text-xs text-ui-fg-interactive" disabled={busy} onClick={() => { setPct(String(curPct)); setRetail(initRetail()); setOpen(true) }}>Изменить цену и процент партнёра</button>
+  const [base, setBase] = useState<Record<string, string>>({})
+  const start = async () => {
+    setPct(String(curPct)); setMode(order.custom_mode ?? "commission"); setRetail(initRetail()); setOpen(true)
+    // Наша розница: в заказе «скидкой» — из цены партнёра и процента, в обычном — розница позиции, иначе — текущая из каталога
+    const known: Record<string, string> = {}
+    for (const i of items) {
+      if (order.custom_mode === "discount" && order.custom_pct !== null && order.custom_pct < 100) known[i.id] = String(Math.round(i.price / (1 - order.custom_pct / 100)))
+      else if (order.custom_pct === null && i.retail_price) known[i.id] = String(i.retail_price)
+    }
+    setBase(known)
+    try {
+      const r = await api<{ base: Record<string, number | null> }>(`/admin/wholesale/orders/${order.id}/pricing`)
+      setBase((b) => ({ ...Object.fromEntries(Object.entries(r.base).filter(([, v]) => v).map(([k, v]) => [k, String(v)])), ...b }))
+    } catch { /* поле можно заполнить вручную */ }
+  }
+  if (!open) return <button type="button" className="mt-1 block text-xs text-ui-fg-interactive" disabled={busy} onClick={start}>Изменить цену и процент партнёра</button>
   const p = Number(pct.replace(",", "."))
   const okPct = Number.isFinite(p) && p >= 0 && p <= 90
-  const live = items.filter((i) => i.qty - (i.returned_qty ?? 0) > 0)
-  const sum = live.reduce((a, i) => a + (i.qty - (i.returned_qty ?? 0)) * (Number(retail[i.id]) || 0), 0)
-  const earn = okPct ? Math.round(sum * p) / 100 : 0
+  const q = (i: Item) => i.qty - (i.returned_qty ?? 0)
+  const sum = items.reduce((a, i) => a + q(i) * (Number(retail[i.id]) || 0), 0)
+  const ours = okPct ? items.reduce((a, i) => a + q(i) * Math.round((mode === "discount" ? Number(base[i.id]) || 0 : Number(retail[i.id]) || 0) * (1 - p / 100) * 100) / 100, 0) : 0
+  const okBase = mode === "commission" || items.every((i) => Number(base[i.id]) > 0)
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-md border border-ui-border-base p-3">
+      <div className="flex flex-col gap-1 text-xs">
+        <span className="text-ui-fg-subtle">Процент партнёра означает:</span>
+        <label className="flex items-center gap-2"><input type="radio" checked={mode === "commission"} onChange={() => setMode("commission")} />Его комиссию от цены продажи</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={mode === "discount"} onChange={() => setMode("discount")} />Скидку от нашей розницы — всё сверху до цены продажи партнёру</label>
+      </div>
       {items.map((i) => (
-        <label key={i.id} className="flex items-center gap-2 text-xs">
-          <span className="flex-1 truncate text-ui-fg-subtle">{i.title}{i.size ? `, ${i.size}` : ""} — цена для покупателя</span>
-          <Input size="small" className="w-28 text-right" value={retail[i.id] ?? ""} onChange={(e) => setRetail({ ...retail, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
-        </label>
+        <div key={i.id} className="flex flex-col gap-1 text-xs">
+          <span className="truncate text-ui-fg-subtle">{i.title}{i.size ? `, ${i.size}` : ""}</span>
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-ui-fg-muted">Цена для покупателя</span>
+            <Input size="small" className="w-28 text-right" value={retail[i.id] ?? ""} onChange={(e) => setRetail({ ...retail, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+          </div>
+          {mode === "discount" && (
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-ui-fg-muted">Наша розница</span>
+              <Input size="small" className="w-28 text-right" value={base[i.id] ?? ""} onChange={(e) => setBase({ ...base, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+            </div>
+          )}
+        </div>
       ))}
       <label className="flex items-center gap-2 text-xs">
-        <span className="flex-1 text-ui-fg-subtle">Процент партнёра, % от цены покупателя</span>
+        <span className="flex-1 text-ui-fg-subtle">{mode === "discount" ? "Скидка партнёра от нашей розницы, %" : "Комиссия партнёра от цены покупателя, %"}</span>
         <Input size="small" className="w-28 text-right" value={pct} onChange={(e) => setPct(e.target.value.replace(/[^\d.,]/g, ""))} />
       </label>
-      <Text size="xsmall" className="text-ui-fg-muted">Покупатель платит {rub(sum)}, партнёру {rub(earn)}, нам {rub(sum - earn)}</Text>
+      <Text size="xsmall" className={ours > sum ? "text-ui-fg-error" : "text-ui-fg-muted"}>Покупатель платит {rub(sum)}, нам {rub(ours)}, партнёру {rub(sum - ours)}</Text>
       <div className="flex justify-end gap-2">
         <Button size="small" variant="transparent" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
-        <Button size="small" variant="secondary" disabled={busy || !okPct || !sum} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/pricing`, { method: "POST", body: { pct: p, items: items.map((i) => ({ id: i.id, retail: Number(retail[i.id]) })) } }), "Цена и процент сохранены").then(() => setOpen(false))}>Сохранить</Button>
+        <Button size="small" variant="secondary" disabled={busy || !okPct || !sum || !okBase || ours > sum} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/pricing`, { method: "POST", body: { pct: p, mode, items: items.map((i) => ({ id: i.id, retail: Number(retail[i.id]), base: Number(base[i.id]) || undefined })) } }), "Цена и процент сохранены").then(() => setOpen(false))}>Сохранить</Button>
       </div>
     </div>
   )

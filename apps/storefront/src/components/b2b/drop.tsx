@@ -154,7 +154,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                     </div>
                     <div>
                       <p className="eyebrow text-muted">Отправка</p>
-                      <p className="mt-1">{d.shipping === "cdek" ? `СДЭК от магазина · ${rub(d.delivery_cost)}` : "По вашей накладной"}</p>
+                      <p className="mt-1">{d.shipping === "cdek" ? `СДЭК от магазина · ${rub(d.delivery_cost)}` : d.carrier ? `${d.carrier} от магазина · ${rub(d.delivery_cost)}` : "По вашей накладной"}</p>
                       {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
                       {d.money.sale_pct !== null
@@ -164,8 +164,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                         : d.money.commission === 0 && d.money.retail > 0
                         ? <p className="mt-1">Без комиссии: {d.deferred ? "вы должны" : "покупатель платит"} полную цену {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}</p>
                         : d.deferred
-                        ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
-                        : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + СДЭК ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}
+                        ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + доставка ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
+                        : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + доставка ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}
                       {d.shipping === "own" && o.status !== "canceled" && o.status !== "shipped" && (
                         <div className="mt-2">
                           {d.has_label ? <p className="mb-1 text-[12px] text-emerald-800">Накладная получена</p> : <p className="mb-1 text-[12px] text-sale">Нужна накладная</p>}

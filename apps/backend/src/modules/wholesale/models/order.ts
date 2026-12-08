@@ -31,6 +31,8 @@ export const WholesaleOrder = model.define("wholesale_order", {
   partner_ref: model.text().nullable(),
   /** Стоимость доставки СДЭК, которую оплачивает партнёр, ₽ */
   delivery_cost: model.float().default(0),
+  /** Отправляем сами другой службой (Почта России и т. п.) — название; цена доставки задаётся вручную */
+  carrier: model.text().nullable(),
   track_number: model.text().nullable(),
   cdek_uuid: model.text().nullable(),
   /** Когда партнёр оплатил; до какого числа оплатить (отсрочка) */

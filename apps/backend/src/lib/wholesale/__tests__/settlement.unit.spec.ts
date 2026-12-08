@@ -64,4 +64,13 @@ describe("своя цена партнёра", () => {
     const m = money({ deferred: true, delivery_cost: 0, sale_pct: null, custom_deposit: true }, [{ qty: 1, returned_qty: 0, price: 9900, retail_price: 11000 }])
     expect([m.commission, m.due, m.deposit]).toEqual([0, 11000, 1100])
   })
+  it("доставка своей службой: входит в сумму к оплате, но не в комиссию и не в депозит", () => {
+    const it2 = [{ qty: 1, returned_qty: 0, price: 9900, retail_price: 11000 }]
+    const dep = money({ deferred: false, delivery_cost: 450, sale_pct: null, custom_deposit: true }, it2)
+    expect([dep.due, dep.deposit, dep.commission]).toEqual([11450, 1100, 0])
+    const sale = money({ deferred: false, delivery_cost: 450, sale_pct: 30, deposit_k: 2 }, [{ qty: 1, returned_qty: 0, price: 7000, retail_price: 10000 }])
+    expect([sale.due, sale.deposit]).toEqual([7450, 14000])
+    const plain = money({ deferred: false, delivery_cost: 450 }, it2)
+    expect([plain.due, plain.commission]).toEqual([11450, 1100])
+  })
 })

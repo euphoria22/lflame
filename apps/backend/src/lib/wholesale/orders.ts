@@ -31,7 +31,7 @@ export type OrderRow = {
   manager_note: string | null; total: number; units: number; ms_order_id: string | null; ms_updated: string | null
   ms_error: string | null; history: { at: string; who: string; text: string }[] | null; created_at: Date; updated_at: Date
   kind: "wholesale" | "dropship"; recipient: Record<string, unknown> | null; shipping: "own" | "cdek" | null; partner_ref: string | null
-  delivery_cost: number; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
+  delivery_cost: number; carrier?: string | null; track_number: string | null; cdek_uuid: string | null; paid_at: Date | null; due_at: Date | null
   returned_total: number; refunded_at: Date | null; deferred: boolean; from_site: boolean
   shipped_at: Date | null; settled_at: Date | null; sale_pct: number | null; deposit_k: number | null; imported: boolean; no_commission: boolean; fake?: boolean
   custom_pct?: number | null; custom_mode?: "commission" | "discount" | null; custom_deposit?: boolean
@@ -46,7 +46,7 @@ const adminUrl = (id: string) => `${(process.env.MEDUSA_BACKEND_URL || "http://l
 
 /** Подробное сообщение о заказе в Telegram: партнёр, условия, состав с ценами, суммы, получатель */
 export function orderMessage(
-  o: Pick<OrderRow, "number" | "kind" | "payment" | "comment" | "recipient" | "shipping" | "partner_ref" | "delivery_cost" | "deferred" | "from_site" | "sale_pct" | "deposit_k" | "no_commission"> & { id: string },
+  o: Pick<OrderRow, "number" | "kind" | "payment" | "comment" | "recipient" | "shipping" | "carrier" | "partner_ref" | "delivery_cost" | "deferred" | "from_site" | "sale_pct" | "deposit_k" | "no_commission"> & { id: string },
   items: { title: string; brand: string | null; size: string | null; qty: number; price: number; retail_price: number | null; returned_qty?: number }[],
   p: PartnerRow, extra: (string | null)[] = [],
 ) {
@@ -70,7 +70,7 @@ export function orderMessage(
     drop && (r.name || r.phone) ? `Получатель: ${[r.name, r.phone].filter(Boolean).map(esc).join(", ")}` : null,
     drop ? (o.shipping === "cdek"
       ? `СДЭК от магазина: ${esc(r.city ?? "")}, ${r.delivery === "door" ? esc(r.address ?? "") : `ПВЗ ${esc(r.pvz_address ?? r.pvz_code ?? "")}`}`
-      : "Отправка по накладной партнёра") : null,
+      : o.carrier ? `Отправляем: ${esc(o.carrier)}, доставка ${rub(o.delivery_cost)}` : "Отправка по накладной партнёра") : null,
     o.comment ? `Комментарий: ${esc(o.comment.slice(0, 500))}` : null,
     ...extra,
     `<a href="${adminUrl(o.id)}">Открыть в админке</a>`,
@@ -82,23 +82,23 @@ function dropMoneyLines(o: Pick<OrderRow, "deferred" | "delivery_cost" | "sale_p
   const m = orderMoney(o, items.map((i) => ({ ...i, returned_qty: i.returned_qty ?? 0 })))
   if (m.sale_pct !== null) {
     return [
-      `Распродажа −${m.sale_pct}%: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} ${rub(m.due)}${m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}`,
+      `Распродажа −${m.sale_pct}%: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} ${rub(m.due)}${m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}`,
       `Комиссии нет · депозит партнёра +${rub(m.deposit)} (× ${o.deposit_k ?? 2}) после отправки`,
     ]
   }
   if (o.custom_pct !== null && o.custom_pct !== undefined) {
     const how = o.custom_mode === "discount" ? `скидка ${o.custom_pct}% от нашей розницы` : `комиссия ${o.custom_pct}% от цены продажи`
     return [
-      `Своя цена партнёра (${how}): ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} ${rub(m.due)}${m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}`,
+      `Своя цена партнёра (${how}): ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} ${rub(m.due)}${m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}`,
       o.custom_deposit ? `Заработок партнёра ${rub(m.deposit)} — на депозит после отправки` : `Заработок партнёра: ${rub(m.commission)} (во взаимозачёт)`,
     ]
   }
   if (o.no_commission) {
-    return [`Без комиссии: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} полную цену ${rub(m.due)}${m.delivery ? ` (в т. ч. СДЭК ${rub(m.delivery)})` : ""}`]
+    return [`Без комиссии: ${o.deferred ? "партнёр должен во взаимозачёт" : "покупатель платит нам"} полную цену ${rub(m.due)}${m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}`]
   }
   return o.deferred
-    ? [`Партнёр должен во взаимозачёт: ${rub(m.due)}${m.delivery ? ` (его цена ${rub(m.drop)} + СДЭК ${rub(m.delivery)})` : " (его цена)"}`]
-    : [`Покупатель платит нам: ${rub(m.due)}${m.delivery ? ` (розница ${rub(m.retail)} + СДЭК ${rub(m.delivery)})` : " (розница)"}`, `Комиссия партнёру: ${rub(m.commission)} (во взаимозачёт)`]
+    ? [`Партнёр должен во взаимозачёт: ${rub(m.due)}${m.delivery ? ` (его цена ${rub(m.drop)} + доставка ${rub(m.delivery)})` : " (его цена)"}`]
+    : [`Покупатель платит нам: ${rub(m.due)}${m.delivery ? ` (розница ${rub(m.retail)} + доставка ${rub(m.delivery)})` : " (розница)"}`, `Комиссия партнёру: ${rub(m.commission)} (во взаимозачёт)`]
 }
 
 export async function orderWithItems(container: MedusaContainer, id: string): Promise<{ order: OrderRow; items: OrderItemRow[] } | null> {
@@ -325,7 +325,8 @@ export async function setNoCommission(container: MedusaContainer, id: string, no
  * Цена позиции у покупателя (retail_price) задаётся как есть, цена партнёра = цена покупателя − процент.
  * Дальше заказ считается как «своя цена» с комиссией: заработок партнёра = цена покупателя − его цена.
  */
-export async function setDropPricing(container: MedusaContainer, id: string, who: string, input: { pct: number; items: { id: string; retail: number }[] }) {
+export async function setDropPricing(container: MedusaContainer, id: string, who: string, input: { pct: number; mode?: "commission" | "discount"; items: { id: string; retail: number; base?: number }[] }) {
+  const mode = input.mode === "discount" ? "discount" : "commission"
   const cur = await orderWithItems(container, id)
   if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
   const { order, items } = cur
@@ -336,22 +337,56 @@ export async function setDropPricing(container: MedusaContainer, id: string, who
   const pct = Math.round(Number(input.pct) * 10) / 10
   if (!Number.isFinite(pct) || pct < 0 || pct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент партнёра — от 0 до 90")
   const want = new Map((input.items ?? []).map((i) => [i.id, Math.round(Number(i.retail) * 100) / 100]))
+  const bases = new Map((input.items ?? []).map((i) => [i.id, Math.round(Number(i.base) * 100) / 100]))
   const changes: string[] = []
   for (const it of items) {
     const retail = want.has(it.id) ? want.get(it.id)! : it.retail_price ?? it.price
     if (!Number.isFinite(retail) || retail <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: укажите цену для покупателя`)
-    const price = Math.round(retail * (1 - pct / 100) * 100) / 100
+    // Комиссия — процент от цены покупателя; скидка — цена партнёра = наша розница − процент, всё сверху — партнёру
+    const base = mode === "discount" ? bases.get(it.id) ?? NaN : retail
+    if (!Number.isFinite(base) || base <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: укажите нашу розницу`)
+    const price = Math.round(base * (1 - pct / 100) * 100) / 100
+    if (price > retail) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: цена для покупателя ${rub(retail)} ниже цены партнёра ${rub(price)}`)
     if (retail !== (it.retail_price ?? it.price) || price !== it.price) {
       await ws(container).updateWholesaleOrderItems({ id: it.id, retail_price: retail, price })
       changes.push(`${it.title}${it.size ? ` ${it.size}` : ""}: покупатель ${rub(retail)}, партнёр ${rub(price)}`)
     }
   }
-  if (!changes.length && order.custom_pct === pct && order.custom_mode === "commission" && !order.no_commission) return orderWithItems(container, id)
+  if (!changes.length && order.custom_pct === pct && order.custom_mode === mode && !order.no_commission) return orderWithItems(container, id)
   const fresh = (await orderWithItems(container, id))!.items
   await ws(container).updateWholesaleOrders({
-    id, ...totals(fresh), custom_pct: pct, custom_mode: "commission", no_commission: false,
-    history: note(order, who, [`Цена и процент партнёра изменены вручную: комиссия ${pct}%`, ...changes].join("; ")),
+    id, ...totals(fresh), custom_pct: pct, custom_mode: mode, no_commission: false,
+    history: note(order, who, [`Цена и процент партнёра изменены вручную: ${mode === "discount" ? `скидка ${pct}% от нашей розницы` : `комиссия ${pct}%`}`, ...changes].join("; ")),
   })
+  if (order.ms_order_id) await pushOrderToMs(container, id)
+  return orderWithItems(container, id)
+}
+
+/** Наша текущая розница по позициям заказа — для расчёта «скидкой от нашей розницы» */
+export async function ourRetail(container: MedusaContainer, id: string): Promise<Record<string, number | null>> {
+  const cur = await orderWithItems(container, id)
+  if (!cur) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const base = await loadWholesaleBase(container)
+  const byVariant = new Map(base.flatMap((p) => p.variants.map((v) => [v.id, v.retail] as const)))
+  return Object.fromEntries(cur.items.map((i) => [i.id, (i.variant_id && byVariant.get(i.variant_id)) || null]))
+}
+
+/**
+ * Дроп: отправка нашей службой (Почта России или другая) с ценой доставки вручную, или правка цены доставки СДЭК.
+ * Доставку платит покупатель/партнёр вместе с заказом; в комиссию и депозит партнёра она не входит.
+ * carrier = null — вернуть «накладная партнёра» (у СДЭК-заказа служба не меняется, только цена).
+ */
+export async function setDropDelivery(container: MedusaContainer, id: string, who: string, input: { carrier?: string | null; cost: number }) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  if (order.settled_at) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже во взаимозачёте")
+  if (order.status === "canceled") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ отменён")
+  const cost = Math.round(Number(input.cost) * 100) / 100
+  if (!Number.isFinite(cost) || cost < 0 || cost > 100000) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Укажите цену доставки")
+  const carrier = order.shipping === "cdek" ? null : input.carrier?.trim().slice(0, 60) || null
+  const what = order.shipping === "cdek" ? `Доставка СДЭК: ${rub(cost)}` : carrier ? `Отправка: ${carrier}, доставка ${rub(cost)}` : `Отправка по накладной партнёра${cost ? `, доставка ${rub(cost)}` : ""}`
+  await ws(container).updateWholesaleOrders({ id, carrier, delivery_cost: cost, history: note(order, who, what) })
   if (order.ms_order_id) await pushOrderToMs(container, id)
   return orderWithItems(container, id)
 }
