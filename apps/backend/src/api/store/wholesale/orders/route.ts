@@ -23,7 +23,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
       status_label: o.fake ? (o.status === "shipped" ? "Чек не подтверждён — ждём оплату" : "Отменён: чек не прошёл проверку") : (o.kind === "dropship" ? DROP_STATUS_LABEL : STATUS_LABEL)[o.status as keyof typeof STATUS_LABEL],
       ...(o.kind === "dropship" ? {
         drop: {
-          recipient: o.recipient, shipping: o.shipping, partner_ref: o.partner_ref, delivery_cost: o.delivery_cost,
+          recipient: o.recipient, shipping: o.shipping, carrier: o.carrier ?? null, partner_ref: o.partner_ref, delivery_cost: o.delivery_cost,
           track_number: o.track_number, track_url: trackUrl(o.track_number), paid_at: o.paid_at, due_at: o.due_at, has_label: labels.has(o.id),
           deferred: o.deferred, from_site: o.from_site, settled_at: o.settled_at,
           money: orderMoney(o as never, items.filter((i) => i.order_id === o.id) as never),

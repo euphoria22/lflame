@@ -37,7 +37,7 @@ export function DropSummary({ order, prepay }: { order: B2bOrder; prepay: boolea
           <p className="mt-2 text-[14px] leading-relaxed">
             {[r?.name, r?.phone].filter(Boolean).join(", ") || "—"}
             {r?.city && <><br />{r.city}{r.pvz_address ? `, ПВЗ: ${r.pvz_address}` : r.address ? `, ${r.address}` : ""}</>}
-            <br /><span className="text-muted">{d.shipping === "cdek" ? `СДЭК от магазина${d.delivery_cost ? ` · ${rub(d.delivery_cost)}` : ""}` : d.has_label ? "Ваша накладная — приложена" : "Ваша накладная — нужно приложить"}</span>
+            <br /><span className="text-muted">{d.shipping === "cdek" ? `СДЭК от магазина${d.delivery_cost ? ` · ${rub(d.delivery_cost)}` : ""}` : d.carrier ? `${d.carrier} от магазина${d.delivery_cost ? ` · ${rub(d.delivery_cost)}` : ""}` : d.has_label ? "Ваша накладная — приложена" : "Ваша накладная — нужно приложить"}</span>
             <br /><span className="text-muted">Чек об оплате — {order.receipts ? "приложен" : "нет"}</span>
           </p>
         </div>
@@ -46,7 +46,7 @@ export function DropSummary({ order, prepay }: { order: B2bOrder; prepay: boolea
           <dl className="mt-2 space-y-2">
             {m.sale_pct !== null && row("Распродажа", `−${m.sale_pct}%`)}
             {row(m.sale_pct !== null ? "Сумма со скидкой" : "Цена продажи", rub(m.retail))}
-            {m.delivery > 0 && row("Доставка СДЭК", rub(m.delivery))}
+            {m.delivery > 0 && row("Доставка", rub(m.delivery))}
             {row(d.deferred ? "Во взаимозачёт" : "Покупатель платит", rub(m.due), true)}
             {m.deposit > 0
               ? row(m.sale_pct !== null ? "На депозит после отправки" : "Ваш заработок — на депозит", `+${rub(m.deposit)}`)

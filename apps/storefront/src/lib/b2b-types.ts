@@ -15,7 +15,7 @@ export type B2bItem = {
 export type B2bProduct = B2bItem & { images: string[]; description: string | null; specs: string | null }
 export type B2bRecipient = { name: string; phone: string; email: string | null; delivery: "pvz" | "door"; city: string; city_code: number | null; pvz_code: string | null; pvz_address: string | null; address: string | null }
 export type B2bDropInfo = {
-  recipient: B2bRecipient | null; shipping: "own" | "cdek" | null; partner_ref: string | null; delivery_cost: number
+  recipient: B2bRecipient | null; shipping: "own" | "cdek" | null; carrier?: string | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; track_url: string | null; paid_at: string | null; due_at: string | null; has_label: boolean
   deferred: boolean; from_site: boolean; settled_at: string | null; money: B2bMoney
 }

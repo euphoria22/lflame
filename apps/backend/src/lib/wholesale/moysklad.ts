@@ -42,7 +42,7 @@ function description(o: OrderRow, p: PartnerRow, missing: OrderItemRow[], items:
       r.name || r.phone ? `Получатель: ${[r.name, r.phone, r.email].filter(Boolean).join(", ")}` : null,
       o.shipping === "cdek"
         ? `Доставка: СДЭК от магазина, ${r.city ?? ""}, ${r.delivery === "door" ? `адрес: ${r.address ?? ""}` : `ПВЗ ${r.pvz_code ?? ""} ${r.pvz_address ?? ""}`}; стоимость ${o.delivery_cost} ₽ — выставить партнёру`
-        : "Доставка: накладная партнёра (файл в админке сайта)",
+        : o.carrier ? `Доставка: ${o.carrier} от магазина; стоимость ${o.delivery_cost} ₽ — выставить партнёру` : "Доставка: накладная партнёра (файл в админке сайта)",
       "Без чека и фирменной упаковки LAFLAMME",
       o.comment ? `Комментарий партнёра: ${o.comment}` : null,
       returns(o, items),
