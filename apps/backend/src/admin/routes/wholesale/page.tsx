@@ -336,7 +336,7 @@ function DropPanel({ order, items, partner, label, busy, act }: {
   )
 }
 
-/** Цена для покупателя по позициям и процент партнёра — вручную */
+/** Цена для покупателя по позициям и процент партнёра — вручную: комиссия от цены продажи или скидка от нашей розницы */
 function DropPricing({ order, items, busy, act }: {
   order: Order; items: Item[]; busy: boolean
   act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
@@ -345,30 +345,61 @@ function DropPricing({ order, items, busy, act }: {
   const m = dropMoney(order, items)
   const curPct = order.custom_pct ?? (order.no_commission || !m.retail ? 0 : Math.round((m.commission / m.retail) * 1000) / 10)
   const [pct, setPct] = useState(String(curPct))
+  const [mode, setMode] = useState<"commission" | "discount">(order.custom_mode ?? "commission")
   const initRetail = () => Object.fromEntries(items.map((i) => [i.id, String(i.retail_price ?? i.price)]))
   const [retail, setRetail] = useState<Record<string, string>>(initRetail)
-  if (!open) return <button type="button" className="mt-1 block text-xs text-ui-fg-interactive" disabled={busy} onClick={() => { setPct(String(curPct)); setRetail(initRetail()); setOpen(true) }}>Изменить цену и процент партнёра</button>
+  const [base, setBase] = useState<Record<string, string>>({})
+  const start = async () => {
+    setPct(String(curPct)); setMode(order.custom_mode ?? "commission"); setRetail(initRetail()); setOpen(true)
+    // Наша розница: в заказе «скидкой» — из цены партнёра и процента, в обычном — розница позиции, иначе — текущая из каталога
+    const known: Record<string, string> = {}
+    for (const i of items) {
+      if (order.custom_mode === "discount" && order.custom_pct !== null && order.custom_pct < 100) known[i.id] = String(Math.round(i.price / (1 - order.custom_pct / 100)))
+      else if (order.custom_pct === null && i.retail_price) known[i.id] = String(i.retail_price)
+    }
+    setBase(known)
+    try {
+      const r = await api<{ base: Record<string, number | null> }>(`/admin/wholesale/orders/${order.id}/pricing`)
+      setBase((b) => ({ ...Object.fromEntries(Object.entries(r.base).filter(([, v]) => v).map(([k, v]) => [k, String(v)])), ...b }))
+    } catch { /* поле можно заполнить вручную */ }
+  }
+  if (!open) return <button type="button" className="mt-1 block text-xs text-ui-fg-interactive" disabled={busy} onClick={start}>Изменить цену и процент партнёра</button>
   const p = Number(pct.replace(",", "."))
   const okPct = Number.isFinite(p) && p >= 0 && p <= 90
-  const live = items.filter((i) => i.qty - (i.returned_qty ?? 0) > 0)
-  const sum = live.reduce((a, i) => a + (i.qty - (i.returned_qty ?? 0)) * (Number(retail[i.id]) || 0), 0)
-  const earn = okPct ? Math.round(sum * p) / 100 : 0
+  const q = (i: Item) => i.qty - (i.returned_qty ?? 0)
+  const sum = items.reduce((a, i) => a + q(i) * (Number(retail[i.id]) || 0), 0)
+  const ours = okPct ? items.reduce((a, i) => a + q(i) * Math.round((mode === "discount" ? Number(base[i.id]) || 0 : Number(retail[i.id]) || 0) * (1 - p / 100) * 100) / 100, 0) : 0
+  const okBase = mode === "commission" || items.every((i) => Number(base[i.id]) > 0)
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-md border border-ui-border-base p-3">
+      <div className="flex flex-col gap-1 text-xs">
+        <span className="text-ui-fg-subtle">Процент партнёра означает:</span>
+        <label className="flex items-center gap-2"><input type="radio" checked={mode === "commission"} onChange={() => setMode("commission")} />Его комиссию от цены продажи</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={mode === "discount"} onChange={() => setMode("discount")} />Скидку от нашей розницы — всё сверху до цены продажи партнёру</label>
+      </div>
       {items.map((i) => (
-        <label key={i.id} className="flex items-center gap-2 text-xs">
-          <span className="flex-1 truncate text-ui-fg-subtle">{i.title}{i.size ? `, ${i.size}` : ""} — цена для покупателя</span>
-          <Input size="small" className="w-28 text-right" value={retail[i.id] ?? ""} onChange={(e) => setRetail({ ...retail, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
-        </label>
+        <div key={i.id} className="flex flex-col gap-1 text-xs">
+          <span className="truncate text-ui-fg-subtle">{i.title}{i.size ? `, ${i.size}` : ""}</span>
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-ui-fg-muted">Цена для покупателя</span>
+            <Input size="small" className="w-28 text-right" value={retail[i.id] ?? ""} onChange={(e) => setRetail({ ...retail, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+          </div>
+          {mode === "discount" && (
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-ui-fg-muted">Наша розница</span>
+              <Input size="small" className="w-28 text-right" value={base[i.id] ?? ""} onChange={(e) => setBase({ ...base, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+            </div>
+          )}
+        </div>
       ))}
       <label className="flex items-center gap-2 text-xs">
-        <span className="flex-1 text-ui-fg-subtle">Процент партнёра, % от цены покупателя</span>
+        <span className="flex-1 text-ui-fg-subtle">{mode === "discount" ? "Скидка партнёра от нашей розницы, %" : "Комиссия партнёра от цены покупателя, %"}</span>
         <Input size="small" className="w-28 text-right" value={pct} onChange={(e) => setPct(e.target.value.replace(/[^\d.,]/g, ""))} />
       </label>
-      <Text size="xsmall" className="text-ui-fg-muted">Покупатель платит {rub(sum)}, партнёру {rub(earn)}, нам {rub(sum - earn)}</Text>
+      <Text size="xsmall" className={ours > sum ? "text-ui-fg-error" : "text-ui-fg-muted"}>Покупатель платит {rub(sum)}, нам {rub(ours)}, партнёру {rub(sum - ours)}</Text>
       <div className="flex justify-end gap-2">
         <Button size="small" variant="transparent" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
-        <Button size="small" variant="secondary" disabled={busy || !okPct || !sum} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/pricing`, { method: "POST", body: { pct: p, items: items.map((i) => ({ id: i.id, retail: Number(retail[i.id]) })) } }), "Цена и процент сохранены").then(() => setOpen(false))}>Сохранить</Button>
+        <Button size="small" variant="secondary" disabled={busy || !okPct || !sum || !okBase || ours > sum} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/pricing`, { method: "POST", body: { pct: p, mode, items: items.map((i) => ({ id: i.id, retail: Number(retail[i.id]), base: Number(base[i.id]) || undefined })) } }), "Цена и процент сохранены").then(() => setOpen(false))}>Сохранить</Button>
       </div>
     </div>
   )

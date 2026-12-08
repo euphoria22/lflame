@@ -325,7 +325,8 @@ export async function setNoCommission(container: MedusaContainer, id: string, no
  * Цена позиции у покупателя (retail_price) задаётся как есть, цена партнёра = цена покупателя − процент.
  * Дальше заказ считается как «своя цена» с комиссией: заработок партнёра = цена покупателя − его цена.
  */
-export async function setDropPricing(container: MedusaContainer, id: string, who: string, input: { pct: number; items: { id: string; retail: number }[] }) {
+export async function setDropPricing(container: MedusaContainer, id: string, who: string, input: { pct: number; mode?: "commission" | "discount"; items: { id: string; retail: number; base?: number }[] }) {
+  const mode = input.mode === "discount" ? "discount" : "commission"
   const cur = await orderWithItems(container, id)
   if (!cur || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
   const { order, items } = cur
@@ -336,24 +337,38 @@ export async function setDropPricing(container: MedusaContainer, id: string, who
   const pct = Math.round(Number(input.pct) * 10) / 10
   if (!Number.isFinite(pct) || pct < 0 || pct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент партнёра — от 0 до 90")
   const want = new Map((input.items ?? []).map((i) => [i.id, Math.round(Number(i.retail) * 100) / 100]))
+  const bases = new Map((input.items ?? []).map((i) => [i.id, Math.round(Number(i.base) * 100) / 100]))
   const changes: string[] = []
   for (const it of items) {
     const retail = want.has(it.id) ? want.get(it.id)! : it.retail_price ?? it.price
     if (!Number.isFinite(retail) || retail <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: укажите цену для покупателя`)
-    const price = Math.round(retail * (1 - pct / 100) * 100) / 100
+    // Комиссия — процент от цены покупателя; скидка — цена партнёра = наша розница − процент, всё сверху — партнёру
+    const base = mode === "discount" ? bases.get(it.id) ?? NaN : retail
+    if (!Number.isFinite(base) || base <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: укажите нашу розницу`)
+    const price = Math.round(base * (1 - pct / 100) * 100) / 100
+    if (price > retail) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${it.title}: цена для покупателя ${rub(retail)} ниже цены партнёра ${rub(price)}`)
     if (retail !== (it.retail_price ?? it.price) || price !== it.price) {
       await ws(container).updateWholesaleOrderItems({ id: it.id, retail_price: retail, price })
       changes.push(`${it.title}${it.size ? ` ${it.size}` : ""}: покупатель ${rub(retail)}, партнёр ${rub(price)}`)
     }
   }
-  if (!changes.length && order.custom_pct === pct && order.custom_mode === "commission" && !order.no_commission) return orderWithItems(container, id)
+  if (!changes.length && order.custom_pct === pct && order.custom_mode === mode && !order.no_commission) return orderWithItems(container, id)
   const fresh = (await orderWithItems(container, id))!.items
   await ws(container).updateWholesaleOrders({
-    id, ...totals(fresh), custom_pct: pct, custom_mode: "commission", no_commission: false,
-    history: note(order, who, [`Цена и процент партнёра изменены вручную: комиссия ${pct}%`, ...changes].join("; ")),
+    id, ...totals(fresh), custom_pct: pct, custom_mode: mode, no_commission: false,
+    history: note(order, who, [`Цена и процент партнёра изменены вручную: ${mode === "discount" ? `скидка ${pct}% от нашей розницы` : `комиссия ${pct}%`}`, ...changes].join("; ")),
   })
   if (order.ms_order_id) await pushOrderToMs(container, id)
   return orderWithItems(container, id)
+}
+
+/** Наша текущая розница по позициям заказа — для расчёта «скидкой от нашей розницы» */
+export async function ourRetail(container: MedusaContainer, id: string): Promise<Record<string, number | null>> {
+  const cur = await orderWithItems(container, id)
+  if (!cur) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const base = await loadWholesaleBase(container)
+  const byVariant = new Map(base.flatMap((p) => p.variants.map((v) => [v.id, v.retail] as const)))
+  return Object.fromEntries(cur.items.map((i) => [i.id, (i.variant_id && byVariant.get(i.variant_id)) || null]))
 }
 
 /** Дроп: номер отслеживания вручную (накладная партнёра или исправление) */
