@@ -69,4 +69,15 @@ describe("правило для предзаказа", () => {
     expect(pickRule(rules, "p2", null, null, "wholesale", false)).toBeNull()
     expect(pickRule(rules, "p2", null, null, "wholesale", true)?.value).toBe(5)
   })
+  it("дроп: правило «только предзаказ» (−15%) важнее общего дропа (−22%) у того же партнёра", () => {
+    const rules: PriceRule[] = [
+      { partner_id: "p1", brand: null, category: null, mode: "discount_retail", value: 22, scope: "dropship" },
+      { partner_id: "p1", brand: null, category: null, mode: "markup_cost", value: 25, scope: "wholesale" },
+      { partner_id: "p1", brand: null, category: null, mode: "discount_retail", value: 15, scope: "dropship", preorder: true },
+    ]
+    const cfg = { transfer_pct: 10, no_cost_discount_pct: 30, rounding: 10 }
+    const item = { retail: 12000, cost: 5000, brand: "cp-company", category: "hats" }
+    expect(wholesalePrice({ ...item, preorder: true }, "p1", rules, cfg, "dropship").cash).toBe(10200)
+    expect(wholesalePrice({ ...item, preorder: false }, "p1", rules, cfg, "dropship").cash).toBe(9360)
+  })
 })
