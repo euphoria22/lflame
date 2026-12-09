@@ -4,6 +4,11 @@ import { cacheLife, cacheTag } from "next/cache"
 import type { SortData } from "./sort/order"
 import type { CatalogItem, CatalogProduct, Taxonomy } from "./types"
 
+/** Кэш живёт сутки: свежими данные держат сбросы по событиям из Medusa и CMS и фоновое обновление раз в 10 минут.
+ * Короткий срок давал подлагивания: по его истечении очередной посетитель ждал загрузку данных заново */
+const DAY = 86400
+const WEEK = 7 * 86400
+
 /** Сколько дней товар считается новинкой. */
 // Новые поступления — новинки 45 дней, как и ручная галочка «Новинка» (её снимает Medusa, lib/catalog/new-flag.ts)
 const NEW_DAYS = 45
@@ -48,7 +53,7 @@ export class NotFoundError extends Error {}
 export async function getCatalog(): Promise<CatalogItem[]> {
   "use cache"
   cacheTag("catalog")
-  cacheLife({ stale: 60, revalidate: 300, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const { items } = await store<{ items: CatalogItem[] }>("/store/catalog/products")
   // Признак новинки считается здесь, внутри кэша: текущее время нельзя брать при статической сборке
   const now = Date.now()
@@ -68,7 +73,7 @@ export async function getCatalog(): Promise<CatalogItem[]> {
 export async function getSort(): Promise<SortData | null> {
   "use cache"
   cacheTag("catalog")
-  cacheLife({ stale: 60, revalidate: 300, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   try {
     return await store<SortData>("/store/catalog/sort")
   } catch {
@@ -79,7 +84,7 @@ export async function getSort(): Promise<SortData | null> {
 export async function getTaxonomy(): Promise<Taxonomy> {
   "use cache"
   cacheTag("catalog")
-  cacheLife({ stale: 60, revalidate: 300, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   return store<Taxonomy>("/store/catalog/taxonomy")
 }
 
@@ -87,7 +92,7 @@ export async function getTaxonomy(): Promise<Taxonomy> {
 export async function getProduct(handle: string): Promise<CatalogProduct | null> {
   "use cache"
   cacheTag("catalog", `product:${handle}`)
-  cacheLife({ stale: 60, revalidate: 300, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   try {
     const { product } = await store<{ product: CatalogProduct }>(`/store/catalog/products/${encodeURIComponent(handle)}`)
     return product
@@ -105,7 +110,7 @@ const ALL_ON: SiteFeatures = { blog: true, outlet: true, vk_reviews: true, b2b_a
 export async function getShopOptions(): Promise<ShopOptions> {
   "use cache"
   cacheTag("settings")
-  cacheLife({ stale: 300, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 300, revalidate: DAY, expire: WEEK })
   try {
     const o = await store<Partial<ShopOptions>>("/store/checkout/options")
     return { split_payment: Boolean(o.split_payment), split_merchant_id: o.split_merchant_id ?? null, payment_logos: o.payment_logos ?? [], affiliate: Boolean(o.affiliate), gift_cards: o.gift_cards !== false, features: { ...ALL_ON, ...(o.features ?? {}) } }
@@ -121,7 +126,7 @@ export type VkReviews = { total: number; items: VkReview[]; url: string }
 export async function getVkReviews(): Promise<VkReviews | null> {
   "use cache"
   cacheTag("reviews")
-  cacheLife({ stale: 300, revalidate: 3600, expire: 86400 })
+  cacheLife({ stale: 300, revalidate: DAY, expire: WEEK })
   try {
     return await store<VkReviews>("/store/reviews")
   } catch {

@@ -1,4 +1,4 @@
-import { cacheTag } from "next/cache"
+import { cacheLife, cacheTag } from "next/cache"
 import Image from "next/image"
 import Link from "next/link"
 
@@ -32,6 +32,8 @@ function MenuTile({ tile }: { tile: NavTile }) {
 export async function Header() {
   "use cache"
   cacheTag("catalog", "menu")
+  // Без своего срока шапка/подвал жили 15 минут, и по истечении посетитель ждал их сборку
+  cacheLife({ stale: 60, revalidate: 86400, expire: 7 * 86400 })
   return <HeaderView nav={await getNav()} />
 }
 

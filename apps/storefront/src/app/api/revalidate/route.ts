@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "crypto"
 import { revalidateTag } from "next/cache"
-import { NextRequest, NextResponse } from "next/server"
+import { after, NextRequest, NextResponse } from "next/server"
+
+import { getCatalog, getSort, getTaxonomy } from "@/lib/catalog"
 
 /** Сброс кэша витрины по событию из Medusa или CMS (ТЗ, п. 7.1). */
 export async function POST(req: NextRequest) {
@@ -19,6 +21,10 @@ export async function POST(req: NextRequest) {
   for (const tag of tags) {
     if (body.soft) revalidateTag(tag, "max")
     else revalidateTag(tag, { expire: 0 })
+  }
+  // Жёсткий сброс каталога: сразу загружаем свежий каталог сами, чтобы его не ждал первый посетитель (~5 с)
+  if (!body.soft && tags.includes("catalog")) {
+    after(async () => { await Promise.allSettled([getCatalog(), getSort(), getTaxonomy()]) })
   }
   return NextResponse.json({ ok: true, tags })
 }
