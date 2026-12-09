@@ -48,7 +48,7 @@ export async function partnerByEmail(container: MedusaContainer, email: string):
 /** Правила для расчёта цен партнёра: общие и его собственные */
 export async function rulesFor(container: MedusaContainer, partnerId: string): Promise<PriceRule[]> {
   const rows = await ws(container).listWholesalePriceRules({ $or: [{ partner_id: null }, { partner_id: partnerId }] } as never, { take: 5000 })
-  return rows.map((r) => ({ partner_id: r.partner_id, brand: r.brand, category: r.category, mode: r.mode as PriceRule["mode"], value: r.value, scope: (r.scope ?? null) as PriceRule["scope"] }))
+  return rows.map((r) => ({ partner_id: r.partner_id, brand: r.brand, category: r.category, mode: r.mode as PriceRule["mode"], value: r.value, scope: (r.scope ?? null) as PriceRule["scope"], preorder: Boolean(r.preorder) }))
 }
 
 /** Партнёр в оптовом кабинете — без служебных полей */
