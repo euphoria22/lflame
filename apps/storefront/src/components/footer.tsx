@@ -1,4 +1,4 @@
-import { cacheTag } from "next/cache"
+import { cacheLife, cacheTag } from "next/cache"
 import Link from "next/link"
 
 import { GENDERS, routes } from "@/lib/routes"
@@ -13,6 +13,8 @@ import { LogoWordmark } from "./logo"
 export async function Footer() {
   "use cache"
   cacheTag("catalog", "settings")
+  // Без своего срока шапка/подвал жили 15 минут, и по истечении посетитель ждал их сборку
+  cacheLife({ stale: 60, revalidate: 86400, expire: 7 * 86400 })
   const [nav, pay] = await Promise.all([getNav(), getShopOptions()])
   const year = new Date().getFullYear()
   // Строки повыше — по ссылкам удобно попадать пальцем

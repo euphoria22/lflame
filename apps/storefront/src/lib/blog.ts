@@ -1,6 +1,11 @@
 import "server-only"
 import { cacheLife, cacheTag } from "next/cache"
 
+/** Кэш живёт сутки: свежими данные держат сбросы по событиям из Medusa и CMS и фоновое обновление раз в 10 минут.
+ * Короткий срок давал подлагивания: по его истечении очередной посетитель ждал загрузку данных заново */
+const DAY = 86400
+const WEEK = 7 * 86400
+
 /**
  * Блог: статьи из CMS Payload (ТЗ, п. 1.3, 6.1). Кэш сбрасывается тегом "blog" при публикации в CMS.
  * Ошибки CMS не кэшируются; страницы при недоступной CMS показывают пустой список.
@@ -84,7 +89,7 @@ const PUBLISHED = "where[_status][equals]=published"
 export async function getPosts(): Promise<Post[]> {
   "use cache"
   cacheTag("blog")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const { docs } = await cms<{ docs: RawPost[] }>(`/posts?${PUBLISHED}&sort=-publishedAt&limit=200&depth=1&select[content]=false`)
   return docs.map((d) => toPost(d, "card"))
 }
@@ -92,7 +97,7 @@ export async function getPosts(): Promise<Post[]> {
 export async function getPost(slug: string): Promise<Post | null> {
   "use cache"
   cacheTag("blog", `blog:${slug}`)
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const { docs } = await cms<{ docs: RawPost[] }>(`/posts?${PUBLISHED}&where[slug][equals]=${encodeURIComponent(slug)}&limit=1&depth=2`)
   return docs[0] ? toPost(docs[0], "large") : null
 }
@@ -116,7 +121,7 @@ export type InfoPage = { title: string; slug: string; intro: string | null; cont
 export async function getInfoPage(slug: string): Promise<InfoPage | null> {
   "use cache"
   cacheTag("pages", `page:${slug}`)
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const { docs } = await cms<{ docs: (InfoPage & { seo?: InfoPage["seo"] | null })[] }>(`/pages?where[slug][equals]=${encodeURIComponent(slug)}&limit=1&depth=1`)
   const d = docs[0]
   return d ? { title: d.title, slug: d.slug, intro: d.intro ?? null, content: d.content ?? null, seo: { title: d.seo?.title ?? null, description: d.seo?.description ?? null } } : null
@@ -126,7 +131,7 @@ export async function getInfoPage(slug: string): Promise<InfoPage | null> {
 export async function listInfoPages(): Promise<string[]> {
   "use cache"
   cacheTag("pages")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const { docs } = await cms<{ docs: { slug: string }[] }>(`/pages?limit=100&depth=0&select[slug]=true`)
   return docs.map((d) => d.slug)
 }
@@ -138,7 +143,7 @@ export type Announcement = { theme: "dark" | "sale" | "light"; items: { text: st
 export async function getAnnouncement(): Promise<Announcement | null> {
   "use cache"
   cacheTag("announcement")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const g = await cms<{ enabled?: boolean; theme?: Announcement["theme"]; items?: { text: string; link?: string | null; linkLabel?: string | null }[] }>("/globals/announcement?depth=0")
   const items = (g.items ?? []).filter((i) => i.text?.trim()).map((i) => ({ text: i.text.trim(), link: i.link?.trim() || null, linkLabel: i.linkLabel?.trim() || null }))
   return g.enabled && items.length ? { theme: g.theme ?? "dark", items } : null
@@ -175,7 +180,7 @@ type RawHero = {
 export async function getHomeHero(): Promise<HomeHero | null> {
   "use cache"
   cacheTag("home")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const g = await cms<{ hero?: RawHero }>("/globals/home?depth=1")
   const h = g.hero
   const image = media(h?.image, "large")
@@ -212,7 +217,7 @@ type RawTile = { category?: string | null; label?: string | null; image?: RawMed
 export async function getMenuSettings(): Promise<MenuSettings> {
   "use cache"
   cacheTag("menu")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const g = await cms<{ men?: RawTile[] | null; women?: RawTile[] | null }>("/globals/menu?depth=1")
   const list = (x: RawTile[] | null | undefined) =>
     (x ?? []).filter((t) => t.category).slice(0, 3).map((t) => ({
@@ -256,7 +261,7 @@ const parseTable = (t: string) =>
 export async function getSizeCharts(): Promise<SizeChart[]> {
   "use cache"
   cacheTag("size-charts")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const d = await cms<{ docs: RawChart[] }>("/size-charts?limit=100&depth=1&sort=order")
   return d.docs.map((c) => ({
     title: c.title,
@@ -307,7 +312,7 @@ const num = (n: unknown) => (typeof n === "number" && n > 0 ? n : null)
 export async function getAbout(): Promise<AboutPage> {
   "use cache"
   cacheTag("about")
-  cacheLife({ stale: 60, revalidate: 600, expire: 86400 })
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   const g = await cms<RawAbout>("/globals/about?depth=1")
   return {
     hero: media(g.hero, "large"),
