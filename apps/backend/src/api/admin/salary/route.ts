@@ -10,7 +10,7 @@ import { currentMonth, linkOptions, loadSettings, saveSettings, whoAmI } from ".
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const who = await whoAmI(req.scope, actorOf(req))
   const base = {
-    owner: who.owner, can_claim: who.can_claim, employee: who.employee ? { id: who.employee.id, name: who.employee.name, role: who.employee.role } : null,
+    me: who.user_id, owner: who.owner, can_claim: who.can_claim, employee: who.employee ? { id: who.employee.id, name: who.employee.name, role: who.employee.role } : null,
     month: currentMonth(), roles: ROLE_LABEL, sale_types: SALE_TYPE_LABEL,
   }
   if (!who.owner) { res.json(base); return }

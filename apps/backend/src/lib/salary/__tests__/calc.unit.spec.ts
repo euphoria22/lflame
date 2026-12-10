@@ -1,4 +1,5 @@
 import { calcMonth, defaultSettings, emptyMonth, emptySales, Employee, fullKpi, kpiPct, MonthInput, Sales, Settings } from "../calc"
+import { monthRange } from "../ms-sales"
 
 const seller = (id: string, extra: Partial<Employee> = {}): Employee =>
   ({ id, name: id, role: "seller", rate: 1500, salary: 0, kpi_max: 5000, active: true, start_date: "2025-01-01", ...extra })
@@ -96,7 +97,7 @@ describe("зарплаты: расчёт месяца (ТЗ, п. 9.1)", () => {
   })
 })
 
-import { monthRange } from "../ms-sales"
+
 describe("зарплаты: границы месяца по Омску во времени МС", () => {
   it("1-е число 00:00 по Омску = 21:00 по Москве накануне", () => {
     expect(monthRange("2026-12")).toEqual({ from: "2026-11-30 21:00:00", to: "2026-12-31 21:00:00" })
