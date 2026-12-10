@@ -221,6 +221,10 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
         sales.preorder.items += sign * p.quantity
         sales.preorder.revenue += sign * sum
         sales.preorder.cost += sign * cost
+        const pp = ((sales.preorder_products ??= {})[info.product] ??= { name: info.name, brand: info.brand, qty: 0, revenue: 0, cost: 0 })
+        pp.qty += sign * p.quantity
+        pp.revenue += sign * sum
+        pp.cost += sign * cost
       }
     }
     if (!docSum) return
@@ -287,6 +291,7 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 5000))
   for (const c of Object.keys(sales.channels)) sales.channels[c] = r(sales.channels[c])
   sales.services = r(sales.services ?? 0)
+  for (const v of Object.values(sales.preorder_products ?? {})) { v.revenue = r(v.revenue); v.cost = r(v.cost) }
   for (const b of Object.keys(sales.brand_cost ?? {})) sales.brand_cost![b] = r(sales.brand_cost![b])
   sales.no_cost_products = Object.fromEntries(Object.entries(noCost)
     .map(([k, v]) => [k, { ...v, revenue: r(v.revenue) }] as const)
