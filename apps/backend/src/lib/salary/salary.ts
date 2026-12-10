@@ -4,7 +4,7 @@ import { SALARY_MODULE } from "../../modules/salary"
 import SalaryModuleService from "../../modules/salary/service"
 import { daysInMonth, hoursOf, fullHours, loadShifts, omskNow, spanHours } from "../shifts/shifts"
 import {
-  BrandTask, calcMonth, Deduction, DEDUCTION_LABEL, DeductionKind, defaultSettings, emptyMonth, Employee, Extra, fullKpi, KpiItem, Mark,
+  BrandTask, calcMonth, Deduction, isNewSeller, DEDUCTION_LABEL, DeductionKind, defaultSettings, emptyMonth, Employee, Extra, fullKpi, KpiItem, Mark,
   MonthInput, MonthResult, PAY_PART_LABEL, PayoutRule, PayPart, Role, ROLE_LABEL, Sales, SALE_TYPES, SaleType, scaleSales, Settings, Shifts,
 } from "./calc"
 import { addMonths, loadMonthSales } from "./ms-sales"
@@ -341,7 +341,17 @@ export async function myReport(c: MedusaContainer, emp: Employee, month: string)
   const mine = (res: MonthResult) => (res.deductions ?? []).filter((d) => d.employee_id === emp.id).map((d) => ({ kind: d.kind, title: d.title, amount: d.amount }))
   const items = s.kpi[emp.role === "backoffice" ? "backoffice" : "seller"]
   const kpiView = (emp.role === "seller" || emp.role === "backoffice") ? items.map((i) => ({ title: i.title, weight: i.weight, hint: i.hint ?? "", mark: m.kpi[emp.id]?.[i.id] ?? null })) : []
-  const base = { month, employee: { name: emp.name, role: emp.role, rate: emp.rate, salary: emp.salary, kpi_max: emp.kpi_max }, kpi_items: kpiView }
+  // Правила для блока «Как считается» — только общие ставки и свои условия, без чужих сумм
+  const rules = {
+    pot_pct: s.pot_pct,
+    new_seller_months: s.new_seller_months,
+    new_seller_pct: s.new_seller_pct,
+    is_new: isNewSeller(s, emp, month),
+    plan_over_only: m.plan.over_only,
+    plan_bonus_pct: m.plan.bonus_pct,
+    payouts: (s.payouts?.[emp.role] ?? []).map((r) => ({ label: r.label, what: r.parts.map((p) => PAY_PART_LABEL[p]).join(", ") })),
+  }
+  const base = { month, employee: { name: emp.name, role: emp.role, rate: emp.rate, salary: emp.salary, kpi_max: emp.kpi_max }, kpi_items: kpiView, rules }
 
   if (m.closed) {
     const res = m.closed.result

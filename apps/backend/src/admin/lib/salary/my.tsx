@@ -11,9 +11,20 @@ type My = {
   row: Row | null
   pot: { total: number; plan: { amount: number; actual: number; done: boolean; bonus: number }; tasks: TaskResult[]; avg_items: number }
   forecast: Row | null
+  rules: Rules
   deductions: { kind: DeductionKind; title: string; amount: number }[]
   today: string | null
   fetched_at?: string
+}
+
+type Rules = {
+  pot_pct: { own: number; partner: number; wholesale: number }
+  new_seller_months: number
+  new_seller_pct: number
+  is_new: boolean
+  plan_over_only: boolean
+  plan_bonus_pct: number
+  payouts: { label: string; what: string }[]
 }
 
 const MARK: Record<string, string> = { "100": "выполнено", "50": "частично", "0": "не выполнено" }
@@ -62,11 +73,11 @@ export function MySalary({ current }: { current: string }) {
             <div className="px-6 py-3">
               {data.row ? (
                 <>
-                  {data.row.shift_pay > 0 && <Line label={`Ставка: ${num(data.row.shifts)} смен × ${rub(data.employee.rate)}`} value={rub(data.row.shift_pay)} />}
+                  {data.row.shift_pay > 0 && <Line label={`Оклад за смены: ${num(data.row.shifts)} × ${rub(data.employee.rate)}`} value={rub(data.row.shift_pay)} hint="неполная смена — доля обычной: 6 часов из 9 = 0,67 смены" />}
                   {data.row.salary > 0 && <Line label="Оклад" value={rub(data.row.salary)} />}
-                  {seller && <Line label="Доля котла" value={rub(data.row.pot_share)} />}
+                  {seller && <Line label="Процент (доля котла)" value={rub(data.row.pot_share)} hint="котёл × ваши смены ÷ смены всех продавцов за месяц" />}
                   {data.row.new_cut > 0 && <Line label="Новый продавец: в первые месяцы — половина доли" value={`−${rub(data.row.new_cut)}`} muted />}
-                  {data.kpi_items.length > 0 && <Line label={`KPI: ${num(data.row.kpi_pct)} % от ${rub(data.employee.kpi_max)}`} value={data.row.kpi_set ? rub(data.row.kpi) : "владелец проставит до 5-го числа"} />}
+                  {data.kpi_items.length > 0 && <Line label={`KPI: ${num(data.row.kpi_pct)} % от ${rub(data.employee.kpi_max)}`} value={data.row.kpi_set ? rub(data.row.kpi) : "владелец проставит до 5-го числа"} hint="сумма весов пунктов с учётом отметок 100 / 50 / 0 %" />}
                   {data.row.extras > 0 && <Line label="Разовые выплаты" value={rub(data.row.extras)} />}
                   <div className="mt-2 border-t border-ui-border-base pt-2">
                     <Line label={<b>Заработано</b>} value={<b>{rub(data.row.total)}</b>} />
@@ -79,7 +90,10 @@ export function MySalary({ current }: { current: string }) {
                   )}
                   <div className="mt-2 border-t border-ui-border-base pt-2">
                     <Line label={<b>К выплате</b>} value={<b>{rub(data.row.net)}</b>} />
-                    {data.row.payouts.map((p) => <Line key={p.label} label={p.what ? `${p.label} — ${p.what}` : p.label} value={rub(p.amount)} muted />)}
+                    {data.row.payouts.map((p) => {
+                      const what = p.what || data.rules?.payouts.find((x) => x.label === p.label)?.what
+                      return <Line key={p.label} label={what ? `${p.label} — ${what}` : p.label} value={rub(p.amount)} muted />
+                    })}
                   </div>
                 </>
               ) : <Text size="small" className="text-ui-fg-subtle">В этом месяце начислений нет.</Text>}
@@ -118,6 +132,8 @@ export function MySalary({ current }: { current: string }) {
               </div>
             </Container>
           )}
+
+          <HowItWorks data={data} />
 
           {month === current && (data.employee.role === "seller" || data.employee.role === "sub" || data.employee.role === "photo") && <Calculator role={data.employee.role} />}
         </>
@@ -165,6 +181,73 @@ function Calculator({ role }: { role: Role }) {
           <Line label={<b>Зарплата</b>} value={<b>{rub(res.row.total)}</b>} />
         </div>
       )}
+    </Container>
+  )
+}
+
+const pct = (n: number) => `${num(n)} %`
+
+/** «Как считается зарплата»: правила своей должности словами, с цифрами из текущих настроек (ТЗ, п. 9.1) */
+function HowItWorks({ data }: { data: My }) {
+  const { employee: e, rules: r } = data
+  if (!r) return null
+  const P = ({ children }: { children: React.ReactNode }) => <Text size="small" className="text-ui-fg-subtle">{children}</Text>
+  const H = ({ children }: { children: React.ReactNode }) => <Text size="small" weight="plus" className="mt-3">{children}</Text>
+  return (
+    <Container className="divide-y p-0">
+      <div className="px-6 py-4">
+        <Heading level="h2">Как считается зарплата</Heading>
+        <Text size="small" className="text-ui-fg-subtle">Все суммы — «на руки». Цифры ниже — действующие сейчас.</Text>
+      </div>
+      <div className="flex flex-col gap-1 px-6 py-4">
+        {e.role === "seller" && (
+          <>
+            <P>Зарплата продавца = оклад за смены + процент (доля общего котла) + KPI. Условия у всех продавцов одинаковые, разница — только в числе смен и результате.</P>
+            <H>Оклад за смены</H>
+            <P>{rub(e.rate)} за каждую смену из графика «Смены». Неполная смена считается долей обычной. Дополнительный выход (инвентаризация, приёмка в выходной) — как обычная смена.</P>
+            <H>Процент — общий котёл продавцов</H>
+            <P>В котёл идёт {pct(r.pot_pct.own)} со своих продаж (магазин и сайт), {pct(r.pot_pct.partner)} с партнёрских и маркетплейсов, {pct(r.pot_pct.wholesale)} с опта. Продажи берутся из МойСклада за вычетом возвратов.</P>
+            <P>Котёл делится по сменам: ваша доля = котёл × ваши смены ÷ смены всех продавцов за месяц. Чем больше продаёт магазин — тем больше котёл у всех.</P>
+            <P>Если выполнен план своих продаж месяца, в котёл добавляется ещё {r.plan_bonus_pct ? pct(r.plan_bonus_pct) : "надбавка"} {r.plan_over_only ? "с суммы сверх плана" : "со всех своих продаж"}. За выполненные задачи по брендам — дополнительная сумма в котёл. План и задачи — в блоке «План и задачи месяца».</P>
+            {r.new_seller_months > 0 && (
+              <P>Новый продавец первые {r.new_seller_months} мес. получает {pct(r.new_seller_pct)} своей доли котла, остальное достаётся другим продавцам.{r.is_new ? " Это правило сейчас действует для вас." : ""}</P>
+            )}
+            <H>KPI — до {rub(e.kpi_max)}</H>
+            <P>Владелец оценивает каждый пункт до 5-го числа следующего месяца: выполнено — 100 %, частично — 50 %, нет — 0 %. Пункты и их вес — в блоке «KPI». Штрафов нет: ошибки снижают KPI.</P>
+          </>
+        )}
+        {e.role === "backoffice" && (
+          <>
+            <P>Зарплата = оклад + KPI. Оклад не зависит от оборота магазина.</P>
+            <H>Оклад — {rub(e.salary)} в месяц</H>
+            <H>KPI — до {rub(e.kpi_max)}</H>
+            <P>Владелец оценивает каждый пункт до 5-го числа следующего месяца: выполнено — 100 %, частично — 50 %, нет — 0 %. Пункты и их вес — в блоке «KPI».</P>
+            <H>Пиковая нагрузка</H>
+            <P>Отдельная фиксированная доплата, согласуется заранее на месяц или период. Появится в расчёте строкой «Разовые выплаты».</P>
+          </>
+        )}
+        {(e.role === "photo" || e.role === "sub") && (
+          <>
+            <P>{rub(e.rate)} за каждую смену из графика «Смены». Неполная смена считается долей обычной.{e.role === "sub" ? " Подменный продавец получает только оплату смен, без котла и KPI." : ""}</P>
+          </>
+        )}
+        {e.role === "onetime" && <P>Сумма за подключение согласуется заранее и вносится владельцем в расчёт месяца.</P>}
+
+        <H>Когда выплачивается</H>
+        {r.payouts.map((p) => <P key={p.label}>• {p.label} — {p.what}</P>)}
+        <P>Даты — следующего месяца за отработанный, если не указано иное.</P>
+
+        <H>Удержания</H>
+        <P>Это не штрафы, а возмещение: кража или недостача, ошибка в отправке (не тот товар или размер — обратная доставка), вещь в счёт зарплаты. Удержание снимается с последней выплаты месяца; если её не хватает — с предыдущих, остаток переносится на следующий месяц.</P>
+        {e.role === "seller" && (
+          <>
+            <H>Возвраты</H>
+            <P>Возврат уменьшает продажи того месяца, в котором вещь была продана. Если месяц уже закрыт и выплачен, а возврат пришёл позже, котёл пересчитывается, и разница удерживается из зарплаты следующего месяца строкой «Перерасчёт по возвратам».</P>
+          </>
+        )}
+        <H>Прогноз</H>
+        <P>Прогноз на месяц — если магазин продолжит продавать в том же темпе, вы отработаете все смены по графику и KPI будет 100 %. Это ориентир, а не обещание.</P>
+      </div>
     </Container>
   )
 }

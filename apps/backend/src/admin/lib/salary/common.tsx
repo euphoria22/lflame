@@ -56,10 +56,13 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
   )
 }
 
-export function Line({ label, value, muted }: { label: ReactNode; value: ReactNode; muted?: boolean }) {
+export function Line({ label, value, muted, hint }: { label: ReactNode; value: ReactNode; muted?: boolean; hint?: ReactNode }) {
   return (
     <div className={`flex items-baseline justify-between gap-4 py-1 ${muted ? "text-ui-fg-subtle" : ""}`}>
-      <Text size="small">{label}</Text>
+      <div>
+        <Text size="small">{label}</Text>
+        {hint ? <Text size="xsmall" className="text-ui-fg-muted">{hint}</Text> : null}
+      </div>
       <Text size="small" className="tabular-nums">{value}</Text>
     </div>
   )
