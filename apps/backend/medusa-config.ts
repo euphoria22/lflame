@@ -135,6 +135,7 @@ module.exports = defineConfig({
     { resolve: "./src/modules/gift-card" },
     { resolve: "./src/modules/sort" },
     { resolve: "./src/modules/site-stats" },
+    { resolve: "./src/modules/salary" },
     { resolve: "./src/modules/wholesale" },
     { resolve: "./src/modules/affiliate" },
     { resolve: "./src/modules/merch" },
