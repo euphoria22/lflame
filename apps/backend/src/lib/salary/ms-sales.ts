@@ -9,7 +9,10 @@ import { emptySales, Sales, SaleType, Settings, typeOfChannel } from "./calc"
 
 /**
  * Продажи за месяц из МоегоСклада для расчёта зарплат (ТЗ, п. 9.1). Только чтение.
- * Отгрузки и розничные чеки — по дате документа, минус возвраты, оформленные в этом месяце.
+ * Отгрузки и розничные чеки — по дате документа. Возврат относится к месяцу продажи (10.12.2026):
+ * - возврат продажи этого месяца — в этот месяц, даже если оформлен в следующем;
+ * - возврат продажи прошлого месяца — к прошлому месяцу (если тот закрыт — перерасчёт удержанием, salary.ts);
+ * - возврат более старой продажи или без ссылки на продажу — в месяц оформления.
  * Месяц — по Омску (UTC+6); МС принимает и отдаёт время по Москве (UTC+3).
  * Услуги (доставка) в продажи не входят.
  */
@@ -22,20 +25,39 @@ type Position = {
   assortment?: { meta: Meta; name?: string; product?: { meta: Meta } }
 }
 type Doc = {
+  moment?: string
   salesChannel?: { meta: Meta }
-  demand?: { salesChannel?: { meta: Meta } }
+  demand?: { moment?: string; salesChannel?: { meta: Meta } }
   positions?: { rows?: Position[]; meta?: { size: number; href: string } }
 }
 
 const SOURCES: { entity: string; sign: 1 | -1; expand: string }[] = [
   { entity: "retaildemand", sign: 1, expand: "positions.assortment" },
   { entity: "demand", sign: 1, expand: "positions.assortment" },
-  { entity: "retailsalesreturn", sign: -1, expand: "positions.assortment" },
-  // Канал возврата — из его отгрузки, если у самого возврата канал не указан
+  // Продажа возврата (demand) — для месяца продажи и канала, если у самого возврата канал не указан
+  { entity: "retailsalesreturn", sign: -1, expand: "positions.assortment,demand" },
   { entity: "salesreturn", sign: -1, expand: "positions.assortment,demand" },
 ]
 
 /** Границы месяца по Омску во времени МС (Москва): 1-е число 00:00 по Омску = последний день прошлого месяца 21:00 по Москве */
+/** Месяц по Омску для времени МС («2026-11-30 22:00:00.000» по Москве → «2026-12») */
+export function msMonth(moment: string): string {
+  return new Date(Date.parse(`${moment.slice(0, 19).replace(" ", "T")}+03:00`) + 6 * 3600_000).toISOString().slice(0, 7)
+}
+
+export const addMonths = (month: string, n: number) => {
+  const [y, m] = month.split("-").map(Number)
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7)
+}
+
+/** К какому месяцу относится возврат (правила — в начале файла) */
+export function returnMonth(returnedAt: string, soldAt: string | undefined): string {
+  const r = msMonth(returnedAt)
+  if (!soldAt) return r
+  const sold = msMonth(soldAt)
+  return sold >= addMonths(r, -1) && sold <= r ? sold : r
+}
+
 export function monthRange(month: string): { from: string; to: string } {
   const [y, m] = month.split("-").map(Number)
   const fmt = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ")
@@ -114,11 +136,14 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
 
   for (const src of SOURCES) {
     // С раскрытием позиций МС отдаёт не больше 100 документов за запрос
+    // Возвраты — оформленные в этом и следующем месяце: возврат продажи этого месяца в следующем тоже наш
+    const till = src.sign < 0 ? monthRange(addMonths(month, 1)).to : to
     for (let offset = 0; ; offset += 100) {
       const page = await ms.api.get<{ rows: Doc[]; meta: { size: number } }>(`entity/${src.entity}`, {
-        filter: `moment>=${from};moment<${to};applicable=true`, expand: src.expand, limit: 100, offset,
+        filter: `moment>=${from};moment<${till};applicable=true`, expand: src.expand, limit: 100, offset,
       })
       for (const doc of page.rows) {
+        if (src.sign < 0 && doc.moment && returnMonth(doc.moment, doc.demand?.moment) !== month) continue
         let rows = doc.positions?.rows ?? []
         // В документе больше позиций, чем вернулось раскрытыми, — догружаем все
         if (doc.positions?.meta && doc.positions.meta.size > rows.length) {

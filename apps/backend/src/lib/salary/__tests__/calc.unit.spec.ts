@@ -1,5 +1,5 @@
 import { calcMonth, defaultSettings, emptyMonth, emptySales, Employee, fullKpi, kpiPct, MonthInput, Sales, Settings } from "../calc"
-import { monthRange } from "../ms-sales"
+import { monthRange, msMonth, returnMonth } from "../ms-sales"
 
 const seller = (id: string, extra: Partial<Employee> = {}): Employee =>
   ({ id, name: id, role: "seller", rate: 1500, salary: 0, kpi_max: 5000, active: true, start_date: "2025-01-01", ...extra })
@@ -30,11 +30,11 @@ describe("зарплаты: расчёт месяца (ТЗ, п. 9.1)", () => {
     expect(ivan.shift_pay).toBe(22_500)
     expect(ivan.kpi).toBe(5000)
     expect(ivan.total).toBe(102_500)
-    expect(ivan.advance).toBe(12_000)
-    expect(ivan.to_pay).toBe(90_500)
+    // 30-го–3-го — смены, 14-го — KPI, 21-го — процент
+    expect(ivan.payouts.map((p) => p.amount)).toEqual([22_500, 5000, 75_000])
     const dan = r.rows.find((x) => x.employee_id === "dan")!
     expect(dan.total).toBe(70_000)
-    expect(dan.advance).toBe(20_000)
+    expect(dan.payouts.map((p) => p.amount)).toEqual([40_000, 30_000])
   })
 
   it("план: надбавка на все свои продажи или только на превышение", () => {
@@ -78,7 +78,7 @@ describe("зарплаты: расчёт месяца (ТЗ, п. 9.1)", () => {
     s.employees.push({ id: "sub", name: "Подмена", role: "sub", rate: 1500, salary: 0, kpi_max: 5000, active: true })
     const r = calcMonth(s, "2026-12", { ...m, kpi: fullKpi(s) }, sales, { ivan: { month: 10, first_half: 5 }, sub: { month: 4, first_half: 4 }, liza: { month: 3, first_half: 1 } })
     expect(r.rows.find((x) => x.employee_id === "sub")).toMatchObject({ pot_share: 0, kpi: 0, total: 6000 })
-    expect(r.rows.find((x) => x.employee_id === "liza")).toMatchObject({ total: 7500, advance: 2500 })
+    expect(r.rows.find((x) => x.employee_id === "liza")).toMatchObject({ total: 7500, payouts: [{ amount: 2500 }, { amount: 5000 }] })
     expect(r.rows.find((x) => x.employee_id === "ivan")!.pot_share).toBe(100_000)
   })
 
@@ -97,6 +97,39 @@ describe("зарплаты: расчёт месяца (ТЗ, п. 9.1)", () => {
   })
 })
 
+
+describe("зарплаты: удержания", () => {
+  it("удержание снимается с последней выплаты, не хватило — с предыдущих, остаток — на следующий месяц", () => {
+    const { s, m, sales } = setup()
+    m.deductions = [{ id: "d", employee_id: "liza", kind: "goods", title: "Куртка в счёт зарплаты", amount: 6000 }]
+    const r = calcMonth(s, "2026-12", m, sales, { liza: { month: 3, first_half: 1 } })
+    expect(r.rows.find((x) => x.employee_id === "liza")).toMatchObject({ total: 7500, deductions: 6000, net: 1500, carry: 0, payouts: [{ amount: 1500 }, { amount: 0 }] })
+    m.deductions[0].amount = 9000
+    expect(calcMonth(s, "2026-12", m, sales, { liza: { month: 3, first_half: 1 } }).rows.find((x) => x.employee_id === "liza"))
+      .toMatchObject({ deductions: 7500, net: 0, carry: 1500 })
+  })
+
+  it("автоматические удержания (перерасчёт) складываются с внесёнными", () => {
+    const { s, m, sales } = setup()
+    const auto = [{ id: "r", employee_id: "dan", kind: "recalc" as const, title: "Перерасчёт", amount: 1000 }]
+    m.deductions = [{ id: "d", employee_id: "dan", kind: "damage", title: "Обратная доставка", amount: 500 }]
+    const r = calcMonth(s, "2026-12", m, sales, {}, auto)
+    expect(r.rows.find((x) => x.employee_id === "dan")).toMatchObject({ total: 40_000, deductions: 1500, net: 38_500 })
+    expect(r.deductions).toHaveLength(2)
+    expect(r.fot).toBe(r.rows.reduce((a, x) => a + x.total, 0))
+  })
+})
+
+describe("зарплаты: месяц возврата", () => {
+  it("возврат относится к месяцу продажи, если продажа в этом или прошлом месяце", () => {
+    expect(returnMonth("2026-12-05 12:00:00.000", "2026-11-20 12:00:00.000")).toBe("2026-11")
+    expect(returnMonth("2026-12-05 12:00:00.000", "2026-12-01 12:00:00.000")).toBe("2026-12")
+    expect(returnMonth("2026-12-05 12:00:00.000", "2026-10-20 12:00:00.000")).toBe("2026-12")
+    expect(returnMonth("2026-12-05 12:00:00.000", undefined)).toBe("2026-12")
+    // 30 ноября 22:00 по Москве — уже 1 декабря по Омску
+    expect(msMonth("2026-11-30 22:00:00.000")).toBe("2026-12")
+  })
+})
 
 describe("зарплаты: границы месяца по Омску во времени МС", () => {
   it("1-е число 00:00 по Омску = 21:00 по Москве накануне", () => {

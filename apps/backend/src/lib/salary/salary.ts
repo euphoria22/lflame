@@ -4,10 +4,10 @@ import { SALARY_MODULE } from "../../modules/salary"
 import SalaryModuleService from "../../modules/salary/service"
 import { daysInMonth, hoursOf, fullHours, loadShifts, omskNow, spanHours } from "../shifts/shifts"
 import {
-  BrandTask, calcMonth, defaultSettings, emptyMonth, Employee, Extra, fullKpi, KpiItem, Mark, MonthInput, MonthResult,
-  Role, ROLE_LABEL, Sales, SALE_TYPES, SaleType, scaleSales, Settings, Shifts,
+  BrandTask, calcMonth, Deduction, DEDUCTION_LABEL, DeductionKind, defaultSettings, emptyMonth, Employee, Extra, fullKpi, KpiItem, Mark,
+  MonthInput, MonthResult, PAY_PART_LABEL, PayoutRule, PayPart, Role, ROLE_LABEL, Sales, SALE_TYPES, SaleType, scaleSales, Settings, Shifts,
 } from "./calc"
-import { loadMonthSales } from "./ms-sales"
+import { addMonths, loadMonthSales } from "./ms-sales"
 
 /**
  * Раздел «Зарплаты» (ТЗ, п. 9.1): настройки, месяц, продажи из МС, смены — и сборка расчёта.
@@ -15,7 +15,8 @@ import { loadMonthSales } from "./ms-sales"
  */
 
 export type MonthDoc = MonthInput & {
-  closed?: { at: string; by: string; result: MonthResult; sales: Sales }
+  /** Зафиксированный расчёт: суммы, продажи и настройки на момент закрытия (для перерасчёта по возвратам) */
+  closed?: { at: string; by: string; result: MonthResult; sales: Sales; settings?: Settings }
 }
 type SalesDoc = { fetched_at: string; sales: Sales }
 
@@ -32,7 +33,7 @@ export function assertMonth(m: string) {
 export async function loadSettings(c: MedusaContainer): Promise<Settings> {
   const raw = await svc(c).getDoc<Partial<Settings>>("settings")
   const d = defaultSettings()
-  return raw ? { ...d, ...raw, pot_pct: { ...d.pot_pct, ...raw.pot_pct }, kpi: { ...d.kpi, ...raw.kpi } } : d
+  return raw ? { ...d, ...raw, pot_pct: { ...d.pot_pct, ...raw.pot_pct }, kpi: { ...d.kpi, ...raw.kpi }, payouts: { ...d.payouts, ...raw.payouts } } : d
 }
 
 export async function loadMonth(c: MedusaContainer, month: string): Promise<MonthDoc> {
@@ -130,7 +131,26 @@ export async function saveSettings(c: MedusaContainer, patch: Partial<Settings>)
   if (patch.kpi) next.kpi = { seller: cleanKpi(patch.kpi.seller ?? cur.kpi.seller, "продавцы"), backoffice: cleanKpi(patch.kpi.backoffice ?? cur.kpi.backoffice, "бэк-офис") }
   if (patch.new_seller_months !== undefined) next.new_seller_months = Math.max(0, Math.min(24, Math.round(Number(patch.new_seller_months) || 0)))
   if (patch.new_seller_pct !== undefined) next.new_seller_pct = pct(patch.new_seller_pct, "Доля нового продавца")
-  if (patch.salary_advance_pct !== undefined) next.salary_advance_pct = pct(patch.salary_advance_pct, "Аванс по окладу")
+  if (patch.payouts) {
+    const parts = Object.keys(PAY_PART_LABEL) as PayPart[]
+    next.payouts = { ...cur.payouts }
+    for (const role of ROLES) {
+      const rules = patch.payouts[role]
+      if (!rules) continue
+      const used = new Set<PayPart>()
+      next.payouts[role] = rules.map((r: Partial<PayoutRule>) => {
+        const label = text(r.label, 60)
+        if (!label) throw new Error(`${ROLE_LABEL[role]}: у выплаты не указано, когда она`)
+        const list = (r.parts ?? []).filter((p) => parts.includes(p))
+        for (const p of list) {
+          const clash = p === "shifts" ? ["shifts", "shifts_1", "shifts_2"] : p.startsWith("shifts_") ? [p, "shifts"] : [p]
+          if (clash.some((c) => used.has(c as PayPart))) throw new Error(`${ROLE_LABEL[role]}: «${PAY_PART_LABEL[p]}» выплачивается дважды`)
+          used.add(p)
+        }
+        return { id: text(r.id, 40) || newId("p"), label, parts: list }
+      })
+    }
+  }
   await svc(c).putDoc("settings", next)
   return next
 }
@@ -172,6 +192,16 @@ export async function saveMonth(c: MedusaContainer, month: string, patch: Partia
     }
     next.kpi = kpi
   }
+  if (patch.deductions) {
+    const kinds: DeductionKind[] = ["damage", "goods", "other"]
+    next.deductions = patch.deductions.map((d: Partial<Deduction>) => {
+      if (!d.employee_id) throw new Error("Удержание: не выбран сотрудник")
+      const kind = kinds.includes(d.kind as DeductionKind) ? (d.kind as DeductionKind) : "other"
+      const amount = money(d.amount, "Удержание")
+      if (!amount) throw new Error("Удержание: укажите сумму")
+      return { id: text(d.id, 40) || newId("d"), employee_id: text(d.employee_id, 40), kind, title: text(d.title, 160) || DEDUCTION_LABEL[kind], amount }
+    })
+  }
   await svc(c).putDoc(`month:${month}`, next)
   return next
 }
@@ -212,13 +242,54 @@ export async function monthShifts(s: Settings, month: string, upTo?: string): Pr
 
 // ── Отчёт владельца ──
 
+const MONTHS_PREP = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"]
+const monthName = (m: string) => `${MONTHS_PREP[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`
+
+/**
+ * Автоматические удержания месяца из закрытого прошлого месяца:
+ * - перерасчёт по возвратам: продажи прошлого месяца перечитываются из МС (возвраты после закрытия уменьшают их),
+ *   котёл пересчитывается по зафиксированным правилам; уменьшение доли котла удерживается в этом месяце;
+ * - остаток удержаний, которые не покрыли выплаты прошлого месяца.
+ */
+export async function autoDeductions(c: MedusaContainer, month: string, refresh = false): Promise<{ list: Deduction[]; recheck: { month: string; fetched_at: string; by_type: Sales["by_type"]; was: Sales["by_type"] } | null }> {
+  const prev = addMonths(month, -1)
+  const pm = await loadMonth(c, prev)
+  if (!pm.closed) return { list: [], recheck: null }
+  const list: Deduction[] = []
+  for (const r of pm.closed.result.rows) {
+    if (r.carry > 0) list.push({ id: `carry-${r.employee_id}`, employee_id: r.employee_id, kind: "carry", title: `Остаток удержаний за ${monthName(prev)}`, amount: r.carry })
+  }
+  const s = pm.closed.settings ?? (await loadSettings(c))
+  let recheck: { month: string; fetched_at: string; by_type: Sales["by_type"]; was: Sales["by_type"] } | null = null
+  try {
+    const key = `recheck:${prev}`
+    let doc = await svc(c).getDoc<SalesDoc>(key)
+    if (!doc || refresh || Date.now() - Date.parse(doc.fetched_at) > SALES_TTL) {
+      doc = { fetched_at: new Date().toISOString(), sales: await loadMonthSales(c, s, prev) }
+      await svc(c).putDoc(key, doc)
+    }
+    const shifts: Shifts = Object.fromEntries(pm.closed.result.rows.map((r) => [r.employee_id, { month: r.shifts, first_half: 0 }]))
+    const again = calcMonth(s, prev, pm, doc.sales, shifts)
+    for (const r of pm.closed.result.rows) {
+      const now = again.rows.find((x) => x.employee_id === r.employee_id)?.pot_share ?? 0
+      const diff = r.pot_share - now
+      if (diff >= 1) list.push({ id: `recalc-${r.employee_id}`, employee_id: r.employee_id, kind: "recalc", title: `Перерасчёт за ${monthName(prev)}: возвраты после закрытия`, amount: Math.round(diff) })
+    }
+    recheck = { month: prev, fetched_at: doc.fetched_at, by_type: doc.sales.by_type, was: pm.closed.sales.by_type }
+  } catch {
+    // МС недоступен — перерасчёт появится при следующем обновлении
+  }
+  return { list, recheck }
+}
+
 export async function ownerReport(c: MedusaContainer, month: string, refresh = false) {
   const s = await loadSettings(c)
   const m = await loadMonth(c, month)
-  if (m.closed) return { month, input: m, closed: { at: m.closed.at, by: m.closed.by }, result: m.closed.result, sales: m.closed.sales, fetched_at: m.closed.at }
+  if (m.closed) return { month, input: m, closed: { at: m.closed.at, by: m.closed.by }, result: m.closed.result, sales: m.closed.sales, fetched_at: m.closed.at, recheck: null }
   const sd = await monthSales(c, s, month, refresh)
   const shifts = await monthShifts(s, month)
-  return { month, input: m, closed: null, result: calcMonth(s, month, m, sd.sales, shifts), sales: sd.sales, fetched_at: sd.fetched_at }
+  const auto = await autoDeductions(c, month, refresh)
+  return { month, input: m, closed: null, result: calcMonth(s, month, m, sd.sales, shifts, auto.list), sales: sd.sales, fetched_at: sd.fetched_at, recheck: auto.recheck }
 }
 
 export async function closeMonth(c: MedusaContainer, month: string, by: string) {
@@ -227,8 +298,9 @@ export async function closeMonth(c: MedusaContainer, month: string, by: string) 
   if (m.closed) throw new Error("Месяц уже закрыт")
   if (month >= currentMonth()) throw new Error("Закрыть можно только прошедший месяц")
   const sd = await monthSales(c, s, month, true)
-  const result = calcMonth(s, month, m, sd.sales, await monthShifts(s, month))
-  await svc(c).putDoc(`month:${month}`, { ...m, closed: { at: new Date().toISOString(), by, result, sales: sd.sales } })
+  const auto = await autoDeductions(c, month, true)
+  const result = calcMonth(s, month, m, sd.sales, await monthShifts(s, month), auto.list)
+  await svc(c).putDoc(`month:${month}`, { ...m, closed: { at: new Date().toISOString(), by, result, sales: sd.sales, settings: s } })
 }
 
 export async function reopenMonth(c: MedusaContainer, month: string) {
@@ -240,8 +312,16 @@ export async function reopenMonth(c: MedusaContainer, month: string) {
 /** Выгрузка расчёта месяца в CSV для Excel (разделитель «;», BOM для кириллицы) */
 export function toCsv(report: Awaited<ReturnType<typeof ownerReport>>): string {
   const r = report.result
-  const head = ["Сотрудник", "Должность", "Смены", "За смены", "Оклад", "Доля котла", "KPI %", "KPI", "Разовые", "Итого", "Аванс", "К выплате"]
-  const lines = [head, ...r.rows.map((x) => [x.name, ROLE_LABEL[x.role], x.shifts, x.shift_pay, x.salary, x.pot_share, x.kpi_pct, x.kpi, x.extras, x.total, x.advance, x.to_pay])]
+  const head = ["Сотрудник", "Должность", "Смены", "За смены", "Оклад", "Доля котла", "KPI %", "KPI", "Разовые", "Заработано", "Удержано", "К выплате", "Остаток удержаний", "Выплаты"]
+  const lines: unknown[][] = [head, ...r.rows.map((x) => [
+    x.name, ROLE_LABEL[x.role], x.shifts, x.shift_pay, x.salary, x.pot_share, x.kpi_pct, x.kpi, x.extras, x.total, x.deductions, x.net, x.carry,
+    x.payouts.map((p) => `${p.label}: ${p.amount}`).join("; "),
+  ])]
+  const names = new Map(r.rows.map((x) => [x.employee_id, x.name]))
+  if (r.deductions?.length) {
+    lines.push([], ["Удержания"])
+    for (const d of r.deductions) lines.push([names.get(d.employee_id) ?? "", DEDUCTION_LABEL[d.kind], d.title, d.amount])
+  }
   lines.push([], ["Котёл", r.pot.total.toFixed(0)], ["ФОТ", r.fot], ["Выручка", r.revenue], ["ФОТ, % выручки", r.fot_pct])
   for (const t of SALE_TYPES) lines.push([`Продажи: ${t === "own" ? "свои" : t === "partner" ? "партнёрские" : "опт"}`, report.sales.by_type[t]])
   const cell = (v: unknown) => {
@@ -258,27 +338,29 @@ export async function myReport(c: MedusaContainer, emp: Employee, month: string)
   const s = await loadSettings(c)
   const m = await loadMonth(c, month)
   const pick = (res: MonthResult) => res.rows.find((r) => r.employee_id === emp.id) ?? null
+  const mine = (res: MonthResult) => (res.deductions ?? []).filter((d) => d.employee_id === emp.id).map((d) => ({ kind: d.kind, title: d.title, amount: d.amount }))
   const items = s.kpi[emp.role === "backoffice" ? "backoffice" : "seller"]
   const kpiView = (emp.role === "seller" || emp.role === "backoffice") ? items.map((i) => ({ title: i.title, weight: i.weight, hint: i.hint ?? "", mark: m.kpi[emp.id]?.[i.id] ?? null })) : []
   const base = { month, employee: { name: emp.name, role: emp.role, rate: emp.rate, salary: emp.salary, kpi_max: emp.kpi_max }, kpi_items: kpiView }
 
   if (m.closed) {
     const res = m.closed.result
-    return { ...base, closed: true, row: pick(res), pot: potView(res), forecast: null, today: null }
+    return { ...base, closed: true, row: pick(res), pot: potView(res), deductions: mine(res), forecast: null, today: null }
   }
   const sd = await monthSales(c, s, month)
   const today = omskNow().date
   const isCurrent = month === currentMonth()
   // На сегодня: продажи с начала месяца и отработанные смены
-  const now = calcMonth(s, month, m, sd.sales, await monthShifts(s, month, isCurrent ? today : undefined))
+  const auto = (await autoDeductions(c, month)).list
+  const now = calcMonth(s, month, m, sd.sales, await monthShifts(s, month, isCurrent ? today : undefined), auto)
   let forecast: Row | null = null
   if (isCurrent) {
     // Прогноз: продажи при текущем темпе, смены — по графику на весь месяц, KPI 100 %
     const part = Number(today.slice(8)) / daysInMonth(month)
-    const f = calcMonth(s, month, { ...m, kpi: fullKpi(s) }, scaleSales(sd.sales, part), await monthShifts(s, month))
+    const f = calcMonth(s, month, { ...m, kpi: fullKpi(s) }, scaleSales(sd.sales, part), await monthShifts(s, month), auto)
     forecast = pick(f)
   }
-  return { ...base, closed: false, row: pick(now), pot: potView(now), forecast, today: isCurrent ? today : null, fetched_at: sd.fetched_at }
+  return { ...base, closed: false, row: pick(now), pot: potView(now), deductions: mine(now), forecast, today: isCurrent ? today : null, fetched_at: sd.fetched_at }
 }
 type Row = MonthResult["rows"][number]
 

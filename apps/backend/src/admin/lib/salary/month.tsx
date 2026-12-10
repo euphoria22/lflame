@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Trash } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, IconButton, Input, Label, Switch, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
-import { api, Line, monthTitle, num, Role, ROLE_LABEL, Row, rub, SALE_TYPES, selectCls, shiftMonth, Stat, TaskLine, TaskResult, TYPE_LABEL, SaleType } from "./common"
+import { api, Deduction, DEDUCTION_LABEL, DeductionKind, Line, monthTitle, num, Role, ROLE_LABEL, Row, rub, SALE_TYPES, selectCls, shiftMonth, Stat, TaskLine, TaskResult, TYPE_LABEL, SaleType } from "./common"
 
 type KpiItem = { id: string; title: string; weight: number; hint?: string }
 type Employee = { id: string; name: string; role: Role; active: boolean }
@@ -10,16 +10,17 @@ export type SettingsLite = { employees: Employee[]; kpi: { seller: KpiItem[]; ba
 type BrandTask = { id: string; brand: string; goal: "share" | "sum"; target: number; reward: "fixed" | "pct"; value: number; with_partner: boolean }
 type Extra = { id: string; employee_id: string; title: string; amount: number }
 type Mark = 0 | 50 | 100
-type Input = { plan: { amount: number; bonus_pct: number; over_only: boolean }; tasks: BrandTask[]; extras: Extra[]; kpi: Record<string, Record<string, Mark>> }
+type Input = { plan: { amount: number; bonus_pct: number; over_only: boolean }; tasks: BrandTask[]; extras: Extra[]; kpi: Record<string, Record<string, Mark>>; deductions?: Deduction[] }
 type Report = {
   month: string
   input: Input
   closed: { at: string; by: string } | null
   fetched_at: string
+  recheck: { month: string; fetched_at: string; by_type: Record<SaleType, number>; was: Record<SaleType, number> } | null
   sales: { by_type: Record<SaleType, number>; returns: Record<SaleType, number>; brands: Record<string, Record<SaleType, number>>; channels: Record<string, number> }
   result: {
     pot: { base: Record<SaleType, number>; plan: { amount: number; actual: number; done: boolean; bonus: number }; tasks: TaskResult[]; total: number }
-    rows: Row[]; fot: number; revenue: number; fot_pct: number; avg_items: number
+    rows: Row[]; fot: number; revenue: number; fot_pct: number; avg_items: number; deductions?: Deduction[]
   }
 }
 
@@ -96,7 +97,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
             <div className="overflow-x-auto px-6 py-4">
               <table className="w-full text-sm">
                 <thead className="text-left text-ui-fg-subtle">
-                  <tr>{["Сотрудник", "Смены", "За смены", "Оклад", "Доля котла", "KPI", "Разовые", "Итого", "Аванс 25-го", "К выплате 10-го"].map((h) => <th key={h} className="whitespace-nowrap py-1 pr-4 font-normal">{h}</th>)}</tr>
+                  <tr>{["Сотрудник", "Смены", "За смены", "Оклад", "Доля котла", "KPI", "Разовые", "Заработано", "Удержано", "К выплате", "Выплаты"].map((h) => <th key={h} className="whitespace-nowrap py-1 pr-4 font-normal">{h}</th>)}</tr>
                 </thead>
                 <tbody className="tabular-nums">
                   {r.rows.map((x) => (
@@ -109,8 +110,9 @@ export function MonthView({ current, settings }: { current: string; settings: Se
                       <td className="pr-4">{kpiFor(settings, x.role).length ? <>{rub(x.kpi)}<div className="text-xs text-ui-fg-subtle">{num(x.kpi_pct)} %{x.kpi_set ? "" : ", не проставлен"}</div></> : "—"}</td>
                       <td className="pr-4">{x.extras ? rub(x.extras) : "—"}</td>
                       <td className="pr-4 font-medium">{rub(x.total)}</td>
-                      <td className="pr-4">{rub(x.advance)}</td>
-                      <td className="pr-4">{rub(x.to_pay)}</td>
+                      <td className="pr-4">{x.deductions ? `−${rub(x.deductions)}` : "—"}{x.carry > 0 && <div className="text-xs text-ui-fg-error">ещё {rub(x.carry)} — на следующий месяц</div>}</td>
+                      <td className="pr-4 font-medium">{rub(x.net)}</td>
+                      <td className="py-2 pr-4 text-xs text-ui-fg-subtle">{x.payouts.map((p) => <div key={p.label} className="whitespace-nowrap">{p.label}: <span className="text-ui-fg-base">{rub(p.amount)}</span></div>)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -122,7 +124,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
             <Container className="divide-y p-0">
               <div className="px-6 py-4">
                 <Heading level="h2">Продажи и котёл</Heading>
-                <Text size="small" className="text-ui-fg-subtle">Из МойСклада по дате отгрузки, минус возвраты месяца. Обновлено {new Date(data.fetched_at).toLocaleString("ru-RU")}.</Text>
+                <Text size="small" className="text-ui-fg-subtle">Из МойСклада по дате отгрузки, минус возвраты по этим продажам. Обновлено {new Date(data.fetched_at).toLocaleString("ru-RU")}.</Text>
               </div>
               <div className="px-6 py-3">
                 {SALE_TYPES.map((t) => <Line key={t} label={`${TYPE_LABEL[t]}: ${rub(data.sales.by_type[t])}${data.sales.returns[t] ? ` (возвраты ${rub(data.sales.returns[t])})` : ""}`} value={rub(r.pot.base[t])} />)}
@@ -145,6 +147,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
 
           <KpiMarks input={data.input} settings={settings} rows={r.rows} locked={locked} onSave={save} />
           <Extras input={data.input} settings={settings} locked={locked} onSave={save} />
+          <Deductions input={data.input} settings={settings} locked={locked} onSave={save} auto={(r.deductions ?? []).filter((d) => d.kind === "recalc" || d.kind === "carry")} recheck={data.recheck} />
         </>
       )}
     </div>
@@ -270,6 +273,62 @@ function Extras({ input, settings, locked, onSave }: { input: Input; settings: S
           <div className="flex gap-2 pt-1">
             <Button size="small" variant="secondary" onClick={() => setList((l) => [...l, { id: "", employee_id: "", title: "", amount: 0 }])}>Добавить выплату</Button>
             <Button size="small" disabled={!dirty} onClick={() => onSave({ extras: list })}>Сохранить</Button>
+          </div>
+        )}
+      </div>
+    </Container>
+  )
+}
+
+/** Удержания (не штрафы): материальная ответственность, вещь в счёт зарплаты, прочее; плюс автоматические */
+function Deductions({ input, settings, locked, onSave, auto, recheck }: {
+  input: Input; settings: SettingsLite; locked: boolean; onSave: (p: Partial<Input>) => void
+  auto: Deduction[]; recheck: Report["recheck"]
+}) {
+  const [list, setList] = useState(input.deductions ?? [])
+  useEffect(() => setList(input.deductions ?? []), [input])
+  const dirty = JSON.stringify(list) !== JSON.stringify(input.deductions ?? [])
+  const set = (i: number, p: Partial<Deduction>) => setList((l) => l.map((x, j) => (j === i ? { ...x, ...p } : x)))
+  const name = (id: string) => settings.employees.find((e) => e.id === id)?.name ?? "—"
+  const kinds: DeductionKind[] = ["damage", "goods", "other"]
+  return (
+    <Container className="divide-y p-0">
+      <div className="px-6 py-4">
+        <Heading level="h2">Удержания</Heading>
+        <Text size="small" className="text-ui-fg-subtle">Не штрафы, а возмещение: кража или недостача, ошибка в отправке (обратная доставка), вещь в счёт зарплаты. Уменьшают выплату, начиная с последней; что не покрылось — переходит на следующий месяц.</Text>
+      </div>
+      {(auto.length > 0 || recheck) && (
+        <div className="px-6 py-3">
+          <Text size="small" weight="plus">Автоматически</Text>
+          {recheck && (
+            <Text size="xsmall" className="text-ui-fg-subtle">
+              Продажи за {monthTitle(recheck.month)} перечитаны {new Date(recheck.fetched_at).toLocaleString("ru-RU")}: свои {rub(recheck.by_type.own)} (при закрытии {rub(recheck.was.own)}),
+              партнёрские {rub(recheck.by_type.partner)} ({rub(recheck.was.partner)}), опт {rub(recheck.by_type.wholesale)} ({rub(recheck.was.wholesale)}).
+            </Text>
+          )}
+          {auto.map((d) => <Line key={d.id} label={`${name(d.employee_id)} · ${d.title}`} value={`−${rub(d.amount)}`} />)}
+          {!auto.length && <Text size="xsmall" className="text-ui-fg-muted">Возвратов после закрытия прошлого месяца нет.</Text>}
+        </div>
+      )}
+      <div className="flex flex-col gap-2 px-6 py-4">
+        {list.map((x, i) => (
+          <div key={x.id || i} className="flex flex-wrap items-center gap-2">
+            <select className={selectCls} disabled={locked} value={x.employee_id} onChange={(e) => set(i, { employee_id: e.target.value })}>
+              <option value="">— сотрудник —</option>
+              {settings.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+            </select>
+            <select className={selectCls} disabled={locked} value={x.kind} onChange={(e) => set(i, { kind: e.target.value as DeductionKind })}>
+              {kinds.map((k) => <option key={k} value={k}>{DEDUCTION_LABEL[k]}</option>)}
+            </select>
+            <Input size="small" className="w-72" placeholder="Что случилось / какая вещь" disabled={locked} value={x.title} onChange={(e) => set(i, { title: e.target.value })} />
+            <Input size="small" type="number" className="w-32" placeholder="₽" disabled={locked} value={x.amount || ""} onChange={(e) => set(i, { amount: Number(e.target.value) })} />
+            {!locked && <IconButton size="small" variant="transparent" onClick={() => setList((l) => l.filter((_, j) => j !== i))}><Trash /></IconButton>}
+          </div>
+        ))}
+        {!locked && (
+          <div className="flex gap-2 pt-1">
+            <Button size="small" variant="secondary" onClick={() => setList((l) => [...l, { id: "", employee_id: "", kind: "damage", title: "", amount: 0 }])}>Добавить удержание</Button>
+            <Button size="small" disabled={!dirty} onClick={() => onSave({ deductions: list })}>Сохранить</Button>
           </div>
         )}
       </div>

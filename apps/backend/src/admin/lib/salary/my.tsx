@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, IconButton, Input, Label, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
-import { api, Line, monthTitle, num, Role, ROLE_LABEL, Row, rub, shiftMonth, Stat, TaskLine, TaskResult } from "./common"
+import { api, DeductionKind, Line, monthTitle, num, Role, ROLE_LABEL, Row, rub, shiftMonth, Stat, TaskLine, TaskResult } from "./common"
 
 type My = {
   month: string
@@ -11,6 +11,7 @@ type My = {
   row: Row | null
   pot: { total: number; plan: { amount: number; actual: number; done: boolean; bonus: number }; tasks: TaskResult[]; avg_items: number }
   forecast: Row | null
+  deductions: { kind: DeductionKind; title: string; amount: number }[]
   today: string | null
   fetched_at?: string
 }
@@ -68,9 +69,17 @@ export function MySalary({ current }: { current: string }) {
                   {data.kpi_items.length > 0 && <Line label={`KPI: ${num(data.row.kpi_pct)} % от ${rub(data.employee.kpi_max)}`} value={data.row.kpi_set ? rub(data.row.kpi) : "владелец проставит до 5-го числа"} />}
                   {data.row.extras > 0 && <Line label="Разовые выплаты" value={rub(data.row.extras)} />}
                   <div className="mt-2 border-t border-ui-border-base pt-2">
-                    <Line label={<b>Итого</b>} value={<b>{rub(data.row.total)}</b>} />
-                    <Line label="Аванс 25-го (смены с 1 по 15 число)" value={rub(data.row.advance)} muted />
-                    <Line label="Расчёт 10-го числа следующего месяца" value={rub(data.row.to_pay)} muted />
+                    <Line label={<b>Заработано</b>} value={<b>{rub(data.row.total)}</b>} />
+                  </div>
+                  {data.deductions.length > 0 && (
+                    <div className="mt-2 border-t border-ui-border-base pt-2">
+                      {data.deductions.map((d, i) => <Line key={i} label={`Удержание: ${d.title}`} value={`−${rub(d.amount)}`} />)}
+                      {data.row.carry > 0 && <Line label="Не покрыто выплатами — перейдёт на следующий месяц" value={rub(data.row.carry)} muted />}
+                    </div>
+                  )}
+                  <div className="mt-2 border-t border-ui-border-base pt-2">
+                    <Line label={<b>К выплате</b>} value={<b>{rub(data.row.net)}</b>} />
+                    {data.row.payouts.map((p) => <Line key={p.label} label={p.label} value={rub(p.amount)} muted />)}
                   </div>
                 </>
               ) : <Text size="small" className="text-ui-fg-subtle">В этом месяце начислений нет.</Text>}

@@ -34,8 +34,14 @@ export const ROLE_LABEL: Record<Role, string> = { seller: "Продавец", su
 export type Row = {
   employee_id: string; name: string; role: Role; shifts: number; shift_pay: number; salary: number
   pot_share: number; new_cut: number; kpi_pct: number; kpi_set: boolean; kpi: number; extras: number
-  total: number; advance: number; to_pay: number
+  total: number; deductions: number; net: number; carry: number; payouts: { label: string; amount: number }[]
 }
+export type DeductionKind = "damage" | "goods" | "other" | "recalc" | "carry"
+export const DEDUCTION_LABEL: Record<DeductionKind, string> = {
+  damage: "Материальная ответственность", goods: "Вещь в счёт зарплаты", other: "Другое",
+  recalc: "Перерасчёт по возвратам", carry: "Остаток удержаний",
+}
+export type Deduction = { id: string; employee_id: string; kind: DeductionKind; title: string; amount: number }
 export type TaskResult = { id: string; brand: string; done: boolean; actual: number; target: number; goal: "share" | "sum"; reward: number }
 
 export const selectCls = "h-8 rounded-md border border-ui-border-base bg-ui-bg-field px-2 text-sm text-ui-fg-base"

@@ -16,7 +16,17 @@ export type Settings = {
   kpi: { seller: KpiItem[]; backoffice: KpiItem[] }
   new_seller_months: number
   new_seller_pct: number
-  salary_advance_pct: number
+  payouts: Record<Role, PayoutRule[]>
+}
+type PayPart = "shifts" | "shifts_1" | "shifts_2" | "salary" | "kpi" | "pot" | "extras"
+type PayoutRule = { id: string; label: string; parts: PayPart[] }
+const PART_LABEL: Record<PayPart, string> = { shifts: "смены месяца", shifts_1: "смены 1–15", shifts_2: "смены 16–конец", salary: "оклад", kpi: "KPI", pot: "процент (котёл)", extras: "разовые" }
+const PARTS_FOR: Record<Role, PayPart[]> = {
+  seller: ["shifts", "shifts_1", "shifts_2", "kpi", "pot", "extras"],
+  sub: ["shifts", "shifts_1", "shifts_2", "extras"],
+  photo: ["shifts", "shifts_1", "shifts_2", "extras"],
+  backoffice: ["salary", "kpi", "extras"],
+  onetime: ["extras"],
 }
 export type Options = {
   users: { id: string; label: string; email: string }[]
@@ -111,10 +121,6 @@ export function SettingsView({ settings, options, me, onSaved }: { settings: Set
                 <Text size="small">% доли</Text>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <Text size="small">Аванс 25-го по окладу, % оклада</Text>
-              <Input size="small" type="number" className="w-24" value={s.salary_advance_pct} onChange={(v) => setS({ ...s, salary_advance_pct: Number(v.target.value) })} />
-            </div>
           </div>
         </Container>
 
@@ -136,6 +142,8 @@ export function SettingsView({ settings, options, me, onSaved }: { settings: Set
           </div>
         </Container>
       </div>
+
+      <Payouts value={s.payouts} onChange={(payouts) => setS({ ...s, payouts })} />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {(["seller", "backoffice"] as const).map((k) => (
@@ -189,6 +197,43 @@ function KpiEditor({ title, items, onChange }: { title: string; items: KpiItem[]
           </div>
         ))}
         <div><Button size="small" variant="secondary" onClick={() => onChange([...items, { id: "", title: "", weight: 0 }])}>Добавить пункт</Button></div>
+      </div>
+    </Container>
+  )
+}
+
+/** График выплат по должностям: когда и какие части зарплаты. Удержания снимаются с последней выплаты */
+function Payouts({ value, onChange }: { value: Record<Role, PayoutRule[]>; onChange: (v: Record<Role, PayoutRule[]>) => void }) {
+  const setRole = (role: Role, rules: PayoutRule[]) => onChange({ ...value, [role]: rules })
+  return (
+    <Container className="divide-y p-0">
+      <div className="px-6 py-4">
+        <Heading level="h2">График выплат</Heading>
+        <Text size="small" className="text-ui-fg-subtle">За месяц работы. Даты — следующего месяца, если не указано иное. Удержания снимаются с последней выплаты.</Text>
+      </div>
+      <div className="grid grid-cols-1 gap-4 px-6 py-4 xl:grid-cols-2">
+        {(Object.keys(ROLE_LABEL) as Role[]).map((role) => {
+          const rules = value[role] ?? []
+          const set = (i: number, p: Partial<PayoutRule>) => setRole(role, rules.map((r, j) => (j === i ? { ...r, ...p } : r)))
+          return (
+            <div key={role} className="flex flex-col gap-2 rounded-md border border-ui-border-base p-3">
+              <Text weight="plus" size="small">{ROLE_LABEL[role]}</Text>
+              {rules.map((r, i) => (
+                <div key={r.id || i} className="flex flex-wrap items-center gap-2">
+                  <Input size="small" className="w-56" placeholder="Когда, например «21-го числа»" value={r.label} onChange={(v) => set(i, { label: v.target.value })} />
+                  {PARTS_FOR[role].map((p) => (
+                    <label key={p} className="flex items-center gap-1 text-xs">
+                      <input type="checkbox" checked={r.parts.includes(p)} onChange={(v) => set(i, { parts: v.target.checked ? [...r.parts, p] : r.parts.filter((x) => x !== p) })} />
+                      {PART_LABEL[p]}
+                    </label>
+                  ))}
+                  <IconButton size="small" variant="transparent" onClick={() => setRole(role, rules.filter((_, j) => j !== i))}><Trash /></IconButton>
+                </div>
+              ))}
+              <div><Button size="small" variant="transparent" onClick={() => setRole(role, [...rules, { id: "", label: "", parts: [] }])}>+ выплата</Button></div>
+            </div>
+          )
+        })}
       </div>
     </Container>
   )
