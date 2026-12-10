@@ -146,7 +146,9 @@ export async function financeSales(c: MedusaContainer, month: string, refresh = 
 
 export async function monthOrders(c: MedusaContainer, month: string, refresh: boolean): Promise<{ fetched_at: string; orders: Orders }> {
   const cached = await svc(c).getDoc<{ fetched_at: string; orders: Orders }>(`orders:${month}`)
-  if (cached && !refresh && Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL) return cached
+  // Старый кэш без id заказов (до ссылок на МС) — перечитать
+  const hasIds = cached?.orders.open.every((o) => o.id)
+  if (cached && hasIds && !refresh && Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL) return cached
   const doc = { fetched_at: new Date().toISOString(), orders: await loadMonthOrders(c, await loadSettings(c), month) }
   await svc(c).putDoc(`orders:${month}`, doc)
   return doc
@@ -244,6 +246,8 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
  */
 export type SummaryRow = {
   month: string; loaded: boolean; expenses: number; closed?: boolean
+  /** Данные устарели (заказы без ссылок на МС) — догрузить кнопкой «Загрузить недостающие» */
+  reload?: boolean
   orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
   docs?: number; revenue?: number; cost?: number; gross?: number; gross_pct?: number
   partner_docs?: number; partner_revenue?: number; partner_margin?: number; partner_share?: number; partner_margin_pct?: number
@@ -270,7 +274,7 @@ async function summaryRows(c: MedusaContainer, months: string[], collect?: { bra
     const gross = s.total.margin + s.services
     const profit = gross - fot - exp
     out.push({
-      month, loaded: true, closed: !!m.closed,
+      month, loaded: true, closed: !!m.closed, reload: !od || od.open.some((o) => !o.id),
       orders: od?.total.docs, orders_sum: od?.total.sum, orders_unshipped: od?.total.unshipped, preorders: od?.preorder.docs,
       docs: s.total.docs, revenue, cost: s.total.cost, gross, gross_pct: pct(gross, revenue),
       partner_docs: s.by_type.partner.docs, partner_revenue: s.by_type.partner.revenue, partner_margin: s.by_type.partner.margin,
