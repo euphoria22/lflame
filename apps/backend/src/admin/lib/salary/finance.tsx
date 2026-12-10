@@ -21,6 +21,7 @@ type Report = {
     partner_share: { docs: number; revenue: number }
     preorder: { docs: number; items: number; revenue: number; cost: number; margin: number; margin_pct: number; share: number; approx: boolean }
     no_cost_items: number
+    buyprice_products: { id: string; name: string; brand: string; qty: number; price: number; currency: string; rub: number }[]
     no_cost_products: { id: string; name: string; brand: string; qty: number; revenue: number }[]
   }
   orders: Orders | null; orders_error: string | null; manual_costs: Record<string, number>
@@ -91,6 +92,7 @@ export function FinanceView({ current }: { current: string }) {
             <Stat label="Прибыль" value={<span className={data.pnl.profit < 0 ? "text-ui-fg-error" : ""}>{rub(data.pnl.profit)}</span>} hint={`${P(data.pnl.profit_pct)} от выручки`} />
           </div>
           {data.partial_cost.length > 0 && <PartialCost rows={data.partial_cost} checked={data.zero_checked_at} />}
+          {s.buyprice_products?.length > 0 && <BuyPriceList rows={s.buyprice_products} />}
           {s.no_cost_products.length > 0 && <NoCost rows={s.no_cost_products} items={s.no_cost_items} onSaved={() => load(true)} />}
 
           <Container className="divide-y p-0">
@@ -339,7 +341,39 @@ function PartialCost({ rows, checked }: { rows: Report["partial_cost"]; checked:
   )
 }
 
-type Receipt = { type: string; id: string; name: string; moment: string; price: number; quantity: number; url: string }
+/** Товары, у которых себестоимость взята из закупочной цены в карточке (их нет в отчёте МС «Прибыльность») */
+function BuyPriceList({ rows }: { rows: Report["sales"]["buyprice_products"] }) {
+  const foreign = rows.filter((r) => r.currency !== "RUB").length
+  return (
+    <Container className="p-0">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4">
+          <span className="flex flex-col">
+            <Text weight="plus">Себестоимость по закупочной цене из карточки: {rows.length} товаров{foreign ? `, из них в валюте — ${foreign}` : ""}</Text>
+            <Text size="small" className="text-ui-fg-subtle">Этих товаров нет в приёмках и оприходованиях за месяц, поэтому взята закупочная цена из карточки товара в МС. Цена в валюте переведена в рубли по курсу из справочника валют МС на сегодня.</Text>
+          </span>
+          <ChevronRight className="shrink-0 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="overflow-x-auto border-t border-ui-border-base px-6 py-4">
+          <table className="w-full text-sm tabular-nums">
+            <thead><tr><th className={th}>Товар</th><th className={`${th} text-right`}>Продано, шт.</th><th className={`${th} text-right`}>Закупочная цена</th><th className={`${th} text-right`}>В рублях за шт.</th><th className={th} /></tr></thead>
+            <tbody>{rows.map((p) => (
+              <tr key={p.id} className="border-t border-ui-border-base">
+                <td className={`${td} min-w-[240px]`}><div className="font-medium">{p.name}</div><div className="text-xs text-ui-fg-subtle">{p.brand}</div></td>
+                <td className={`${td} text-right`}>{p.qty}</td>
+                <td className={`${td} whitespace-nowrap text-right`}>{p.currency === "RUB" ? rub(p.price) : <Badge size="2xsmall" color="blue">{num(p.price)} {p.currency}</Badge>}</td>
+                <td className={`${td} whitespace-nowrap text-right`}>{rub(p.rub)}</td>
+                <td className={td}>{/^[0-9a-f-]{36}$/.test(p.id) && <a className="text-ui-fg-interactive hover:underline" href={`https://online.moysklad.ru/app/#good/edit?id=${p.id}`} target="_blank" rel="noreferrer">карточка</a>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </details>
+    </Container>
+  )
+}
+
+type Receipt = { type: string; id: string; name: string; moment: string; price: number; currency?: string; price_rub?: number; quantity: number; url: string }
 // Запросы к МС по одному товару за раз — чтобы не упереться в лимиты МС
 let queue: Promise<unknown> = Promise.resolve()
 const queued = <T,>(f: () => Promise<T>): Promise<T> => {
@@ -364,7 +398,7 @@ function Receipts({ id }: { id: string }) {
       {list.map((r, i) => (
         <a key={r.id + i} href={r.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm hover:underline">
           <span className={r.price ? "text-ui-fg-subtle" : "font-medium text-ui-fg-error"}>{r.name}</span>
-          <span className="text-xs text-ui-fg-muted">{r.moment.slice(8, 10)}.{r.moment.slice(5, 7)}.{r.moment.slice(2, 4)} · {r.quantity} шт. · {r.price ? `${rub(r.price)} за шт.` : "цена 0 ₽"}</span>
+          <span className="text-xs text-ui-fg-muted">{r.moment.slice(8, 10)}.{r.moment.slice(5, 7)}.{r.moment.slice(2, 4)} · {r.quantity} шт. · {!r.price ? "цена 0" : r.currency && r.currency !== "RUB" ? `${num(r.price)} ${r.currency} за шт. ≈ ${rub(r.price_rub)} по курсу документа` : `${rub(r.price)} за шт.`}</span>
         </a>
       ))}
     </div>

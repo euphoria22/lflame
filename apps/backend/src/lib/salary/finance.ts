@@ -125,6 +125,7 @@ export function salesSummary(sales: Sales) {
     preorder: { ...s.preorder, margin: s.preorder.revenue - s.preorder.cost, margin_pct: pct(s.preorder.revenue - s.preorder.cost, s.preorder.revenue), share: pct(s.preorder.revenue, revenue), approx: !!s.preorder_approx },
     no_cost_items: s.no_cost_items ?? 0,
     services: s.services ?? 0,
+    buyprice_products: Object.entries(s.buyprice_products ?? {}).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.qty * b.rub - a.qty * a.rub),
     no_cost_products: Object.entries(s.no_cost_products ?? {}).map(([id, v]) => ({ id, ...v })),
   }
 }
