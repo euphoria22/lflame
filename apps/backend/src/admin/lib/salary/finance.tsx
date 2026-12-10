@@ -40,6 +40,7 @@ type Orders = {
   by_channel: (OrderGroup & { name: string; type: SaleType })[]
   open: { id?: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }[]
 }
+type Waiting = { id: string; name: string; qty: number; sum: number; orders: { id: string; name: string }[] }
 type SummaryRow = {
   month: string; loaded: boolean; closed?: boolean; reload?: boolean; expenses: number
   orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
@@ -688,9 +689,60 @@ function Summary({ version, current }: { version: string; current: string }) {
 type PreorderData = {
   since: string | null
   total: { orders: number; orders_sum: number; shipped: number; unshipped: number; docs: number; items: number; revenue: number; cost: number; margin: number; margin_pct: number }
-  rows: { month: string; orders: number | null; orders_sum: number | null; shipped: number | null; unshipped: number | null; docs: number; items: number; revenue: number; cost: number; margin_pct: number; share: number }[]
+  rows: { month: string; orders: number | null; orders_sum: number | null; shipped: number | null; unshipped: number | null; docs: number; items: number; revenue: number; cost: number; margin_pct: number; share: number; waiting?: Waiting[] }[]
   products: Product[]
   open: (Orders["open"][number] & { month: string })[]
+  waiting?: Waiting[]
+}
+
+const orderUrl = (id: string) => `https://online.moysklad.ru/app/#customerorder/edit?id=${id}`
+
+/** Товары, которые ждут отгрузки: штук, сумма, заказы со ссылками на МС */
+function WaitingTable({ rows }: { rows: Waiting[] }) {
+  return (
+    <table className="w-full text-sm tabular-nums">
+      <thead><tr>{["Товар", "Ждут, шт.", "На сумму", "Заказы"].map((h, i) => <th key={h} className={`${th} ${i === 1 || i === 2 ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map((w) => (
+        <tr key={w.id || w.name} className="border-t border-ui-border-base">
+          <td className={`${td} min-w-[240px] font-medium`}>{w.name}</td>
+          <td className={`${td} text-right`}>{w.qty}</td>
+          <td className={`${td} whitespace-nowrap text-right`}>{rub(w.sum)}</td>
+          <td className={td}><span className="flex flex-wrap gap-x-2 gap-y-0.5">{w.orders.map((o) => <a key={o.id} className="whitespace-nowrap text-ui-fg-interactive hover:underline" href={orderUrl(o.id)} target="_blank" rel="noreferrer">№ {o.name}</a>)}</span></td>
+        </tr>
+      ))}</tbody>
+    </table>
+  )
+}
+
+/** Строка месяца в сводке предзаказов; по клику — товары, которые из заказов этого месяца ещё не отгружены */
+function PreorderMonth({ r }: { r: PreorderData["rows"][number] }) {
+  const [open, setOpen] = useState(false)
+  const can = !!r.waiting?.length
+  const c = "pr-4 py-1.5"
+  return (
+    <>
+      <tr className={`whitespace-nowrap border-t border-ui-border-base ${can ? "cursor-pointer hover:bg-ui-bg-base-hover" : ""}`} onClick={() => can && setOpen(!open)}>
+        <td className={`${c} capitalize`}>
+          <span className="flex items-center gap-1">
+            {can ? <ChevronRight className={`shrink-0 text-ui-fg-muted transition-transform ${open ? "rotate-90" : ""}`} /> : <span className="w-[15px]" />}
+            {monthTitle(r.month)}
+          </span>
+        </td>
+        <td className={c}>{r.orders ?? "—"}</td><td className={c}>{r.orders_sum != null ? rub(r.orders_sum) : "—"}</td>
+        <td className={c}>{r.shipped != null ? rub(r.shipped) : "—"}</td><td className={`${c} font-medium`}>{r.unshipped ? rub(r.unshipped) : "—"}</td>
+        <td className={c}>{r.docs}</td><td className={c}>{r.items}</td><td className={c}>{r.revenue ? rub(r.revenue) : "—"}</td>
+        <td className={c}>{!r.revenue ? "—" : r.cost ? P(r.margin_pct) : <Badge size="2xsmall" color="grey">нет себест.</Badge>}</td><td className={c}>{r.revenue ? P(r.share) : "—"}</td>
+      </tr>
+      {open && can && (
+        <tr className="bg-ui-bg-subtle">
+          <td colSpan={10} className="px-6 py-3">
+            <Text size="small" weight="plus" className="mb-1">Из заказов за {monthTitle(r.month).toLowerCase()} ещё не отгружено {r.waiting!.reduce((a, w) => a + w.qty, 0)} шт.</Text>
+            <WaitingTable rows={r.waiting!} />
+          </td>
+        </tr>
+      )}
+    </>
+  )
 }
 
 /** Предзаказы за всё время: заказы-предзаказы, продажи товаров-предзаказов, товары, неотгруженные сейчас */
@@ -700,7 +752,8 @@ function Preorders({ version }: { version: string }) {
   if (d === "loading") return <Container className="px-6 py-4"><Text size="small" className="text-ui-fg-muted">Предзаказы за всё время: загружаю… Если какие-то заказы надо перечитать из МойСклада, это займёт до минуты.</Text></Container>
   if (!d || !d.rows.length) return null
   const t = d.total
-  const c = "pr-4 py-1.5"
+  const rows = d.rows.filter((r) => r.orders || r.docs)
+  const empty = d.rows.length - rows.length
   return (
     <Fold id="preorders" title="Предзаказы — за всё время" sub={`По всем загруженным месяцам (первый — ${monthTitle(d.since!).toLowerCase()}). Заказ-предзаказ — со статусом «Предзаказ» или с товаром, у которого стояла отметка «Предзаказ»; продажи — отгрузки таких товаров.`}>
       <div className="grid grid-cols-2 gap-3 px-6 py-4 md:grid-cols-3 xl:grid-cols-6">
@@ -714,16 +767,10 @@ function Preorders({ version }: { version: string }) {
       <div className="overflow-x-auto px-6 py-4">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left text-ui-fg-subtle"><tr>{["Месяц", "Заказов", "Сумма заказов", "Отгружено", "Не отгружено", "Продаж", "Штук", "Выручка", "Маржа %", "Доля выручки"].map((h) => <th key={h} className="whitespace-nowrap py-1 pr-4 font-normal">{h}</th>)}</tr></thead>
-          <tbody>{d.rows.map((r) => (
-            <tr key={r.month} className="whitespace-nowrap border-t border-ui-border-base">
-              <td className={`${c} capitalize`}>{monthTitle(r.month)}</td>
-              <td className={c}>{r.orders ?? "—"}</td><td className={c}>{r.orders_sum != null ? rub(r.orders_sum) : "—"}</td>
-              <td className={c}>{r.shipped != null ? rub(r.shipped) : "—"}</td><td className={`${c} font-medium`}>{r.unshipped ? rub(r.unshipped) : "—"}</td>
-              <td className={c}>{r.docs}</td><td className={c}>{r.items}</td><td className={c}>{rub(r.revenue)}</td>
-              <td className={c}>{r.revenue ? P(r.margin_pct) : "—"}</td><td className={c}>{P(r.share)}</td>
-            </tr>
-          ))}</tbody>
+          <tbody>{rows.map((r) => <PreorderMonth key={r.month} r={r} />)}</tbody>
         </table>
+        {empty > 0 && <Text size="xsmall" className="mt-2 text-ui-fg-muted">Месяцы без предзаказов скрыты ({empty}).</Text>}
+        {rows.some((r) => r.waiting?.length) && <Text size="xsmall" className="mt-1 text-ui-fg-muted">Нажмите на месяц со стрелкой — откроются товары, которые из его заказов ещё не отгружены.</Text>}
       </div>
       {d.open.length > 0 && (
         <details className="group">
@@ -736,7 +783,7 @@ function Preorders({ version }: { version: string }) {
               <thead><tr>{["Заказ", "Дата", "Канал", "Статус", "Сумма", "Отгружено", "Оплачено"].map((h, i) => <th key={h} className={`${th} ${i > 3 ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
               <tbody>{d.open.map((x) => (
                 <tr key={x.name + x.moment} className="border-t border-ui-border-base">
-                  <td className={td}>{x.id ? <a className="text-ui-fg-interactive hover:underline" href={`https://online.moysklad.ru/app/#customerorder/edit?id=${x.id}`} target="_blank" rel="noreferrer">№ {x.name}</a> : <>№ {x.name}</>}</td>
+                  <td className={td}>{x.id ? <a className="text-ui-fg-interactive hover:underline" href={orderUrl(x.id)} target="_blank" rel="noreferrer">№ {x.name}</a> : <>№ {x.name}</>}</td>
                   <td className={`${td} whitespace-nowrap`}>{dmy(x.moment)}</td>
                   <td className={td}>{x.channel}</td>
                   <td className={td}>{x.state}</td>
@@ -747,6 +794,15 @@ function Preorders({ version }: { version: string }) {
               ))}</tbody>
             </table>
           </div>
+        </details>
+      )}
+      {!!d.waiting?.length && (
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-6 py-4">
+            <Text weight="plus">Что ждёт отгрузки — по товарам ({d.waiting.length} товаров, {d.waiting.reduce((a, w) => a + w.qty, 0)} шт.)</Text>
+            <ChevronRight className="transition-transform group-open:rotate-90" />
+          </summary>
+          <div className="overflow-x-auto px-6 pb-4"><WaitingTable rows={d.waiting} /></div>
         </details>
       )}
       {d.products.length > 0 && <div className="p-4"><Products inner title="Товары-предзаказы" byRevenue={d.products} byQty={[...d.products].sort((a, b) => b.qty - a.qty)} partial={new Set()} /></div>}

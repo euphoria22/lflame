@@ -24,10 +24,12 @@ type Order = {
   payedSum?: number
   state?: { name?: string }
   salesChannel?: { meta: Meta }
-  positions?: { rows?: { quantity: number; shipped?: number; assortment?: { meta: Meta; product?: { meta: Meta } } }[] }
+  positions?: { rows?: { quantity: number; shipped?: number; price?: number; discount?: number; assortment?: { meta: Meta; name?: string; product?: { meta: Meta } } }[] }
 }
 
-export type OpenOrder = { id: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }
+/** Неотгруженная позиция заказа: id товара МС (у модификации — id товара), сколько штук ещё не отгружено и на какую сумму */
+export type OpenItem = { id: string; name: string; qty: number; sum: number }
+export type OpenOrder = { id: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean; items?: OpenItem[] }
 type Group = { docs: number; sum: number; shipped: number; unshipped: number }
 export type Orders = {
   total: Group
@@ -97,7 +99,17 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
       addTo(ch, sum, shipped, unshipped)
       if (preorder) addTo(out.preorder, sum, shipped, unshipped)
       if (unshipped > 0) {
-        out.open.push({ id: o.id, name: o.name, moment: o.moment, channel, state: stateName, sum, shipped, payed: (o.payedSum ?? 0) / 100, preorder })
+        const items: OpenItem[] = []
+        for (const p of o.positions?.rows ?? []) {
+          const left = p.quantity - (p.shipped ?? 0)
+          const a = p.assortment
+          if (left <= 0 || !a) continue
+          const id = (a.meta.type === "variant" ? idFromHref(a.product?.meta.href ?? "") : idFromHref(a.meta.href)) ?? ""
+          if (a.meta.type === "service") continue
+          const unit = ((p.price ?? 0) / 100) * (1 - (p.discount ?? 0) / 100)
+          items.push({ id, name: a.name ?? "Без названия", qty: left, sum: Math.round(unit * left) })
+        }
+        out.open.push({ id: o.id, name: o.name, moment: o.moment, channel, state: stateName, sum, shipped, payed: (o.payedSum ?? 0) / 100, preorder, items })
       }
     }
     if (offset + 100 >= page.meta.size || !page.rows.length) break
