@@ -241,19 +241,22 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
  * Свод по месяцам (до 12): только из уже загруженных продаж (без обращения к МС).
  * Месяц, который ни разу не открывали, — «нет данных».
  */
-export async function financeSummary(c: MedusaContainer, months = 12) {
+export type SummaryRow = {
+  month: string; loaded: boolean; expenses: number; closed?: boolean
+  orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
+  docs?: number; revenue?: number; cost?: number; gross?: number; gross_pct?: number
+  partner_docs?: number; partner_revenue?: number; partner_margin?: number; partner_share?: number; partner_margin_pct?: number
+  sales_gross?: number; return_docs?: number; returns?: number; return_pct?: number; fot?: number; profit?: number; profit_pct?: number
+}
+type YearBrand = { name: string; revenue: number; cost: number; margin: number; margin_pct: number }
+type YearProduct = { id: string; name: string; brand: string; qty: number; revenue: number; cost: number; margin_pct: number }
+
+/** Строки свода по месяцам (только из уже загруженных данных, без обращения к МС) */
+async function summaryRows(c: MedusaContainer, months: string[], collect?: { brands: Map<string, YearBrand>; products: Map<string, YearProduct> }): Promise<SummaryRow[]> {
   const settings = await loadSettings(c)
   const fs = await loadFinanceSettings(c)
-  type Row = {
-    month: string; loaded: boolean; expenses: number; closed?: boolean
-    orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
-    docs?: number; revenue?: number; cost?: number; gross?: number; gross_pct?: number
-    partner_docs?: number; partner_share?: number; partner_margin_pct?: number
-    return_docs?: number; returns?: number; return_pct?: number; fot?: number; profit?: number; profit_pct?: number
-  }
-  const out: Row[] = []
-  for (let i = 0; i < months; i++) {
-    const month = addMonths(currentMonth(), -i)
+  const out: SummaryRow[] = []
+  for (const month of months) {
     const m = await loadMonth(c, month)
     const sales = (await svc(c).getDoc<{ sales: Sales }>(`fsales:${month}`))?.sales ?? null
     const salarySales = (await svc(c).getDoc<{ sales: Sales }>(`sales:${month}`))?.sales
@@ -269,11 +272,70 @@ export async function financeSummary(c: MedusaContainer, months = 12) {
       month, loaded: true, closed: !!m.closed,
       orders: od?.total.docs, orders_sum: od?.total.sum, orders_unshipped: od?.total.unshipped, preorders: od?.preorder.docs,
       docs: s.total.docs, revenue, cost: s.total.cost, gross, gross_pct: pct(gross, revenue),
-      partner_docs: s.by_type.partner.docs, partner_share: s.partner_share.revenue, partner_margin_pct: s.by_type.partner.margin_pct,
-      return_docs: s.total.return_docs, returns: s.total.returns, return_pct: s.total.return_pct, fot, expenses: exp, profit, profit_pct: pct(profit, revenue),
+      partner_docs: s.by_type.partner.docs, partner_revenue: s.by_type.partner.revenue, partner_margin: s.by_type.partner.margin,
+      partner_share: s.partner_share.revenue, partner_margin_pct: s.by_type.partner.margin_pct,
+      sales_gross: s.total.gross, return_docs: s.total.return_docs, returns: s.total.returns, return_pct: s.total.return_pct,
+      fot, expenses: exp, profit, profit_pct: pct(profit, revenue),
     })
+    if (collect) {
+      for (const [name, v] of Object.entries(sales.brands)) {
+        const b = collect.brands.get(name) ?? { name, revenue: 0, cost: 0, margin: 0, margin_pct: 0 }
+        b.revenue += v.own + v.partner + v.wholesale
+        b.cost += sales.brand_cost?.[name] ?? 0
+        collect.brands.set(name, b)
+      }
+      for (const [id, p] of Object.entries(sales.products ?? {})) {
+        const x = collect.products.get(id) ?? { id, name: p.name, brand: p.brand, qty: 0, revenue: 0, cost: 0, margin_pct: 0 }
+        x.qty += p.qty
+        x.revenue += p.revenue
+        x.cost += p.cost
+        collect.products.set(id, x)
+      }
+    }
   }
   return out
+}
+
+/** Сумма строк (квартал, год) по загруженным месяцам: суммы складываются, проценты считаются заново */
+export function totalRow(label: string, rows: SummaryRow[]): SummaryRow & { months: number; of: number } {
+  const L = rows.filter((r) => r.loaded)
+  const sum = (k: keyof SummaryRow) => L.reduce((a, r) => a + (Number(r[k]) || 0), 0)
+  const has = (k: keyof SummaryRow) => L.some((r) => r[k] != null)
+  const revenue = sum("revenue"), gross = sum("gross"), profit = sum("profit"), pr = sum("partner_revenue"), sg = sum("sales_gross"), ret = sum("returns")
+  return {
+    month: label, loaded: L.length > 0, months: L.length, of: rows.length, expenses: sum("expenses"),
+    orders: has("orders") ? sum("orders") : undefined, orders_sum: has("orders_sum") ? sum("orders_sum") : undefined,
+    orders_unshipped: has("orders_unshipped") ? sum("orders_unshipped") : undefined, preorders: has("preorders") ? sum("preorders") : undefined,
+    docs: sum("docs"), revenue, cost: sum("cost"), gross, gross_pct: pct(gross, revenue),
+    partner_docs: sum("partner_docs"), partner_revenue: pr, partner_margin: sum("partner_margin"),
+    partner_share: pct(pr, revenue), partner_margin_pct: pct(sum("partner_margin"), pr),
+    sales_gross: sg, return_docs: sum("return_docs"), returns: ret, return_pct: pct(ret, sg),
+    fot: sum("fot"), profit, profit_pct: pct(profit, revenue),
+  }
+}
+
+/** Свод за последние 12 месяцев */
+export async function financeSummary(c: MedusaContainer, months = 12) {
+  return summaryRows(c, Array.from({ length: months }, (_, i) => addMonths(currentMonth(), -i)))
+}
+
+/** Свод за календарный год: месяцы, итоги кварталов и года, бренды и товары года */
+export async function financeYear(c: MedusaContainer, year: number) {
+  if (!Number.isInteger(year) || year < 2015 || year > 2100) throw new Error("Неверный год")
+  const now = currentMonth()
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`).filter((m) => m <= now)
+  const collect = { brands: new Map<string, YearBrand>(), products: new Map<string, YearProduct>() }
+  const rows = await summaryRows(c, months, collect)
+  const quarters = [1, 2, 3, 4].map((q) => ({ q, ...totalRow(`${q} квартал`, rows.filter((r) => Math.ceil(Number(r.month.slice(5)) / 3) === q)) }))
+    .filter((q) => q.of > 0)
+  const brands = [...collect.brands.values()].map((b) => ({ ...b, margin: b.revenue - b.cost, margin_pct: pct(b.revenue - b.cost, b.revenue) }))
+    .sort((a, b) => b.revenue - a.revenue).slice(0, 40)
+  const products = [...collect.products.values()].map((p) => ({ ...p, margin_pct: pct(p.revenue - p.cost, p.revenue) }))
+  return {
+    year, rows, quarters, total: totalRow(`${year} год`, rows), brands,
+    top_revenue: [...products].sort((a, b) => b.revenue - a.revenue).slice(0, 30),
+    top_qty: [...products].sort((a, b) => b.qty - a.qty).slice(0, 30),
+  }
 }
 
 /** Фоновое обновление из МС: текущий и прошлый месяц — каждый час, остальные за год — ночью (job finance-refresh) */
@@ -329,11 +391,70 @@ export function financeCsv(r: Awaited<ReturnType<typeof financeReport>>): string
   return csv(L)
 }
 
-export function summaryCsv(rows: Awaited<ReturnType<typeof financeSummary>>): string {
+export function summaryCsv(rows: SummaryRow[]): string {
   const L: unknown[][] = [["Месяц", "Заказов", "Сумма заказов", "Не отгружено", "Предзаказов", "Продаж (отгружено)", "Выручка", "Себестоимость", "Валовая маржа", "Маржа %", "Партнёрских продаж", "Доля партнёрских %", "Маржа партнёрских %", "Возвратов", "Возвраты ₽", "Возвраты %", "ФОТ", "Расходы", "Прибыль", "Прибыль %"]]
   for (const r of rows) {
     if (!r.loaded) { L.push([r.month, "нет данных"]); continue }
     L.push([r.month, r.orders, r.orders_sum, r.orders_unshipped, r.preorders, r.docs, r.revenue, r.cost, r.gross, r.gross_pct, r.partner_docs, r.partner_share, r.partner_margin_pct, r.return_docs, r.returns, r.return_pct, r.fot, r.expenses, r.profit, r.profit_pct])
   }
   return csv(L)
+}
+
+/** Год в CSV: месяцы, кварталы, итог года, бренды и товары года */
+export function yearCsv(y: Awaited<ReturnType<typeof financeYear>>): string {
+  const base = summaryCsv([...y.rows, ...y.quarters, y.total]).replace(/^\uFEFF/, "")
+  const L: unknown[][] = [[], ["Бренды года", "Выручка", "Себестоимость", "Валовая маржа", "Маржа %"]]
+  for (const b of y.brands) L.push([b.name, b.revenue, b.cost, b.margin, b.margin_pct])
+  L.push([], ["Товары года", "Бренд", "Штук", "Выручка", "Себестоимость", "Маржа %"])
+  for (const p of y.top_revenue) L.push([p.name, p.brand, p.qty, p.revenue, p.cost, p.margin_pct])
+  return "\uFEFF" + base + "\r\n" + L.map((l) => l.map(cell).join(";")).join("\r\n")
+}
+
+/**
+ * Предзаказы за всё время — по всем загруженным месяцам «Финансов» (с 2020 года):
+ * заказы-предзаказы (сумма, отгружено, не отгружено), продажи товаров-предзаказов, товары, неотгруженные предзаказы сейчас.
+ */
+export async function preorderSummary(c: MedusaContainer) {
+  const now = currentMonth()
+  const months: string[] = []
+  for (let m = now; m >= "2020-01"; m = addMonths(m, -1)) months.push(m)
+  type Prod = { id: string; name: string; brand: string; qty: number; revenue: number; cost: number }
+  const products = new Map<string, Prod>()
+  const open = new Map<string, Orders["open"][number] & { month: string }>()
+  const rows: {
+    month: string; orders: number | null; orders_sum: number | null; shipped: number | null; unshipped: number | null
+    docs: number; items: number; revenue: number; cost: number; margin_pct: number; share: number
+  }[] = []
+  for (const month of months) {
+    const sales = (await svc(c).getDoc<{ sales: Sales }>(`fsales:${month}`))?.sales
+    const od = (await svc(c).getDoc<{ orders: Orders }>(`orders:${month}`))?.orders
+    if (!sales && !od) continue
+    const pre = sales?.preorder ?? { docs: 0, items: 0, revenue: 0, cost: 0 }
+    const total = sales ? salesSummary(sales).total.revenue : 0
+    rows.push({
+      month, orders: od ? od.preorder.docs : null, orders_sum: od ? od.preorder.sum : null,
+      shipped: od ? od.preorder.shipped : null, unshipped: od ? od.preorder.unshipped : null,
+      docs: pre.docs, items: pre.items, revenue: pre.revenue, cost: pre.cost, margin_pct: pct(pre.revenue - pre.cost, pre.revenue), share: pct(pre.revenue, total),
+    })
+    for (const [id, p] of Object.entries(sales?.preorder_products ?? {})) {
+      const x = products.get(id) ?? { id, name: p.name, brand: p.brand, qty: 0, revenue: 0, cost: 0 }
+      x.qty += p.qty
+      x.revenue += p.revenue
+      x.cost += p.cost
+      products.set(id, x)
+    }
+    for (const o of od?.open ?? []) if (o.preorder) open.set(o.id ?? `${month}:${o.name}`, { ...o, month })
+  }
+  const sum = (k: "orders" | "orders_sum" | "shipped" | "unshipped" | "docs" | "items" | "revenue" | "cost") => rows.reduce((a, r) => a + (r[k] ?? 0), 0)
+  const revenue = sum("revenue"), cost = sum("cost")
+  return {
+    since: rows.length ? rows[rows.length - 1].month : null,
+    total: {
+      orders: sum("orders"), orders_sum: sum("orders_sum"), shipped: sum("shipped"), unshipped: sum("unshipped"),
+      docs: sum("docs"), items: sum("items"), revenue, cost, margin: revenue - cost, margin_pct: pct(revenue - cost, revenue),
+    },
+    rows,
+    products: [...products.values()].map((p) => ({ ...p, margin_pct: pct(p.revenue - p.cost, p.revenue) })).sort((a, b) => b.revenue - a.revenue).slice(0, 50),
+    open: [...open.values()].sort((a, b) => a.moment.localeCompare(b.moment)),
+  }
 }

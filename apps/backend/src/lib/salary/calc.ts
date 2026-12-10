@@ -138,6 +138,8 @@ export type Sales = {
   preorder_approx?: boolean
   /** Себестоимость по брендам за вычетом возвратов, ₽ — для «Финансов» */
   brand_cost?: Record<string, number>
+  /** Товары-предзаказы: id товара МС → название, бренд, штук, выручка, себестоимость (за вычетом возвратов) */
+  preorder_products?: Record<string, { name: string; brand: string; qty: number; revenue: number; cost: number }>
   /** Продажи до вычета возвратов и возвраты: документов, штук */
   gross: Record<SaleType, number>
   return_docs: Record<SaleType, number>
