@@ -10,7 +10,7 @@ type TypeRow = {
   gross: number; returns: number; return_docs: number; return_items: number; return_pct: number
 }
 type Channel = TypeRow & { name: string; type: SaleType }
-type Product = { name: string; brand: string; qty: number; revenue: number; cost: number; margin_pct?: number }
+type Product = { id?: string; name: string; brand: string; qty: number; revenue: number; cost: number; margin_pct?: number }
 type Expense = { id: string; title: string; category: string; amount: number; recurring: boolean; skipped: boolean }
 type Recurring = { id: string; title: string; category: string; amount: number; from: string; to?: string }
 type Report = {
@@ -24,17 +24,20 @@ type Report = {
     no_cost_products: { id: string; name: string; brand: string; qty: number; revenue: number }[]
   }
   orders: Orders | null; orders_error: string | null; manual_costs: Record<string, number>
+  zero_checked_at: string | null
+  partial_cost: { id: string; name: string; brand: string; qty: number; revenue: number; cost: number; margin_pct: number; batches: Batch[] }[]
   pnl: { goods: number; services: number; revenue: number; cost: number; gross: number; gross_pct: number; fot: number; fot_pct: number; expenses: number; expenses_pct: number; profit: number; profit_pct: number }
   expenses: Expense[]; expenses_by_category: Record<string, number>; categories: string[]; recurring: Recurring[]
   top_revenue: Product[]; top_qty: Product[]
   brands: { name: string; revenue: number; own: number; partner: number; wholesale: number; cost: number; margin: number; margin_pct: number }[]
 }
+type Batch = { type: string; id: string; name: string; moment: string; quantity: number; url: string }
 type OrderGroup = { docs: number; sum: number; shipped: number; unshipped: number }
 type Orders = {
   total: OrderGroup; cancelled: { docs: number; sum: number }; preorder: OrderGroup
   by_state: (OrderGroup & { name: string; cancelled: boolean })[]
   by_channel: (OrderGroup & { name: string; type: SaleType })[]
-  open: { name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }[]
+  open: { id?: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }[]
 }
 type SummaryRow = {
   month: string; loaded: boolean; closed?: boolean; expenses: number
@@ -87,6 +90,7 @@ export function FinanceView({ current }: { current: string }) {
             <Stat label="Расходы" value={rub(data.pnl.expenses)} hint={P(data.pnl.expenses_pct)} />
             <Stat label="Прибыль" value={<span className={data.pnl.profit < 0 ? "text-ui-fg-error" : ""}>{rub(data.pnl.profit)}</span>} hint={`${P(data.pnl.profit_pct)} от выручки`} />
           </div>
+          {data.partial_cost.length > 0 && <PartialCost rows={data.partial_cost} checked={data.zero_checked_at} />}
           {s.no_cost_products.length > 0 && <NoCost rows={s.no_cost_products} items={s.no_cost_items} onSaved={() => load(true)} />}
 
           <Container className="divide-y p-0">
@@ -134,7 +138,7 @@ export function FinanceView({ current }: { current: string }) {
             <Expenses data={data} month={month} onChanged={setData} />
           </div>
 
-          <Products byRevenue={data.top_revenue} byQty={data.top_qty} />
+          <Products byRevenue={data.top_revenue} byQty={data.top_qty} partial={new Set(data.partial_cost.map((x) => x.id))} />
 
           <Container className="divide-y p-0">
             <div className="px-6 py-4"><Heading level="h2">Бренды</Heading></div>
@@ -195,7 +199,7 @@ function MarginBadge({ revenue, cost }: { revenue: number; cost: number }) {
 }
 
 /** Товары месяца: одна таблица, переключатель «по выручке / по штукам» */
-function Products({ byRevenue, byQty }: { byRevenue: Product[]; byQty: Product[] }) {
+function Products({ byRevenue, byQty, partial }: { byRevenue: Product[]; byQty: Product[]; partial: Set<string> }) {
   const [mode, setMode] = useState<"revenue" | "qty">("revenue")
   const [all, setAll] = useState(false)
   const rows = mode === "revenue" ? byRevenue : byQty
@@ -223,7 +227,7 @@ function Products({ byRevenue, byQty }: { byRevenue: Product[]; byQty: Product[]
               <td className={`${td} text-right`}>{p.qty}</td>
               <td className={`${td} whitespace-nowrap text-right font-medium`}>{rub(p.revenue)}</td>
               <td className={`${td} whitespace-nowrap text-right text-ui-fg-subtle`}>{p.cost ? rub(p.cost) : "—"}</td>
-              <td className={td}><MarginBadge revenue={p.revenue} cost={p.cost} /></td>
+              <td className={td}><MarginBadge revenue={p.revenue} cost={p.cost} />{p.id && partial.has(p.id) && <div className="mt-0.5 text-xs text-ui-fg-error">есть партия с ценой 0 — завышена</div>}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -249,9 +253,10 @@ function NoCost({ rows, items, onSaved }: { rows: Report["sales"]["no_cost_produ
     } catch (e) { toast.error((e as Error).message) } finally { setSaving(false) }
   }
   const isMsId = (id: string) => /^[0-9a-f-]{36}$/.test(id)
+  const [open, setOpen] = useState(false)
   return (
     <Container className="p-0">
-      <details className="group">
+      <details className="group" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4">
           <span className="flex flex-col">
             <Text weight="plus" className="text-ui-fg-error">Нет себестоимости: {rows.length} товаров, {items} шт.</Text>
@@ -261,18 +266,18 @@ function NoCost({ rows, items, onSaved }: { rows: Report["sales"]["no_cost_produ
         </summary>
         <div className="border-t border-ui-border-base px-6 py-4">
           <Text size="small" className="mb-3 text-ui-fg-subtle">
-            Себестоимость МойСклад считает сам по приёмкам. Если товара нет в приёмках, проставьте закупочную цену в карточке товара в МойСкладе (ссылка «в МС») или впишите себестоимость за 1 шт. здесь — она учтётся только в «Финансах», в МойСклад ничего не записывается.
+            Себестоимость МойСклад считает по оприходованиям и приёмкам. Справа — документы с этим товаром: красные — где цена 0 ₽, их и нужно исправить в МойСкладе (потом нажмите «Обновить продажи из МС»). Или впишите себестоимость за 1 шт. здесь — она учтётся только в «Финансах», в МойСклад ничего не записывается.
           </Text>
           <div className="overflow-x-auto">
             <table className="w-full text-sm tabular-nums">
-              <thead><tr><th className={th}>Товар</th><th className={`${th} text-right`}>Штук</th><th className={`${th} text-right`}>Выручка</th><th className={th}>Себестоимость за 1 шт., ₽</th><th className={th} /></tr></thead>
+              <thead><tr><th className={th}>Товар</th><th className={`${th} text-right`}>Штук</th><th className={`${th} text-right`}>Выручка</th><th className={th}>Себестоимость за 1 шт., ₽</th><th className={th}>Оприходования и приёмки в МС</th></tr></thead>
               <tbody>{rows.map((p) => (
                 <tr key={p.id} className="border-t border-ui-border-base">
                   <td className={`${td} min-w-[260px]`}><div className="font-medium">{p.name}</div><div className="text-xs text-ui-fg-subtle">{p.brand}</div></td>
                   <td className={`${td} text-right`}>{p.qty}</td>
                   <td className={`${td} whitespace-nowrap text-right`}>{rub(p.revenue)}</td>
                   <td className={td}><Input size="small" className="w-32" inputMode="decimal" placeholder={p.qty ? `цена ≈ ${rub(p.revenue / p.qty)}` : ""} value={vals[p.id] ?? ""} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td>
-                  <td className={td}>{isMsId(p.id) && <a className="text-ui-fg-interactive hover:underline" href={`https://online.moysklad.ru/app/#good/edit?id=${p.id}`} target="_blank" rel="noreferrer">в МС</a>}</td>
+                  <td className={td}>{isMsId(p.id) && open ? <Receipts id={p.id} /> : null}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -281,6 +286,87 @@ function NoCost({ rows, items, onSaved }: { rows: Report["sales"]["no_cost_produ
         </div>
       </details>
     </Container>
+  )
+}
+
+const dmy = (m: string) => `${m.slice(8, 10)}.${m.slice(5, 7)}.${m.slice(2, 4)}`
+
+/** Ссылки на партии с ценой 0 */
+function BatchLinks({ list }: { list: Batch[] }) {
+  return (
+    <div className="flex flex-col gap-1">
+      {list.slice(0, 5).map((b) => (
+        <a key={b.type + b.id} href={b.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm hover:underline">
+          <span className="font-medium text-ui-fg-error">{b.name}</span>
+          <span className="text-xs text-ui-fg-muted">{dmy(b.moment)} · {b.quantity} шт. · цена 0 ₽</span>
+        </a>
+      ))}
+      {list.length > 5 && <Text size="xsmall" className="text-ui-fg-muted">и ещё {list.length - 5}</Text>}
+    </div>
+  )
+}
+
+/** Товары, у которых себестоимость есть, но хоть одна партия поступила с ценой 0 — маржа завышена */
+function PartialCost({ rows, checked }: { rows: Report["partial_cost"]; checked: string | null }) {
+  return (
+    <Container className="p-0">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4">
+          <span className="flex flex-col">
+            <Text weight="plus" className="text-ui-fg-error">Маржа завышена: у {rows.length} товаров в одной из партий нет себестоимости</Text>
+            <Text size="small" className="text-ui-fg-subtle">МойСклад усредняет себестоимость по партиям, партия с ценой 0 её занижает. Нажмите, чтобы открыть товары и документы.</Text>
+          </span>
+          <ChevronRight className="shrink-0 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="overflow-x-auto border-t border-ui-border-base px-6 py-4">
+          <table className="w-full text-sm tabular-nums">
+            <thead><tr><th className={th}>Товар</th><th className={`${th} text-right`}>Штук</th><th className={`${th} text-right`}>Выручка</th><th className={th}>Маржа сейчас</th><th className={th}>Партии с ценой 0 — исправить в МС</th></tr></thead>
+            <tbody>{rows.map((p) => (
+              <tr key={p.id} className="border-t border-ui-border-base">
+                <td className={`${td} min-w-[240px]`}><div className="font-medium">{p.name}</div><div className="text-xs text-ui-fg-subtle">{p.brand}</div></td>
+                <td className={`${td} text-right`}>{p.qty}</td>
+                <td className={`${td} whitespace-nowrap text-right`}>{rub(p.revenue)}</td>
+                <td className={td}><Badge size="2xsmall" color="orange">{P(p.margin_pct)} — завышена</Badge></td>
+                <td className={td}><BatchLinks list={p.batches} /></td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {checked && <Text size="xsmall" className="mt-3 text-ui-fg-muted">Партии проверены {new Date(checked).toLocaleString("ru-RU")}. Проверка — каждую ночь и по кнопке «Обновить продажи из МС» (не чаще раза в 6 часов). После исправления в МС нажмите «Обновить».</Text>}
+        </div>
+      </details>
+    </Container>
+  )
+}
+
+type Receipt = { type: string; id: string; name: string; moment: string; price: number; quantity: number; url: string }
+// Запросы к МС по одному товару за раз — чтобы не упереться в лимиты МС
+let queue: Promise<unknown> = Promise.resolve()
+const queued = <T,>(f: () => Promise<T>): Promise<T> => {
+  const p = queue.then(f, f)
+  queue = p.catch(() => null)
+  return p
+}
+
+/** Документы поступления товара в МС; нулевая цена — красным */
+function Receipts({ id }: { id: string }) {
+  const [list, setList] = useState<Receipt[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    queued(() => api<{ receipts: Receipt[] }>(`/finance/receipts/${id}`)).then((d) => setList(d.receipts)).catch((e) => setError(e.message))
+  }, [id])
+  const card = <a className="text-ui-fg-interactive hover:underline" href={`https://online.moysklad.ru/app/#good/edit?id=${id}`} target="_blank" rel="noreferrer">карточка товара</a>
+  if (error) return <Text size="xsmall" className="text-ui-fg-error">{error} · {card}</Text>
+  if (!list) return <Text size="xsmall" className="text-ui-fg-muted">ищу в МойСкладе…</Text>
+  if (!list.length) return <Text size="xsmall" className="text-ui-fg-subtle">Нет оприходований и приёмок — товар продан без поступления. Оприходуйте его с ценой или поставьте закупочную цену: {card}</Text>
+  return (
+    <div className="flex flex-col gap-1">
+      {list.map((r, i) => (
+        <a key={r.id + i} href={r.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm hover:underline">
+          <span className={r.price ? "text-ui-fg-subtle" : "font-medium text-ui-fg-error"}>{r.name}</span>
+          <span className="text-xs text-ui-fg-muted">{r.moment.slice(8, 10)}.{r.moment.slice(5, 7)}.{r.moment.slice(2, 4)} · {r.quantity} шт. · {r.price ? `${rub(r.price)} за шт.` : "цена 0 ₽"}</span>
+        </a>
+      ))}
+    </div>
   )
 }
 
@@ -330,7 +416,7 @@ function OrdersBlock({ orders: o, error }: { orders: Orders | null; error: strin
               <thead><tr>{["Заказ", "Дата", "Канал", "Статус", "Сумма", "Отгружено", "Оплачено"].map((h, i) => <th key={h} className={`${th} ${i > 3 ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
               <tbody>{o.open.map((x) => (
                 <tr key={x.name + x.moment} className="border-t border-ui-border-base">
-                  <td className={td}>№ {x.name}{x.preorder && <Badge size="2xsmall" color="purple" className="ml-2">предзаказ</Badge>}</td>
+                  <td className={td}>{x.id ? <a className="text-ui-fg-interactive hover:underline" href={`https://online.moysklad.ru/app/#customerorder/edit?id=${x.id}`} target="_blank" rel="noreferrer">№ {x.name}</a> : <>№ {x.name}</>}{x.preorder && <Badge size="2xsmall" color="purple" className="ml-2">предзаказ</Badge>}</td>
                   <td className={`${td} whitespace-nowrap`}>{x.moment.slice(8, 10)}.{x.moment.slice(5, 7)}</td>
                   <td className={td}>{x.channel}</td>
                   <td className={td}>{x.state}</td>

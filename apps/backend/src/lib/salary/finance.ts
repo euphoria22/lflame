@@ -4,6 +4,7 @@ import SalaryModuleService from "../../modules/salary/service"
 import { calcMonth, emptySales, Sales, SALE_TYPES, SaleType } from "./calc"
 import { addMonths, loadMonthSales } from "./ms-sales"
 import { loadMonthOrders, Orders } from "./ms-orders"
+import { scanZeroCost, ZeroIndex } from "./ms-receipts"
 import { assertMonth, currentMonth, loadMonth, loadSettings, monthSales, monthShifts } from "./salary"
 
 /**
@@ -150,6 +151,15 @@ export async function monthOrders(c: MedusaContainer, month: string, refresh: bo
   return doc
 }
 
+const ZERO_TTL = 6 * 3600_000
+
+/** Проверить все оприходования и приёмки на партии с ценой 0 (несколько минут): ночью и по «Обновить», если проверка старше 6 часов */
+export async function zeroCostIndex(c: MedusaContainer): Promise<ZeroIndex> {
+  const doc = await scanZeroCost(c)
+  await svc(c).putDoc("zero-cost:index", doc)
+  return doc
+}
+
 /** Себестоимость за штуку (₽), проставленная владельцем товарам, у которых её нет в МС: id товара МС → ₽ */
 export async function loadManualCosts(c: MedusaContainer): Promise<Record<string, number>> {
   return (await svc(c).getDoc<{ costs: Record<string, number> }>("finance:costs"))?.costs ?? {}
@@ -181,6 +191,10 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
       .catch((e: Error) => ({ fetched_at: "", orders: null, error: e.message })),
   ])
   const sales = sd.sales
+  // Партии с нулевой ценой: при «Обновить» — перепроверить, если проверка старше 6 часов
+  const zc = await svc(c).getDoc<ZeroIndex>("zero-cost:index")
+  const zero = refresh && (!zc || Date.now() - Date.parse(zc.fetched_at) > ZERO_TTL)
+    ? await zeroCostIndex(c).catch(() => zc) : zc
   // ФОТ — по продажам для зарплат (свои правила месяца и возвратов)
   const salarySales = m.closed ? null : (await monthSales(c, settings, month)).sales
   const fot = m.closed ? m.closed.result.fot : calcMonth(settings, month, m, salarySales!, await monthShifts(settings, month)).fot
@@ -194,7 +208,7 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
   const revenue = s.total.revenue + s.services
   const gross = s.total.margin + s.services
   const profit = gross - fot - expTotal
-  const products = Object.values(sales.products ?? {})
+  const products = Object.entries(sales.products ?? {}).map(([id, p]) => ({ id, ...p }))
   const brands = Object.entries(sales.brands)
     .map(([name, v]) => {
       const revenue = v.own + v.partner + v.wholesale, cost = sales.brand_cost?.[name] ?? 0
@@ -213,6 +227,13 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
     top_revenue: [...products].sort((a, b) => b.revenue - a.revenue).slice(0, 20).map((p) => ({ ...p, margin_pct: pct(p.revenue - p.cost, p.revenue) })),
     top_qty: [...products].sort((a, b) => b.qty - a.qty).slice(0, 20).map((p) => ({ ...p, margin_pct: pct(p.revenue - p.cost, p.revenue) })),
     brands,
+    zero_checked_at: zero?.fetched_at ?? null,
+    // Проданные товары с себестоимостью, у которых хоть одна партия поступила с ценой 0 — маржа завышена
+    partial_cost: Object.entries(sales.products ?? {})
+      .filter(([id, p]) => p.cost > 0 && p.qty > 0 && zero?.products[id]?.length)
+      .map(([id, p]) => ({ id, name: p.name, brand: p.brand, qty: p.qty, revenue: p.revenue, cost: p.cost, margin_pct: pct(p.revenue - p.cost, p.revenue), batches: zero!.products[id] }))
+      .sort((a, b) => b.revenue - a.revenue),
+    zero_batches: Object.fromEntries(Object.keys(sales.no_cost_products ?? {}).filter((id) => zero?.products[id]).map((id) => [id, zero!.products[id]])),
   }
 }
 
@@ -263,6 +284,7 @@ export async function refreshFinance(c: MedusaContainer, months: string[]) {
     await financeSales(c, month, true)
     await monthOrders(c, month, true)
   }
+  if (months.length > 2) await zeroCostIndex(c)
 }
 
 const cell = (v: unknown) => {

@@ -281,10 +281,10 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     .sort((a, b) => b[1].qty - a[1].qty || b[1].revenue - a[1].revenue).slice(0, 50))
   sales.preorder.revenue = r(sales.preorder.revenue)
   sales.preorder.cost = r(sales.preorder.cost)
-  // Товары месяца: храним первые 100 по выручке
+  // Товары месяца: все проданные (для проверки партий без себестоимости), не больше 5000
   sales.products = Object.fromEntries(Object.entries(sales.products)
     .map(([k, v]) => [k, { ...v, revenue: r(v.revenue), cost: r(v.cost) }] as const)
-    .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 100))
+    .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 5000))
   for (const c of Object.keys(sales.channels)) sales.channels[c] = r(sales.channels[c])
   sales.services = r(sales.services ?? 0)
   for (const b of Object.keys(sales.brand_cost ?? {})) sales.brand_cost![b] = r(sales.brand_cost![b])
