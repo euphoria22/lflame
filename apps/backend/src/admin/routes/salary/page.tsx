@@ -13,6 +13,7 @@ type Who = {
   can_claim: boolean
   employee: { id: string; name: string; role: Role } | null
   month: string
+  staff_from?: string
   settings?: Settings
   me?: string
 } & Partial<Options>
@@ -36,7 +37,7 @@ const SalaryPage = () => {
     return (
       <div className="flex flex-col gap-4">
         {who.can_claim && <Claim onDone={load} />}
-        {who.employee ? <MySalary current={who.month} /> : (
+        {who.employee ? <MySalary current={who.month} from={who.staff_from} /> : (
           <Container className="px-6 py-4">
             <Heading>Моя зарплата</Heading>
             <Text size="small" className="text-ui-fg-subtle">Ваша учётная запись пока не привязана к сотруднику. Попросите владельца выбрать её в настройках зарплат.</Text>

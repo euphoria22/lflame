@@ -17,6 +17,7 @@ export type Settings = {
   new_seller_months: number
   new_seller_pct: number
   payouts: Record<Role, PayoutRule[]>
+  staff_from: string
 }
 type PayPart = "shifts" | "shifts_1" | "shifts_2" | "salary" | "kpi" | "pot" | "extras"
 type PayoutRule = { id: string; label: string; parts: PayPart[] }
@@ -113,6 +114,10 @@ export function SettingsView({ settings, options, me, onSaved }: { settings: Set
               </div>
             ))}
             <div className="flex items-center justify-between gap-2 pt-2">
+              <Text size="small">Сотрудники видят свою зарплату начиная с месяца</Text>
+              <Input size="small" type="month" className="w-40" value={s.staff_from} onChange={(v) => setS({ ...s, staff_from: v.target.value })} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
               <Text size="small">Новый продавец: первые</Text>
               <div className="flex items-center gap-2">
                 <Input size="small" type="number" className="w-16" value={s.new_seller_months} onChange={(v) => setS({ ...s, new_seller_months: Number(v.target.value) })} />

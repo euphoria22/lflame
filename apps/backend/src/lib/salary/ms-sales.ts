@@ -22,7 +22,9 @@ type Position = {
   quantity: number
   price: number
   discount?: number
-  assortment?: { meta: Meta; name?: string; product?: { meta: Meta } }
+  /** Себестоимость позиции, копейки (МС считает сам для отгрузок, чеков и возвратов) */
+  cost?: number
+  assortment?: { meta: Meta; name?: string; product?: { meta: Meta }; buyPrice?: { value?: number } }
 }
 type Doc = {
   moment?: string
@@ -76,10 +78,16 @@ export async function loadChannels(ms: MoyskladModuleService): Promise<Map<strin
 /** Бренд товара МС: по товару на сайте (external_id), иначе — по названию позиции */
 async function brandLookup(container: MedusaContainer) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const { data } = await query.graph({ entity: "product", fields: ["external_id", "brand.name"], pagination: { take: 50000 } })
+  const { data } = await query.graph({ entity: "product", fields: ["external_id", "title", "metadata", "brand.name"], pagination: { take: 50000 } })
   const byMs = new Map<string, string>()
-  for (const p of data as { external_id?: string | null; brand?: { name?: string } | null }[]) {
-    if (p.external_id && p.brand?.name) byMs.set(p.external_id, p.brand.name)
+  // Товары с отметкой «Предзаказ» на сайте и названия товаров сайта
+  const preorder = new Set<string>()
+  const titles = new Map<string, string>()
+  for (const p of data as { external_id?: string | null; title?: string; metadata?: Record<string, unknown> | null; brand?: { name?: string } | null }[]) {
+    if (!p.external_id) continue
+    if (p.brand?.name) byMs.set(p.external_id, p.brand.name)
+    if (p.metadata?.preorder) preorder.add(p.external_id)
+    if (p.title) titles.set(p.external_id, p.title)
   }
   let matchers: BrandMatcher[] = []
   try {
@@ -89,14 +97,17 @@ async function brandLookup(container: MedusaContainer) {
     // без справочника брендов — только товары сайта
   }
   const cache = new Map<string, string>()
-  return (a: Position["assortment"]): string => {
-    if (!a) return "Без бренда"
-    const productId = a.meta.type === "variant" ? idFromHref(a.product?.meta.href ?? "") : idFromHref(a.meta.href)
-    const known = productId ? byMs.get(productId) : undefined
-    if (known) return known
-    const name = a.name ?? ""
-    if (!cache.has(name)) cache.set(name, matchBrand(name, matchers)?.brand.name ?? "Без бренда")
-    return cache.get(name)!
+  return (a: NonNullable<Position["assortment"]>) => {
+    const productId = (a.meta.type === "variant" ? idFromHref(a.product?.meta.href ?? "") : idFromHref(a.meta.href)) ?? ""
+    // Название товара без размера: «Куртка X (M)» → «Куртка X»
+    const name = titles.get(productId) ?? (a.name ?? "").replace(/\s*\([^()]*\)\s*$/, "")
+    let brand = byMs.get(productId)
+    if (!brand) {
+      const raw = a.name ?? ""
+      if (!cache.has(raw)) cache.set(raw, matchBrand(raw, matchers)?.brand.name ?? "Без бренда")
+      brand = cache.get(raw)!
+    }
+    return { brand, product: productId || name, name, preorder: preorder.has(productId) }
   }
 }
 
@@ -108,26 +119,60 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
   const { from, to } = monthRange(month)
   const sales = emptySales()
 
-  const add = (doc: Doc, sign: 1 | -1, sale: boolean, positions: Position[]) => {
+  const add = (doc: Doc, sign: 1 | -1, sale: boolean, positions: Position[], entity: string) => {
     const href = doc.salesChannel?.meta.href ?? doc.demand?.salesChannel?.meta.href
     const channel = href ? channels.get(idFromHref(href) ?? "") ?? "" : ""
     const type: SaleType = typeOfChannel(settings, channel)
     let docSum = 0
     let items = 0
+    let docCost = 0
+    let hasPreorder = false
     for (const p of positions) {
       if (!p.assortment || p.assortment.meta.type === "service") continue
       const sum = (p.price * p.quantity * (1 - (p.discount ?? 0) / 100)) / 100
+      // Себестоимость: из документа МС; нет — закупочная цена товара
+      let cost = typeof p.cost === "number" ? p.cost / 100 : ((p.assortment.buyPrice?.value ?? 0) * p.quantity) / 100
+      if (!cost) sales.no_cost_items += p.quantity
+      cost = Math.max(0, cost)
       docSum += sum
+      docCost += cost
       items += p.quantity
-      const brand = brandOf(p.assortment)
-      const b = (sales.brands[brand] ??= { own: 0, partner: 0, wholesale: 0 })
+      const info = brandOf(p.assortment)
+      const b = (sales.brands[info.brand] ??= { own: 0, partner: 0, wholesale: 0 })
       b[type] += sign * sum
+      const pr = (sales.products[info.product] ??= { name: info.name, brand: info.brand, qty: 0, revenue: 0, cost: 0 })
+      pr.qty += sign * p.quantity
+      pr.revenue += sign * sum
+      pr.cost += sign * cost
+      if (sign < 0) {
+        const rp = (sales.returned_products[info.product] ??= { name: info.name, brand: info.brand, qty: 0, revenue: 0, cost: 0 })
+        rp.qty += p.quantity
+        rp.revenue += sum
+        sales.returned_brands[info.brand] = (sales.returned_brands[info.brand] ?? 0) + sum
+      }
+      if (info.preorder) {
+        hasPreorder = true
+        sales.preorder.items += sign * p.quantity
+        sales.preorder.revenue += sign * sum
+        sales.preorder.cost += sign * cost
+      }
     }
     if (!docSum) return
     sales.by_type[type] += sign * docSum
+    sales.cost[type] += sign * docCost
+    sales.items[type] += sign * items
+    if (sale) sales.docs[type]++
+    if (sale && hasPreorder) sales.preorder.docs++
     if (sign < 0) sales.returns[type] += docSum
-    const ch = channel || "Без канала"
+    // Розничные чеки и возвраты кассы без канала — это магазин
+    const ch = channel || (entity.startsWith("retail") ? "Магазин (касса)" : "Без канала")
     sales.channels[ch] = (sales.channels[ch] ?? 0) + sign * docSum
+    const cs = (sales.channel_stats[ch] ??= { type, docs: 0, items: 0, revenue: 0, cost: 0, return_docs: 0, return_items: 0, returns: 0 })
+    cs.revenue += sign * docSum
+    cs.cost += sign * docCost
+    if (sale) { cs.docs++; cs.items += items } else { cs.return_docs++; cs.return_items += items; cs.returns += docSum }
+    if (sale) sales.gross[type] += docSum
+    else { sales.return_docs[type]++; sales.return_items[type] += items }
     if (sale && type === "own") {
       sales.own_docs++
       sales.own_items += items
@@ -149,7 +194,7 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
         if (doc.positions?.meta && doc.positions.meta.size > rows.length) {
           rows = await ms.api.listAll<Position>(doc.positions.meta.href.replace(/^.*\/api\/remap\/1\.2\//, ""), { expand: "assortment" })
         }
-        add(doc, src.sign, src.sign > 0, rows)
+        add(doc, src.sign, src.sign > 0, rows, src.entity)
       }
       if (offset + 100 >= page.meta.size || !page.rows.length) break
     }
@@ -161,6 +206,19 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     sales.returns[t] = r(sales.returns[t])
   }
   for (const b of Object.values(sales.brands)) for (const t of Object.keys(b) as SaleType[]) b[t] = r(b[t])
+  for (const t of Object.keys(sales.cost) as SaleType[]) sales.cost[t] = r(sales.cost[t])
+  for (const t of Object.keys(sales.gross) as SaleType[]) sales.gross[t] = r(sales.gross[t])
+  for (const c of Object.values(sales.channel_stats)) { c.revenue = r(c.revenue); c.cost = r(c.cost); c.returns = r(c.returns) }
+  for (const b of Object.keys(sales.returned_brands)) sales.returned_brands[b] = r(sales.returned_brands[b])
+  sales.returned_products = Object.fromEntries(Object.entries(sales.returned_products)
+    .map(([k, v]) => [k, { ...v, revenue: r(v.revenue) }] as const)
+    .sort((a, b) => b[1].qty - a[1].qty || b[1].revenue - a[1].revenue).slice(0, 50))
+  sales.preorder.revenue = r(sales.preorder.revenue)
+  sales.preorder.cost = r(sales.preorder.cost)
+  // Товары месяца: храним первые 100 по выручке
+  sales.products = Object.fromEntries(Object.entries(sales.products)
+    .map(([k, v]) => [k, { ...v, revenue: r(v.revenue), cost: r(v.cost) }] as const)
+    .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 100))
   for (const c of Object.keys(sales.channels)) sales.channels[c] = r(sales.channels[c])
   return sales
 }

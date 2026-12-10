@@ -30,8 +30,8 @@ type Rules = {
 const MARK: Record<string, string> = { "100": "выполнено", "50": "частично", "0": "не выполнено" }
 
 /** «Моя зарплата»: свой расчёт, котёл, план, задачи, прогноз и калькулятор (ТЗ, п. 9.1 «Кабинет сотрудника») */
-export function MySalary({ current }: { current: string }) {
-  const [month, setMonth] = useState(current)
+export function MySalary({ current, from = "" }: { current: string; from?: string }) {
+  const [month, setMonth] = useState(current < from ? from : current)
   const [data, setData] = useState<My | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -50,7 +50,7 @@ export function MySalary({ current }: { current: string }) {
           {data && <Text size="small" className="text-ui-fg-subtle">{data.employee.name} · {ROLE_LABEL[data.employee.role]}</Text>}
         </div>
         <div className="flex items-center gap-1">
-          <IconButton size="small" variant="transparent" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft /></IconButton>
+          <IconButton size="small" variant="transparent" disabled={!!from && month <= from} onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft /></IconButton>
           <Text weight="plus" className="w-36 text-center capitalize">{monthTitle(month)}</Text>
           <IconButton size="small" variant="transparent" disabled={month >= current} onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight /></IconButton>
         </div>

@@ -51,6 +51,8 @@ export type Settings = {
   new_seller_pct: number
   /** График выплат по должностям: когда и какие части зарплаты выплачиваются */
   payouts: Record<Role, PayoutRule[]>
+  /** С какого месяца сотрудники видят «Мою зарплату» (раньше была другая система оплаты) */
+  staff_from: string
 }
 
 /**
@@ -112,6 +114,25 @@ export type Sales = {
   /** Своих чеков и отгрузок, товаров в них — для подсказки «товаров в заказе» */
   own_docs: number
   own_items: number
+  /** Для «Финансов»: число продаж (чеков и отгрузок), товаров и себестоимость по типам за вычетом возвратов */
+  docs: Record<SaleType, number>
+  items: Record<SaleType, number>
+  cost: Record<SaleType, number>
+  /** Продажи товаров с отметкой «Предзаказ» на сайте */
+  preorder: { docs: number; items: number; revenue: number; cost: number }
+  /** Товары месяца: id товара МС → название, бренд, штук, выручка, себестоимость */
+  products: Record<string, { name: string; brand: string; qty: number; revenue: number; cost: number }>
+  /** Проданных штук без себестоимости в МС — маржа по ним завышена */
+  no_cost_items: number
+  /** Продажи до вычета возвратов и возвраты: документов, штук */
+  gross: Record<SaleType, number>
+  return_docs: Record<SaleType, number>
+  return_items: Record<SaleType, number>
+  /** По каналам («Магазин (касса)», la:flamme, партнёры…): продажи, возвраты, себестоимость */
+  channel_stats: Record<string, { type: SaleType; docs: number; items: number; revenue: number; cost: number; return_docs: number; return_items: number; returns: number }>
+  /** Что возвращают: товары (первые 50) и бренды, ₽ */
+  returned_products: Record<string, { name: string; brand: string; qty: number; revenue: number; cost: number }>
+  returned_brands: Record<string, number>
 }
 
 export type Shifts = Record<string, { month: number; first_half: number }>
@@ -166,6 +187,7 @@ export function defaultSettings(): Settings {
     new_seller_months: 2,
     new_seller_pct: 50,
     payouts: DEFAULT_PAYOUTS,
+    staff_from: "2026-12",
   }
 }
 
@@ -376,4 +398,8 @@ export function fullKpi(s: Settings): MonthInput["kpi"] {
 export const emptySales = (): Sales => ({
   by_type: { own: 0, partner: 0, wholesale: 0 }, returns: { own: 0, partner: 0, wholesale: 0 },
   brands: {}, channels: {}, own_docs: 0, own_items: 0,
+  docs: { own: 0, partner: 0, wholesale: 0 }, items: { own: 0, partner: 0, wholesale: 0 }, cost: { own: 0, partner: 0, wholesale: 0 },
+  preorder: { docs: 0, items: 0, revenue: 0, cost: 0 }, products: {}, no_cost_items: 0,
+  gross: { own: 0, partner: 0, wholesale: 0 }, return_docs: { own: 0, partner: 0, wholesale: 0 }, return_items: { own: 0, partner: 0, wholesale: 0 },
+  channel_stats: {}, returned_products: {}, returned_brands: {},
 })
