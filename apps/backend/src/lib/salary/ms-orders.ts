@@ -27,7 +27,7 @@ type Order = {
   positions?: { rows?: { quantity: number; shipped?: number; assortment?: { meta: Meta; product?: { meta: Meta } } }[] }
 }
 
-export type OpenOrder = { name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }
+export type OpenOrder = { id: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }
 type Group = { docs: number; sum: number; shipped: number; unshipped: number }
 export type Orders = {
   total: Group
@@ -97,7 +97,7 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
       addTo(ch, sum, shipped, unshipped)
       if (preorder) addTo(out.preorder, sum, shipped, unshipped)
       if (unshipped > 0) {
-        out.open.push({ name: o.name, moment: o.moment, channel, state: stateName, sum, shipped, payed: (o.payedSum ?? 0) / 100, preorder })
+        out.open.push({ id: o.id, name: o.name, moment: o.moment, channel, state: stateName, sum, shipped, payed: (o.payedSum ?? 0) / 100, preorder })
       }
     }
     if (offset + 100 >= page.meta.size || !page.rows.length) break
