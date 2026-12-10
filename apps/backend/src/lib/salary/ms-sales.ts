@@ -5,6 +5,7 @@ import MoyskladModuleService from "../../modules/moysklad/service"
 import { BrandMatcher, matchBrand } from "../catalog/brands"
 import { BRAND_MODULE } from "../../modules/brand"
 import { idFromHref } from "../moysklad/types"
+import { preorderProductsFor } from "./preorder-history"
 import { emptySales, Sales, SaleType, Settings, typeOfChannel } from "./calc"
 
 /**
@@ -58,6 +59,11 @@ export function returnMonth(returnedAt: string, soldAt: string | undefined): str
   return sold >= addMonths(r, -1) && sold <= r ? sold : r
 }
 
+/** Календарный месяц по Москве — как в отчётах МС («Прибыли и убытки») */
+export function msCalendarRange(month: string): { from: string; to: string } {
+  return { from: `${month}-01 00:00:00`, to: `${addMonths(month, 1)}-01 00:00:00` }
+}
+
 export function monthRange(month: string): { from: string; to: string } {
   const [y, m] = month.split("-").map(Number)
   const fmt = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ")
@@ -74,17 +80,15 @@ export async function loadChannels(ms: MoyskladModuleService): Promise<Map<strin
 }
 
 /** Бренд товара МС: по товару на сайте (external_id), иначе — по названию позиции */
-async function brandLookup(container: MedusaContainer) {
+async function brandLookup(container: MedusaContainer, preorderIds: Set<string>) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({ entity: "product", fields: ["external_id", "title", "metadata", "brand.name"], pagination: { take: 50000 } })
   const byMs = new Map<string, string>()
-  // Товары с отметкой «Предзаказ» на сайте и названия товаров сайта
-  const preorder = new Set<string>()
+  // Названия товаров сайта; предзаказы — из истории отметок (preorder-history.ts)
   const titles = new Map<string, string>()
   for (const p of data as { external_id?: string | null; title?: string; metadata?: Record<string, unknown> | null; brand?: { name?: string } | null }[]) {
     if (!p.external_id) continue
     if (p.brand?.name) byMs.set(p.external_id, p.brand.name)
-    if (p.metadata?.preorder) preorder.add(p.external_id)
     if (p.title) titles.set(p.external_id, p.title)
   }
   let matchers: BrandMatcher[] = []
@@ -105,7 +109,7 @@ async function brandLookup(container: MedusaContainer) {
       if (!cache.has(raw)) cache.set(raw, matchBrand(raw, matchers)?.brand.name ?? "Без бренда")
       brand = cache.get(raw)!
     }
-    return { brand, product: productId || name, name, preorder: preorder.has(productId) }
+    return { brand, product: productId || name, name, preorder: preorderIds.has(productId) }
   }
 }
 
@@ -138,19 +142,28 @@ async function loadBuyPrices(ms: MoyskladModuleService): Promise<Map<string, num
  * manualCosts — себестоимость за штуку (₽), которую владелец проставил в «Финансах» товарам без себестоимости в МС.
  * Порядок: отчёт МС о прибыльности → проставленная вручную → закупочная цена товара в МС.
  */
-export async function loadMonthSales(container: MedusaContainer, settings: Settings, month: string, manualCosts: Record<string, number> = {}): Promise<Sales> {
+/**
+ * mode «salary» — для зарплат: месяц по Омску, возврат — к месяцу продажи (правила — в начале файла).
+ * mode «finance» — для «Финансов», как отчёт МС «Прибыли и убытки»: календарный месяц по Москве,
+ * возврат — в месяц, когда оформлен.
+ */
+export async function loadMonthSales(container: MedusaContainer, settings: Settings, month: string, manualCosts: Record<string, number> = {}, mode: "salary" | "finance" = "salary"): Promise<Sales> {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   if (!ms.api.isConfigured()) throw new Error("МойСклад не подключён (нет MOYSKLAD_TOKEN)")
   const channels = await loadChannels(ms)
-  const brandOf = await brandLookup(container)
-  const { from, to } = monthRange(month)
+  const omskNow = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7)
+  const pre = await preorderProductsFor(container, month, omskNow)
+  const brandOf = await brandLookup(container, pre.ids)
+  const fin = mode === "finance"
+  const { from, to } = fin ? msCalendarRange(month) : monthRange(month)
   const sales = emptySales()
   sales.cost_source = "report"
+  if (pre.approx) sales.preorder_approx = true
   const noCost: NonNullable<Sales["no_cost_products"]> = {}
   // Возвраты берём и за следующий месяц — себестоимость тоже за оба
   let unitCosts = new Map<string, number>()
   try {
-    unitCosts = await loadUnitCosts(ms, from, monthRange(addMonths(month, 1)).to)
+    unitCosts = await loadUnitCosts(ms, from, fin ? to : monthRange(addMonths(month, 1)).to)
   } catch {
     // нет прав на отчёты — останутся ручная и закупочная цена
   }
@@ -165,7 +178,12 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     let docCost = 0
     let hasPreorder = false
     for (const p of positions) {
-      if (!p.assortment || p.assortment.meta.type === "service") continue
+      if (!p.assortment) continue
+      if (p.assortment.meta.type === "service") {
+        // Услуги — только для «Финансов» (как выручка в отчёте МС «Прибыли и убытки»)
+        sales.services = (sales.services ?? 0) + (sign * p.price * p.quantity * (1 - (p.discount ?? 0) / 100)) / 100
+        continue
+      }
       const sum = (p.price * p.quantity * (1 - (p.discount ?? 0) / 100)) / 100
       const info = brandOf(p.assortment)
       let unit = unitCosts.get(idFromHref(p.assortment.meta.href) ?? "") ?? unitCosts.get(info.product)
@@ -186,6 +204,8 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
       items += p.quantity
       const b = (sales.brands[info.brand] ??= { own: 0, partner: 0, wholesale: 0 })
       b[type] += sign * sum
+      const bc = (sales.brand_cost ??= {})
+      bc[info.brand] = (bc[info.brand] ?? 0) + sign * cost
       const pr = (sales.products[info.product] ??= { name: info.name, brand: info.brand, qty: 0, revenue: 0, cost: 0 })
       pr.qty += sign * p.quantity
       pr.revenue += sign * sum
@@ -228,13 +248,13 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
   for (const src of SOURCES) {
     // С раскрытием позиций МС отдаёт не больше 100 документов за запрос
     // Возвраты — оформленные в этом и следующем месяце: возврат продажи этого месяца в следующем тоже наш
-    const till = src.sign < 0 ? monthRange(addMonths(month, 1)).to : to
+    const till = src.sign < 0 && !fin ? monthRange(addMonths(month, 1)).to : to
     for (let offset = 0; ; offset += 100) {
       const page = await ms.api.get<{ rows: Doc[]; meta: { size: number } }>(`entity/${src.entity}`, {
         filter: `moment>=${from};moment<${till};applicable=true`, expand: src.expand, limit: 100, offset,
       })
       for (const doc of page.rows) {
-        if (src.sign < 0 && doc.moment && returnMonth(doc.moment, doc.demand?.moment) !== month) continue
+        if (!fin && src.sign < 0 && doc.moment && returnMonth(doc.moment, doc.demand?.moment) !== month) continue
         let rows = doc.positions?.rows ?? []
         // В документе больше позиций, чем вернулось раскрытыми, — догружаем все
         if (doc.positions?.meta && doc.positions.meta.size > rows.length) {
@@ -266,6 +286,8 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     .map(([k, v]) => [k, { ...v, revenue: r(v.revenue), cost: r(v.cost) }] as const)
     .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 100))
   for (const c of Object.keys(sales.channels)) sales.channels[c] = r(sales.channels[c])
+  sales.services = r(sales.services ?? 0)
+  for (const b of Object.keys(sales.brand_cost ?? {})) sales.brand_cost![b] = r(sales.brand_cost![b])
   sales.no_cost_products = Object.fromEntries(Object.entries(noCost)
     .map(([k, v]) => [k, { ...v, revenue: r(v.revenue) }] as const)
     .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 500))

@@ -1,19 +1,22 @@
 import { MedusaContainer } from "@medusajs/framework/types"
-import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { MOYSKLAD_MODULE } from "../../modules/moysklad"
 import MoyskladModuleService from "../../modules/moysklad/service"
 import { idFromHref } from "../moysklad/types"
 import { SaleType, Settings, typeOfChannel } from "./calc"
-import { loadChannels, monthRange } from "./ms-sales"
+import { loadPreorderHistory, notePreorders, preorderProductsFor } from "./preorder-history"
+import { loadChannels, msCalendarRange } from "./ms-sales"
 
 /**
  * Заказы покупателей из МойСклада для «Финансов» (только владелец, на зарплату не влияют). Только чтение.
- * Берутся заказы, созданные в месяце (по Омску); «не отгружено» — сумма заказа минус отгруженное на сейчас.
+ * Берутся заказы, созданные в календарном месяце (по Москве, как отчёты МС); «не отгружено» — сумма заказа минус отгруженное на сейчас.
  * Отменённые — по названию статуса («Отменён», «Отказ»…): в «не отгружено» не входят.
+ * Предзаказ — заказ со статусом, где есть слово «предзаказ», или с товаром, отмеченным «Предзаказ» на сайте в этом месяце.
+ * Заказ, хоть раз бывший предзаказом, запоминается и остаётся предзаказом и после отгрузки (preorder-history.ts).
  */
 
 type Meta = { href: string; type?: string }
 type Order = {
+  id: string
   name: string
   moment: string
   sum: number
@@ -43,13 +46,13 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   if (!ms.api.isConfigured()) throw new Error("МойСклад не подключён (нет MOYSKLAD_TOKEN)")
   const channels = await loadChannels(ms)
-  // Товары с отметкой «Предзаказ» на сайте (id товара МС)
-  const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const { data } = await query.graph({ entity: "product", fields: ["external_id", "metadata"], pagination: { take: 50000 } })
-  const preorderIds = new Set((data as { external_id?: string | null; metadata?: Record<string, unknown> | null }[])
-    .filter((p) => p.external_id && p.metadata?.preorder).map((p) => p.external_id!))
+  // Товары, которые были предзаказом в этом месяце, и заказы, которые хоть раз были предзаказом (история)
+  const omskNow = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 7)
+  const { ids: preorderIds } = await preorderProductsFor(container, month, omskNow)
+  const wasPreorder = new Set((await loadPreorderHistory(container))?.orders ?? [])
+  const seenPreorder: string[] = []
 
-  const { from, to } = monthRange(month)
+  const { from, to } = msCalendarRange(month)
   const out: Orders = { total: group(), cancelled: { docs: 0, sum: 0 }, preorder: group(), by_state: [], by_channel: [], open: [] }
   const states = new Map<string, Orders["by_state"][number]>()
   const chans = new Map<string, Orders["by_channel"][number]>()
@@ -72,13 +75,14 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
       const unshipped = cancelled ? 0 : Math.max(0, sum - shipped)
       const href = o.salesChannel?.meta.href
       const channel = (href ? channels.get(idFromHref(href) ?? "") : "") || "Без канала"
-      const preorder = (o.positions?.rows ?? []).some((p) => {
+      const preorder = wasPreorder.has(o.id) || /предзаказ|pre-?order/i.test(stateName) || (o.positions?.rows ?? []).some((p) => {
         const a = p.assortment
         if (!a) return false
         const id = a.meta.type === "variant" ? idFromHref(a.product?.meta.href ?? "") : idFromHref(a.meta.href)
         return !!id && preorderIds.has(id)
       })
 
+      if (preorder && !wasPreorder.has(o.id)) seenPreorder.push(o.id)
       let st = states.get(stateName)
       if (!st) states.set(stateName, (st = { name: stateName, cancelled, ...group() }))
       addTo(st, sum, shipped, unshipped)
@@ -99,6 +103,7 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
     if (offset + 100 >= page.meta.size || !page.rows.length) break
   }
 
+  if (seenPreorder.length) await notePreorders(container, month, new Set(), seenPreorder)
   const r = (g: Group) => { g.sum = Math.round(g.sum); g.shipped = Math.round(g.shipped); g.unshipped = Math.round(g.unshipped) }
   r(out.total)
   r(out.preorder)
