@@ -2,13 +2,15 @@ import { MedusaContainer } from "@medusajs/framework/types"
 import { MOYSKLAD_MODULE } from "../../modules/moysklad"
 import MoyskladModuleService from "../../modules/moysklad/service"
 import { idFromHref } from "../moysklad/types"
+import { loadCurrencies } from "./ms-sales"
 
 /**
  * Где у товара нулевая себестоимость: оприходования и приёмки МС с этим товаром (и его модификациями)
  * и цена товара в каждом документе. Только чтение МС — для «Финансов» (только владелец).
  */
 
-export type Receipt = { type: "enter" | "supply"; id: string; name: string; moment: string; price: number; quantity: number; url: string }
+/** price — в валюте документа (currency), price_rub — в рублях по курсу документа */
+export type Receipt = { type: "enter" | "supply"; id: string; name: string; moment: string; price: number; currency: string; price_rub: number; quantity: number; url: string }
 
 const LABEL = { enter: "Оприходование", supply: "Приёмка" } as const
 const BASE = "https://api.moysklad.ru/api/remap/1.2"
@@ -21,13 +23,23 @@ export async function productReceipts(container: MedusaContainer, productId: str
   const hrefs = [`${BASE}/entity/product/${productId}`, ...variants.map((v) => `${BASE}/entity/variant/${v.id}`)]
   const ids = new Set([productId, ...variants.map((v) => v.id)])
 
-  const docs = new Map<string, { type: "enter" | "supply"; id: string; name: string; moment: string }>()
+  const currencies = await loadCurrencies(ms).catch(() => new Map())
+  type D = { type: "enter" | "supply"; id: string; name: string; moment: string; currency: string; rate: number }
+  const docs = new Map<string, D>()
   for (const type of ["enter", "supply"] as const) {
     for (const href of hrefs) {
-      const page = await ms.api.get<{ rows: { id: string; name: string; moment: string }[] }>(`entity/${type}`, {
+      const page = await ms.api.get<{ rows: { id: string; name: string; moment: string; rate?: { value?: number; currency?: { meta: { href: string } } } }[] }>(`entity/${type}`, {
         filter: `assortment=${href}`, order: "moment,desc", limit: 20,
       })
-      for (const d of page.rows) docs.set(`${type}:${d.id}`, { type, id: d.id, name: d.name, moment: d.moment })
+      for (const d of page.rows) {
+        // Курс документа: рублей за единицу валюты (у рублёвого документа — 1)
+        const cur = currencies.get(idFromHref(d.rate?.currency?.meta.href ?? "") ?? "")
+        const foreign = !!cur && !cur.default
+        docs.set(`${type}:${d.id}`, {
+          type, id: d.id, name: d.name, moment: d.moment,
+          currency: foreign ? cur.isoCode || cur.name : "RUB", rate: foreign ? d.rate?.value || cur.rate || 1 : 1,
+        })
+      }
     }
   }
 
@@ -38,7 +50,8 @@ export async function productReceipts(container: MedusaContainer, productId: str
     for (const r of rows) {
       if (!ids.has(idFromHref(r.assortment?.meta.href ?? "") ?? "")) continue
       out.push({
-        ...d, name: `${LABEL[d.type]} № ${d.name}`, price: r.price / 100, quantity: r.quantity,
+        type: d.type, id: d.id, moment: d.moment, name: `${LABEL[d.type]} № ${d.name}`,
+        price: r.price / 100, currency: d.currency, price_rub: Math.round((r.price / 100) * d.rate * 100) / 100, quantity: r.quantity,
         url: `https://online.moysklad.ru/app/#${d.type}/edit?id=${d.id}`,
       })
     }

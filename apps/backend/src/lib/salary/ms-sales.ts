@@ -132,10 +132,34 @@ async function loadUnitCosts(ms: MoyskladModuleService, from: string, to: string
   return out
 }
 
-/** Закупочные цены товаров МС (копейки): запасной вариант, если товара нет в отчёте о прибыльности */
-async function loadBuyPrices(ms: MoyskladModuleService): Promise<Map<string, number>> {
-  const rows = await ms.api.listAll<{ id: string; buyPrice?: { value?: number } }>("entity/product")
-  return new Map(rows.filter((r) => (r.buyPrice?.value ?? 0) > 0).map((r) => [r.id, r.buyPrice!.value!]))
+export type Currency = { id: string; name: string; isoCode?: string; rate: number; multiplicity?: number; default?: boolean }
+
+/** Валюты МС: id → валюта; rate — рублей за multiplicity единиц (у рубля 1) */
+export async function loadCurrencies(ms: MoyskladModuleService): Promise<Map<string, Currency>> {
+  const rows = await ms.api.listAll<Currency>("entity/currency")
+  return new Map(rows.map((r) => [r.id, r]))
+}
+
+/** В рубли по курсу из справочника валют МС */
+export const toRub = (value: number, cur?: Currency) => (cur && !cur.default ? (value * (cur.rate || 1)) / (cur.multiplicity || 1) : value)
+
+type BuyPrice = { rub: number; value: number; currency: string; foreign: boolean }
+
+/**
+ * Закупочные цены товаров МС (копейки, в рублях): запасной вариант, если товара нет в отчёте о прибыльности.
+ * Цена в валюте переводится в рубли по курсу из справочника валют МС (на сегодня).
+ */
+async function loadBuyPrices(ms: MoyskladModuleService): Promise<Map<string, BuyPrice>> {
+  const currencies = await loadCurrencies(ms).catch(() => new Map<string, Currency>())
+  const rows = await ms.api.listAll<{ id: string; buyPrice?: { value?: number; currency?: { meta: Meta } } }>("entity/product")
+  const out = new Map<string, BuyPrice>()
+  for (const r of rows) {
+    const value = r.buyPrice?.value ?? 0
+    if (value <= 0) continue
+    const cur = currencies.get(idFromHref(r.buyPrice?.currency?.meta.href ?? "") ?? "")
+    out.set(r.id, { rub: toRub(value, cur), value, currency: cur?.isoCode || cur?.name || "RUB", foreign: !!cur && !cur.default })
+  }
+  return out
 }
 
 /**
@@ -167,7 +191,8 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
   } catch {
     // нет прав на отчёты — останутся ручная и закупочная цена
   }
-  let buyPrices: Map<string, number> | null = null
+  let buyPrices: Map<string, BuyPrice> | null = null
+  const byBuyPrice: NonNullable<Sales["buyprice_products"]> = {}
 
   const add = async (doc: Doc, sign: 1 | -1, sale: boolean, positions: Position[], entity: string) => {
     const href = doc.salesChannel?.meta.href ?? doc.demand?.salesChannel?.meta.href
@@ -189,8 +214,16 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
       let unit = unitCosts.get(idFromHref(p.assortment.meta.href) ?? "") ?? unitCosts.get(info.product)
       if (!unit && manualCosts[info.product]) unit = manualCosts[info.product] * 100
       if (!unit) {
-        buyPrices ??= await loadBuyPrices(ms).catch(() => new Map<string, number>())
-        unit = buyPrices.get(info.product)
+        buyPrices ??= await loadBuyPrices(ms).catch(() => new Map<string, BuyPrice>())
+        const bp = buyPrices.get(info.product)
+        if (bp) {
+          unit = bp.rub
+          // Себестоимость по закупочной цене из карточки — показываем отдельно (в т. ч. в валюте)
+          if (sign > 0) {
+            const x = (byBuyPrice[info.product] ??= { name: info.name, brand: info.brand, qty: 0, price: bp.value / 100, currency: bp.currency, rub: Math.round(bp.rub) / 100 })
+            x.qty += p.quantity
+          }
+        }
       }
       const cost = ((unit ?? 0) * p.quantity) / 100
       if (!cost && sign > 0) {
@@ -291,6 +324,7 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 5000))
   for (const c of Object.keys(sales.channels)) sales.channels[c] = r(sales.channels[c])
   sales.services = r(sales.services ?? 0)
+  if (Object.keys(byBuyPrice).length) sales.buyprice_products = byBuyPrice
   for (const v of Object.values(sales.preorder_products ?? {})) { v.revenue = r(v.revenue); v.cost = r(v.cost) }
   for (const b of Object.keys(sales.brand_cost ?? {})) sales.brand_cost![b] = r(sales.brand_cost![b])
   sales.no_cost_products = Object.fromEntries(Object.entries(noCost)
