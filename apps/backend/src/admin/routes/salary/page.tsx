@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react"
 
 import { api, Role } from "../../lib/salary/common"
 import { MonthView } from "../../lib/salary/month"
+import { FinanceView } from "../../lib/salary/finance"
 import { MySalary } from "../../lib/salary/my"
 import { Options, Settings, SettingsView } from "../../lib/salary/settings"
 
@@ -13,6 +14,7 @@ type Who = {
   can_claim: boolean
   employee: { id: string; name: string; role: Role } | null
   month: string
+  staff_from?: string
   settings?: Settings
   me?: string
 } & Partial<Options>
@@ -36,7 +38,7 @@ const SalaryPage = () => {
     return (
       <div className="flex flex-col gap-4">
         {who.can_claim && <Claim onDone={load} />}
-        {who.employee ? <MySalary current={who.month} /> : (
+        {who.employee ? <MySalary current={who.month} from={who.staff_from} /> : (
           <Container className="px-6 py-4">
             <Heading>Моя зарплата</Heading>
             <Text size="small" className="text-ui-fg-subtle">Ваша учётная запись пока не привязана к сотруднику. Попросите владельца выбрать её в настройках зарплат.</Text>
@@ -57,11 +59,13 @@ const SalaryPage = () => {
       <Tabs defaultValue={settings.employees.length ? "month" : "settings"}>
         <Tabs.List>
           <Tabs.Trigger value="month">Расчёт месяца</Tabs.Trigger>
+          <Tabs.Trigger value="finance">Финансы</Tabs.Trigger>
           <Tabs.Trigger value="settings">Настройки</Tabs.Trigger>
           {who.employee && <Tabs.Trigger value="my">Моя зарплата</Tabs.Trigger>}
         </Tabs.List>
         <div className="mt-4">
           <Tabs.Content value="month"><MonthView current={who.month} settings={settings} /></Tabs.Content>
+          <Tabs.Content value="finance"><FinanceView current={who.month} /></Tabs.Content>
           <Tabs.Content value="settings"><SettingsView settings={settings} options={options} me={who.me ?? ""} onSaved={load} /></Tabs.Content>
           {who.employee && <Tabs.Content value="my"><MySalary current={who.month} /></Tabs.Content>}
         </div>

@@ -11,7 +11,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   const who = await whoAmI(req.scope, actorOf(req))
   const base = {
     me: who.user_id, owner: who.owner, can_claim: who.can_claim, employee: who.employee ? { id: who.employee.id, name: who.employee.name, role: who.employee.role } : null,
-    month: currentMonth(), roles: ROLE_LABEL, sale_types: SALE_TYPE_LABEL,
+    month: currentMonth(), staff_from: (await loadSettings(req.scope)).staff_from, roles: ROLE_LABEL, sale_types: SALE_TYPE_LABEL,
   }
   if (!who.owner) { res.json(base); return }
   let ms_channels: string[] = []

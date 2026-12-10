@@ -4,7 +4,7 @@ import { SALARY_MODULE } from "../../modules/salary"
 import SalaryModuleService from "../../modules/salary/service"
 import { daysInMonth, hoursOf, fullHours, loadShifts, omskNow, spanHours } from "../shifts/shifts"
 import {
-  BrandTask, calcMonth, Deduction, isNewSeller, DEDUCTION_LABEL, DeductionKind, defaultSettings, emptyMonth, Employee, Extra, fullKpi, KpiItem, Mark,
+  BrandTask, calcMonth, Deduction, emptySales, isNewSeller, DEDUCTION_LABEL, DeductionKind, defaultSettings, emptyMonth, Employee, Extra, fullKpi, KpiItem, Mark,
   MonthInput, MonthResult, PAY_PART_LABEL, PayoutRule, PayPart, Role, ROLE_LABEL, Sales, SALE_TYPES, SaleType, scaleSales, Settings, Shifts,
 } from "./calc"
 import { addMonths, loadMonthSales } from "./ms-sales"
@@ -129,6 +129,10 @@ export async function saveSettings(c: MedusaContainer, patch: Partial<Settings>)
     }
   }
   if (patch.kpi) next.kpi = { seller: cleanKpi(patch.kpi.seller ?? cur.kpi.seller, "продавцы"), backoffice: cleanKpi(patch.kpi.backoffice ?? cur.kpi.backoffice, "бэк-офис") }
+  if (patch.staff_from !== undefined) {
+    if (!MONTH.test(String(patch.staff_from))) throw new Error("Месяц, с которого сотрудники видят зарплату, — в виде ГГГГ-ММ")
+    next.staff_from = String(patch.staff_from)
+  }
   if (patch.new_seller_months !== undefined) next.new_seller_months = Math.max(0, Math.min(24, Math.round(Number(patch.new_seller_months) || 0)))
   if (patch.new_seller_pct !== undefined) next.new_seller_pct = pct(patch.new_seller_pct, "Доля нового продавца")
   if (patch.payouts) {
@@ -192,6 +196,17 @@ export async function saveMonth(c: MedusaContainer, month: string, patch: Partia
     }
     next.kpi = kpi
   }
+  if (patch.pot_pct !== undefined) {
+    next.pot_pct = patch.pot_pct ? (Object.fromEntries(SALE_TYPES.map((t) => [t, pct(patch.pot_pct![t], "Процент котла месяца")])) as Record<SaleType, number>) : null
+  }
+  if (patch.manual) {
+    const manual: Record<string, number> = {}
+    for (const [eid, v] of Object.entries(patch.manual)) {
+      if (v === null || v === undefined || (v as unknown) === "") continue
+      manual[text(eid, 40)] = money(v, "Зарплата вручную")
+    }
+    next.manual = manual
+  }
   if (patch.deductions) {
     const kinds: DeductionKind[] = ["damage", "goods", "other"]
     next.deductions = patch.deductions.map((d: Partial<Deduction>) => {
@@ -210,7 +225,8 @@ export async function saveMonth(c: MedusaContainer, month: string, patch: Partia
 
 export async function monthSales(c: MedusaContainer, s: Settings, month: string, refresh = false): Promise<SalesDoc> {
   const cached = await svc(c).getDoc<SalesDoc>(`sales:${month}`)
-  const fresh = cached && (month < currentMonth() || Date.now() - Date.parse(cached.fetched_at) < SALES_TTL)
+  // Кэш до появления «Финансов» — без себестоимости: перечитываем
+  const fresh = cached && cached.sales.channel_stats && (month < currentMonth() || Date.now() - Date.parse(cached.fetched_at) < SALES_TTL)
   if (cached && fresh && !refresh) return cached
   const doc = { fetched_at: new Date().toISOString(), sales: await loadMonthSales(c, s, month) }
   await svc(c).putDoc(`sales:${month}`, doc)
@@ -336,6 +352,9 @@ export function toCsv(report: Awaited<ReturnType<typeof ownerReport>>): string {
 /** Только своя строка, общий котёл, план и задачи — без чужих сумм */
 export async function myReport(c: MedusaContainer, emp: Employee, month: string) {
   const s = await loadSettings(c)
+  assertMonth(month)
+  // Месяцы до перехода на эту систему оплаты сотрудникам не показываем
+  if (month < s.staff_from) throw new Error("Расчёт доступен с месяца перехода на новую систему оплаты")
   const m = await loadMonth(c, month)
   const pick = (res: MonthResult) => res.rows.find((r) => r.employee_id === emp.id) ?? null
   const mine = (res: MonthResult) => (res.deductions ?? []).filter((d) => d.employee_id === emp.id).map((d) => ({ kind: d.kind, title: d.title, amount: d.amount }))
@@ -386,10 +405,7 @@ export async function whatIf(c: MedusaContainer, emp: Employee, input: { own: nu
   const shifts = await monthShifts(s, month)
   const n = (v: unknown) => Math.max(0, Math.min(1e9, Number(v) || 0))
   shifts[emp.id] = { month: n(input.shifts), first_half: Math.min(n(input.shifts), shifts[emp.id]?.first_half ?? 0) }
-  const sales: Sales = {
-    by_type: { own: n(input.own), partner: n(input.partner), wholesale: n(input.wholesale) },
-    returns: { own: 0, partner: 0, wholesale: 0 }, brands: {}, channels: {}, own_docs: 0, own_items: 0,
-  }
+  const sales: Sales = { ...emptySales(), by_type: { own: n(input.own), partner: n(input.partner), wholesale: n(input.wholesale) } }
   // Задачи по брендам в калькуляторе не учитываются: оборот по брендам сотрудник не вводит
   const res = calcMonth(s, month, { ...m, tasks: [], kpi: fullKpi(s) }, sales, shifts)
   return { row: res.rows.find((r) => r.employee_id === emp.id) ?? null, pot: Math.round(res.pot.total) }

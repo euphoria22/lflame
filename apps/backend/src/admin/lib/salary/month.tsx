@@ -5,12 +5,13 @@ import { api, Deduction, DEDUCTION_LABEL, DeductionKind, Line, monthTitle, num, 
 
 type KpiItem = { id: string; title: string; weight: number; hint?: string }
 type Employee = { id: string; name: string; role: Role; active: boolean }
-export type SettingsLite = { employees: Employee[]; kpi: { seller: KpiItem[]; backoffice: KpiItem[] } }
+export type SettingsLite = { employees: Employee[]; kpi: { seller: KpiItem[]; backoffice: KpiItem[] }; pot_pct: Record<SaleType, number> }
 
 type BrandTask = { id: string; brand: string; goal: "share" | "sum"; target: number; reward: "fixed" | "pct"; value: number; with_partner: boolean }
 type Extra = { id: string; employee_id: string; title: string; amount: number }
 type Mark = 0 | 50 | 100
-type Input = { plan: { amount: number; bonus_pct: number; over_only: boolean }; tasks: BrandTask[]; extras: Extra[]; kpi: Record<string, Record<string, Mark>>; deductions?: Deduction[] }
+type Input = { plan: { amount: number; bonus_pct: number; over_only: boolean }; tasks: BrandTask[]; extras: Extra[]; kpi: Record<string, Record<string, Mark>>; deductions?: Deduction[]
+  pot_pct?: Record<SaleType, number> | null; manual?: Record<string, number> }
 type Report = {
   month: string
   input: Input
@@ -102,7 +103,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
                 <tbody className="tabular-nums">
                   {r.rows.map((x) => (
                     <tr key={x.employee_id} className="border-t border-ui-border-base">
-                      <td className="py-2 pr-4"><div>{x.name}</div><div className="text-xs text-ui-fg-subtle">{ROLE_LABEL[x.role]}</div></td>
+                      <td className="py-2 pr-4"><div>{x.name}{x.manual && <Badge size="2xsmall" className="ml-1">вручную</Badge>}</div><div className="text-xs text-ui-fg-subtle">{ROLE_LABEL[x.role]}</div></td>
                       <td className="pr-4">{num(x.shifts)}</td>
                       <td className="pr-4">{x.shift_pay ? rub(x.shift_pay) : "—"}</td>
                       <td className="pr-4">{x.salary ? rub(x.salary) : "—"}</td>
@@ -145,6 +146,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
             <PlanTasks input={data.input} locked={locked} onSave={save} brands={Object.keys(data.sales.brands).sort()} />
           </div>
 
+          <MonthRules input={data.input} settings={settings} locked={locked} onSave={save} />
           <KpiMarks input={data.input} settings={settings} rows={r.rows} locked={locked} onSave={save} />
           <Extras input={data.input} settings={settings} locked={locked} onSave={save} />
           <Deductions input={data.input} settings={settings} locked={locked} onSave={save} auto={(r.deductions ?? []).filter((d) => d.kind === "recalc" || d.kind === "carry")} recheck={data.recheck} />
@@ -332,6 +334,64 @@ function Deductions({ input, settings, locked, onSave, auto, recheck }: {
           </div>
         )}
       </div>
+    </Container>
+  )
+}
+
+/**
+ * Правила месяца — для учёта прошлых месяцев со старой системой оплаты:
+ * свои проценты котла и итог зарплаты вручную (без смен, котла и KPI)
+ */
+function MonthRules({ input, settings, locked, onSave }: { input: Input; settings: SettingsLite; locked: boolean; onSave: (p: Partial<Input>) => void }) {
+  const [own, setOwn] = useState<Record<SaleType, number> | null>(input.pot_pct ?? null)
+  const [manual, setManual] = useState<Record<string, string>>({})
+  const init = () => {
+    setOwn(input.pot_pct ?? null)
+    setManual(Object.fromEntries(Object.entries(input.manual ?? {}).map(([k, v]) => [k, String(v)])))
+  }
+  useEffect(init, [input])
+  const clean = Object.fromEntries(Object.entries(manual).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]))
+  const dirty = JSON.stringify(own ?? null) !== JSON.stringify(input.pot_pct ?? null) || JSON.stringify(clean) !== JSON.stringify(input.manual ?? {})
+  const open = !!input.pot_pct || Object.keys(input.manual ?? {}).length > 0
+  return (
+    <Container className="divide-y p-0">
+      <details open={open}>
+        <summary className="cursor-pointer px-6 py-4">
+          <span className="inline-flex flex-col">
+            <Heading level="h2" className="inline">Правила месяца</Heading>
+            <Text size="small" className="text-ui-fg-subtle">Для учёта прошлых месяцев, когда система оплаты была другой: свои проценты котла и зарплата вручную.</Text>
+          </span>
+        </summary>
+        <div className="flex flex-col gap-3 border-t border-ui-border-base px-6 py-4">
+          <label className="flex items-center gap-2">
+            <Switch disabled={locked} checked={!!own} onCheckedChange={(v) => setOwn(v ? { ...settings.pot_pct } : null)} />
+            <Text size="small">Свои проценты котла для этого месяца</Text>
+          </label>
+          {own && (
+            <div className="flex flex-wrap gap-4">
+              {SALE_TYPES.map((t) => (
+                <div key={t} className="flex items-center gap-2">
+                  <Text size="small">{TYPE_LABEL[t]}</Text>
+                  <Input size="small" type="number" step="0.1" className="w-20" disabled={locked} value={own[t]} onChange={(e) => setOwn({ ...own, [t]: Number(e.target.value) })} />
+                  <Text size="small">%</Text>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 border-t border-ui-border-base px-6 py-4">
+          <Text size="small" weight="plus">Зарплата вручную</Text>
+          <Text size="xsmall" className="text-ui-fg-subtle">Впишите итог за месяц — он заменит расчёт по сменам, котлу и KPI. Пусто — считается как обычно. Нужного человека нет — добавьте его в настройках и выключите «работает».</Text>
+          {settings.employees.map((e) => (
+            <div key={e.id} className="flex items-center gap-2">
+              <Text size="small" className="w-40">{e.name}{e.active ? "" : " (не работает)"}</Text>
+              <Input size="small" type="number" className="w-36" placeholder="по расчёту" disabled={locked} value={manual[e.id] ?? ""} onChange={(v) => setManual({ ...manual, [e.id]: v.target.value })} />
+              <Text size="small">₽</Text>
+            </div>
+          ))}
+        </div>
+        {!locked && <div className="border-t border-ui-border-base px-6 py-3"><Button size="small" disabled={!dirty} onClick={() => onSave({ pot_pct: own, manual: clean })}>Сохранить правила месяца</Button></div>}
+      </details>
     </Container>
   )
 }
