@@ -112,7 +112,7 @@ export function salesSummary(sales: Sales) {
     gross, returns, return_docs: sum("return_docs"), return_items: sum("return_items"), return_pct: pct(returns, gross),
   }
   const channels = Object.entries(s.channel_stats ?? {}).map(([name, c]) => ({
-    name, ...c, margin: c.revenue - c.cost, margin_pct: pct(c.revenue - c.cost, c.revenue), return_pct: pct(c.returns, c.revenue + c.returns),
+    name, ...c, gross: c.revenue + c.returns, margin: c.revenue - c.cost, margin_pct: pct(c.revenue - c.cost, c.revenue), return_pct: pct(c.returns, c.revenue + c.returns),
     avg_check: c.docs ? Math.round((c.revenue + c.returns) / c.docs) : 0,
   })).sort((a, b) => b.revenue - a.revenue)
   return {

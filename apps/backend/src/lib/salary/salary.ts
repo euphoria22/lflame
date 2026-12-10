@@ -196,6 +196,17 @@ export async function saveMonth(c: MedusaContainer, month: string, patch: Partia
     }
     next.kpi = kpi
   }
+  if (patch.pot_pct !== undefined) {
+    next.pot_pct = patch.pot_pct ? (Object.fromEntries(SALE_TYPES.map((t) => [t, pct(patch.pot_pct![t], "Процент котла месяца")])) as Record<SaleType, number>) : null
+  }
+  if (patch.manual) {
+    const manual: Record<string, number> = {}
+    for (const [eid, v] of Object.entries(patch.manual)) {
+      if (v === null || v === undefined || (v as unknown) === "") continue
+      manual[text(eid, 40)] = money(v, "Зарплата вручную")
+    }
+    next.manual = manual
+  }
   if (patch.deductions) {
     const kinds: DeductionKind[] = ["damage", "goods", "other"]
     next.deductions = patch.deductions.map((d: Partial<Deduction>) => {

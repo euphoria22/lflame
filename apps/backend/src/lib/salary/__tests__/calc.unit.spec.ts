@@ -146,3 +146,21 @@ describe("зарплаты: подписи выплат", () => {
     expect(r.rows[0].payouts.map((p) => `${p.label} — ${p.what}`)).toEqual(["30-го – 3-го числа — оклад за смены", "14-го числа — KPI", "21-го числа — процент"])
   })
 })
+
+describe("зарплаты: правила месяца", () => {
+  it("свои проценты котла месяца и итог вручную", () => {
+    const s = defaultSettings()
+    s.employees = [
+      { id: "ivan", name: "Иван", role: "seller", rate: 1500, salary: 0, kpi_max: 5000, active: true },
+      { id: "max", name: "Максим", role: "seller", rate: 1500, salary: 0, kpi_max: 5000, active: true },
+    ]
+    const sales = emptySales()
+    sales.by_type = { own: 1_000_000, partner: 0, wholesale: 0 }
+    const m = { ...emptyMonth(), pot_pct: { own: 5, partner: 0, wholesale: 0 }, manual: { max: 70_000 } }
+    const r = calcMonth(s, "2026-06", m, sales, { ivan: { month: 10, first_half: 5 }, max: { month: 10, first_half: 5 } })
+    expect(r.pot.total).toBe(50_000)
+    expect(r.rows.find((x) => x.employee_id === "max")).toMatchObject({ manual: true, total: 70_000, net: 70_000 })
+    // Котёл делится по сменам как обычно: доля Максима при ручном итоге просто не выплачивается
+    expect(r.rows.find((x) => x.employee_id === "ivan")!.pot_share).toBe(25_000)
+  })
+})

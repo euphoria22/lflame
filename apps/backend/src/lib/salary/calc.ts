@@ -101,6 +101,10 @@ export type MonthInput = {
   kpi: Record<string, Record<string, Mark>>
   /** Удержания, внесённые владельцем */
   deductions: Deduction[]
+  /** Свои проценты котла для этого месяца (для прошлых месяцев со старой системой оплаты) */
+  pot_pct?: Record<SaleType, number> | null
+  /** Зарплата вручную: итог сотрудника за месяц без расчёта (id сотрудника → сумма) */
+  manual?: Record<string, number>
 }
 
 export type Sales = {
@@ -258,6 +262,8 @@ export type Row = {
   kpi_pct: number
   /** KPI проставлен по всем пунктам */
   kpi_set: boolean
+  /** Итог вписан владельцем вручную, без расчёта */
+  manual?: boolean
   kpi: number
   extras: number
   /** Заработано за месяц */
@@ -320,10 +326,13 @@ export function splitPayouts(rules: PayoutRule[], parts: Record<PayPart, number>
   return { payouts: list.map((r, i) => ({ label: r.label, what: what(r, i === list.length - 1), amount: Math.round(amounts[i]) })), carry: Math.round(left) }
 }
 
-export function calcMonth(s: Settings, month: string, m: MonthInput, sales: Sales, shifts: Shifts, auto: Deduction[] = []): MonthResult {
+export function calcMonth(settings: Settings, month: string, m: MonthInput, sales: Sales, shifts: Shifts, auto: Deduction[] = []): MonthResult {
+  // Свои проценты котла месяца — поверх общих настроек
+  const s: Settings = m.pot_pct ? { ...settings, pot_pct: { ...settings.pot_pct, ...m.pot_pct } } : settings
   const pot = calcPot(s, m, sales)
   const deductions = [...auto, ...(m.deductions ?? [])].filter((d) => d.amount > 0)
-  const staff = s.employees.filter((e) => e.active || (shifts[e.id]?.month ?? 0) > 0 || m.extras.some((x) => x.employee_id === e.id) || deductions.some((x) => x.employee_id === e.id))
+  const manual = m.manual ?? {}
+  const staff = s.employees.filter((e) => e.active || (shifts[e.id]?.month ?? 0) > 0 || m.extras.some((x) => x.employee_id === e.id) || deductions.some((x) => x.employee_id === e.id) || manual[e.id] !== undefined)
   const sellers = staff.filter((e) => e.role === "seller" && (shifts[e.id]?.month ?? 0) > 0)
   const totalShifts = sellers.reduce((a, e) => a + shifts[e.id].month, 0)
 
@@ -358,6 +367,16 @@ export function calcMonth(s: Settings, month: string, m: MonthInput, sales: Sale
       salary: round(salary), kpi: round(kpi), pot: round(potShare), extras: round(extras),
     }
     const ded = round(deductions.filter((d) => d.employee_id === e.id).reduce((a, d) => a + d.amount, 0))
+    if (manual[e.id] !== undefined) {
+      // Итог вручную: без смен, котла и KPI; одна выплата
+      const amount = round(manual[e.id])
+      const sp = splitPayouts([{ id: "m", label: "вручную", parts: ["extras"] }], { shifts: 0, shifts_1: 0, shifts_2: 0, salary: 0, kpi: 0, pot: 0, extras: amount }, ded)
+      return {
+        employee_id: e.id, name: e.name, role: e.role, shifts: sh.month, shift_pay: 0, salary: 0, pot_share: 0, new_cut: 0,
+        kpi_pct: 0, kpi_set: true, kpi: 0, extras: 0, manual: true,
+        total: amount, deductions: ded - sp.carry, net: Math.max(0, amount - ded), carry: sp.carry, payouts: [{ label: "вручную", what: "итог за месяц", amount: sp.payouts[0].amount }],
+      }
+    }
     const split = splitPayouts(s.payouts?.[e.role] ?? DEFAULT_PAYOUTS[e.role], parts, ded)
     return {
       employee_id: e.id, name: e.name, role: e.role, shifts: sh.month,
