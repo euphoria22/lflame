@@ -79,7 +79,7 @@ export function MySalary({ current }: { current: string }) {
                   )}
                   <div className="mt-2 border-t border-ui-border-base pt-2">
                     <Line label={<b>К выплате</b>} value={<b>{rub(data.row.net)}</b>} />
-                    {data.row.payouts.map((p) => <Line key={p.label} label={p.label} value={rub(p.amount)} muted />)}
+                    {data.row.payouts.map((p) => <Line key={p.label} label={p.what ? `${p.label} — ${p.what}` : p.label} value={rub(p.amount)} muted />)}
                   </div>
                 </>
               ) : <Text size="small" className="text-ui-fg-subtle">В этом месяце начислений нет.</Text>}

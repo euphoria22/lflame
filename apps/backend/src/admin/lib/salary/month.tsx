@@ -112,7 +112,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
                       <td className="pr-4 font-medium">{rub(x.total)}</td>
                       <td className="pr-4">{x.deductions ? `−${rub(x.deductions)}` : "—"}{x.carry > 0 && <div className="text-xs text-ui-fg-error">ещё {rub(x.carry)} — на следующий месяц</div>}</td>
                       <td className="pr-4 font-medium">{rub(x.net)}</td>
-                      <td className="py-2 pr-4 text-xs text-ui-fg-subtle">{x.payouts.map((p) => <div key={p.label} className="whitespace-nowrap">{p.label}: <span className="text-ui-fg-base">{rub(p.amount)}</span></div>)}</td>
+                      <td className="py-2 pr-4 text-xs text-ui-fg-subtle">{x.payouts.map((p) => <div key={p.label} className="whitespace-nowrap">{p.label}{p.what ? ` (${p.what})` : ""}: <span className="text-ui-fg-base">{rub(p.amount)}</span></div>)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -20,7 +20,7 @@ export type Settings = {
 }
 type PayPart = "shifts" | "shifts_1" | "shifts_2" | "salary" | "kpi" | "pot" | "extras"
 type PayoutRule = { id: string; label: string; parts: PayPart[] }
-const PART_LABEL: Record<PayPart, string> = { shifts: "смены месяца", shifts_1: "смены 1–15", shifts_2: "смены 16–конец", salary: "оклад", kpi: "KPI", pot: "процент (котёл)", extras: "разовые" }
+const PART_LABEL: Record<PayPart, string> = { shifts: "оклад за смены", shifts_1: "оклад за смены 1–15", shifts_2: "оклад за смены 16–конец", salary: "оклад", kpi: "KPI", pot: "процент", extras: "разовые выплаты" }
 const PARTS_FOR: Record<Role, PayPart[]> = {
   seller: ["shifts", "shifts_1", "shifts_2", "kpi", "pot", "extras"],
   sub: ["shifts", "shifts_1", "shifts_2", "extras"],

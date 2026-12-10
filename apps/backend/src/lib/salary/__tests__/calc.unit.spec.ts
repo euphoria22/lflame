@@ -137,3 +137,12 @@ describe("зарплаты: границы месяца по Омску во в�
     expect(monthRange("2027-01").from).toBe("2026-12-31 21:00:00")
   })
 })
+
+describe("зарплаты: подписи выплат", () => {
+  it("у каждой даты указано, за что выплата", () => {
+    const s = defaultSettings()
+    s.employees = [{ id: "ivan", name: "Иван", role: "seller", rate: 1500, salary: 0, kpi_max: 5000, active: true }]
+    const r = calcMonth(s, "2026-12", emptyMonth(), emptySales(), { ivan: { month: 0, first_half: 0 } })
+    expect(r.rows[0].payouts.map((p) => `${p.label} — ${p.what}`)).toEqual(["30-го – 3-го числа — оклад за смены", "14-го числа — KPI", "21-го числа — процент"])
+  })
+})

@@ -34,7 +34,7 @@ export const ROLE_LABEL: Record<Role, string> = { seller: "Продавец", su
 export type Row = {
   employee_id: string; name: string; role: Role; shifts: number; shift_pay: number; salary: number
   pot_share: number; new_cut: number; kpi_pct: number; kpi_set: boolean; kpi: number; extras: number
-  total: number; deductions: number; net: number; carry: number; payouts: { label: string; amount: number }[]
+  total: number; deductions: number; net: number; carry: number; payouts: { label: string; what?: string; amount: number }[]
 }
 export type DeductionKind = "damage" | "goods" | "other" | "recalc" | "carry"
 export const DEDUCTION_LABEL: Record<DeductionKind, string> = {

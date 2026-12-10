@@ -59,7 +59,7 @@ export type Settings = {
  */
 export type PayPart = "shifts" | "shifts_1" | "shifts_2" | "salary" | "kpi" | "pot" | "extras"
 export const PAY_PART_LABEL: Record<PayPart, string> = {
-  shifts: "смены месяца", shifts_1: "смены 1–15", shifts_2: "смены 16–конец", salary: "оклад", kpi: "KPI", pot: "процент (котёл)", extras: "разовые",
+  shifts: "оклад за смены", shifts_1: "оклад за смены 1–15", shifts_2: "оклад за смены 16–конец", salary: "оклад", kpi: "KPI", pot: "процент", extras: "разовые выплаты",
 }
 export type PayoutRule = { id: string; label: string; parts: PayPart[] }
 
@@ -246,7 +246,8 @@ export type Row = {
   net: number
   /** Удержания, не покрытые выплатами месяца, — переходят на следующий месяц */
   carry: number
-  payouts: { label: string; amount: number }[]
+  /** what — за что выплата: «оклад за смены», «KPI», «процент» (только части, которые есть у сотрудника) */
+  payouts: { label: string; what: string; amount: number }[]
 }
 
 export type MonthResult = {
@@ -288,7 +289,13 @@ export function splitPayouts(rules: PayoutRule[], parts: Record<PayPart, number>
     amounts[i] -= take
     left -= take
   }
-  return { payouts: list.map((r, i) => ({ label: r.label, amount: Math.round(amounts[i]) })), carry: Math.round(left) }
+  const what = (r: PayoutRule, last: boolean) => {
+    const names = r.parts.filter((p) => p !== "extras" || parts.extras > 0).map((p) => PAY_PART_LABEL[p])
+    if (last && rest > 0) names.push("остальное")
+    if (last && deduct > 0) names.push("минус удержания")
+    return names.join(", ")
+  }
+  return { payouts: list.map((r, i) => ({ label: r.label, what: what(r, i === list.length - 1), amount: Math.round(amounts[i]) })), carry: Math.round(left) }
 }
 
 export function calcMonth(s: Settings, month: string, m: MonthInput, sales: Sales, shifts: Shifts, auto: Deduction[] = []): MonthResult {

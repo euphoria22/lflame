@@ -315,7 +315,7 @@ export function toCsv(report: Awaited<ReturnType<typeof ownerReport>>): string {
   const head = ["Сотрудник", "Должность", "Смены", "За смены", "Оклад", "Доля котла", "KPI %", "KPI", "Разовые", "Заработано", "Удержано", "К выплате", "Остаток удержаний", "Выплаты"]
   const lines: unknown[][] = [head, ...r.rows.map((x) => [
     x.name, ROLE_LABEL[x.role], x.shifts, x.shift_pay, x.salary, x.pot_share, x.kpi_pct, x.kpi, x.extras, x.total, x.deductions, x.net, x.carry,
-    x.payouts.map((p) => `${p.label}: ${p.amount}`).join("; "),
+    x.payouts.map((p) => `${p.label}${p.what ? ` (${p.what})` : ""}: ${p.amount}`).join("; "),
   ])]
   const names = new Map(r.rows.map((x) => [x.employee_id, x.name]))
   if (r.deductions?.length) {
