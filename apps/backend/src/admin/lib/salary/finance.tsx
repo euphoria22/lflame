@@ -19,15 +19,15 @@ type Report = {
     by_type: Record<SaleType, TypeRow>; total: TypeRow; channels: Channel[]
     returned_products: Product[]; returned_brands: { name: string; sum: number }[]
     partner_share: { docs: number; revenue: number }
-    preorder: { docs: number; items: number; revenue: number; cost: number; margin: number; margin_pct: number; share: number }
+    preorder: { docs: number; items: number; revenue: number; cost: number; margin: number; margin_pct: number; share: number; approx: boolean }
     no_cost_items: number
     no_cost_products: { id: string; name: string; brand: string; qty: number; revenue: number }[]
   }
   orders: Orders | null; orders_error: string | null; manual_costs: Record<string, number>
-  pnl: { revenue: number; cost: number; gross: number; gross_pct: number; fot: number; fot_pct: number; expenses: number; expenses_pct: number; profit: number; profit_pct: number }
+  pnl: { goods: number; services: number; revenue: number; cost: number; gross: number; gross_pct: number; fot: number; fot_pct: number; expenses: number; expenses_pct: number; profit: number; profit_pct: number }
   expenses: Expense[]; expenses_by_category: Record<string, number>; categories: string[]; recurring: Recurring[]
   top_revenue: Product[]; top_qty: Product[]
-  brands: { name: string; revenue: number; own: number; partner: number; wholesale: number }[]
+  brands: { name: string; revenue: number; own: number; partner: number; wholesale: number; cost: number; margin: number; margin_pct: number }[]
 }
 type OrderGroup = { docs: number; sum: number; shipped: number; unshipped: number }
 type Orders = {
@@ -38,8 +38,9 @@ type Orders = {
 }
 type SummaryRow = {
   month: string; loaded: boolean; closed?: boolean; expenses: number
+  orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
   docs?: number; revenue?: number; cost?: number; gross?: number; gross_pct?: number; partner_docs?: number; partner_share?: number
-  partner_margin_pct?: number; preorder_docs?: number; returns?: number; return_pct?: number; fot?: number; profit?: number; profit_pct?: number
+  partner_margin_pct?: number; return_docs?: number; returns?: number; return_pct?: number; fot?: number; profit?: number; profit_pct?: number
 }
 
 const P = (n: number) => `${num(n)} %`
@@ -77,8 +78,9 @@ export function FinanceView({ current }: { current: string }) {
 
       {data && s && (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Stat label="Выручка" value={rub(data.pnl.revenue)} hint={`${s.total.docs} продаж, ${s.total.items} шт.`} />
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+            <Stat label="Заказов" value={data.orders ? data.orders.total.docs : "—"} hint={data.orders ? `на ${rub(data.orders.total.sum)}, не отгружено ${rub(data.orders.total.unshipped)}` : "заказы не загрузились"} />
+            <Stat label="Выручка (отгружено)" value={rub(data.pnl.revenue)} hint={`${s.total.docs} продаж, ${s.total.items} шт.${data.pnl.services ? ` · в т. ч. доставка ${rub(data.pnl.services)}` : ""}`} />
             <Stat label="Себестоимость" value={rub(data.pnl.cost)} />
             <Stat label="Валовая маржа" value={rub(data.pnl.gross)} hint={`${P(data.pnl.gross_pct)} от выручки`} />
             <Stat label="ФОТ" value={rub(data.pnl.fot)} hint={`${P(data.pnl.fot_pct)}${data.salary_closed ? " · месяц закрыт" : " · по текущему расчёту"}`} />
@@ -90,7 +92,7 @@ export function FinanceView({ current }: { current: string }) {
           <Container className="divide-y p-0">
             <div className="px-6 py-4">
               <Heading level="h2">Продажи по типам</Heading>
-              <Text size="small" className="text-ui-fg-subtle">Из МойСклада по дате продажи; возврат — к месяцу продажи. Обновлено {new Date(data.fetched_at).toLocaleString("ru-RU")}.</Text>
+              <Text size="small" className="text-ui-fg-subtle">Как в МойСкладе «Прибыли и убытки»: календарный месяц, возврат — в месяц, когда оформлен; доставка — в выручке сверху (в таблице только товары). Обновлено {new Date(data.fetched_at).toLocaleString("ru-RU")}.</Text>
             </div>
             <div className="overflow-x-auto px-6 py-4">
               <SalesTable rows={[...SALE_TYPES.map((t) => ({ name: TYPE_LABEL[t], ...s.by_type[t] })), { name: "Итого", ...s.total }]} />
@@ -99,7 +101,7 @@ export function FinanceView({ current }: { current: string }) {
                 <Line label="Доля партнёрских: выручки" value={P(s.partner_share.revenue)} />
                 <Line label="Маржа на партнёрских заказах" value={`${rub(s.by_type.partner.margin)} · ${P(s.by_type.partner.margin_pct)}`} />
                 <Line label="Маржа на своих продажах" value={`${rub(s.by_type.own.margin)} · ${P(s.by_type.own.margin_pct)}`} />
-                <Line label="Предзаказы: продаж / штук" value={`${s.preorder.docs} / ${s.preorder.items}`} hint="товары с отметкой «Предзаказ» на сайте" />
+                <Line label="Предзаказы: продаж / штук" value={`${s.preorder.docs} / ${s.preorder.items}`} hint={s.preorder.approx ? "по нынешним отметкам «Предзаказ» — история за этот месяц не велась, приблизительно" : "товары, у которых в этом месяце стояла отметка «Предзаказ»"} />
                 <Line label="Предзаказы: выручка, маржа" value={`${rub(s.preorder.revenue)} · ${P(s.preorder.margin_pct)} · ${P(s.preorder.share)} выручки`} />
               </div>
             </div>
@@ -138,9 +140,19 @@ export function FinanceView({ current }: { current: string }) {
             <div className="px-6 py-4"><Heading level="h2">Бренды</Heading></div>
             <div className="overflow-x-auto px-6 py-4">
               <table className="w-full text-sm tabular-nums">
-                <thead className="text-left text-ui-fg-subtle"><tr>{["Бренд", "Выручка", "Свои", "Партнёрские", "Опт", "Доля"].map((h) => <th key={h} className="py-1 pr-4 font-normal">{h}</th>)}</tr></thead>
+                <thead><tr>{["Бренд", "Выручка", "Себестоимость", "Валовая маржа", "Маржа %", "Свои", "Партнёрские", "Опт", "Доля"].map((h, i) => <th key={h} className={`${th} ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
                 <tbody>{data.brands.map((b) => (
-                  <tr key={b.name} className="border-t border-ui-border-base"><td className="py-1.5 pr-4">{b.name}</td><td className="pr-4">{rub(b.revenue)}</td><td className="pr-4">{rub(b.own)}</td><td className="pr-4">{rub(b.partner)}</td><td className="pr-4">{rub(b.wholesale)}</td><td className="pr-4">{P(data.pnl.revenue ? (b.revenue / data.pnl.revenue) * 100 : 0)}</td></tr>
+                  <tr key={b.name} className="whitespace-nowrap border-t border-ui-border-base">
+                    <td className={`${td} font-medium`}>{b.name}</td>
+                    <td className={`${td} text-right font-medium`}>{rub(b.revenue)}</td>
+                    <td className={`${td} text-right text-ui-fg-subtle`}>{b.cost ? rub(b.cost) : "—"}</td>
+                    <td className={`${td} text-right`}>{b.cost ? rub(b.margin) : "—"}</td>
+                    <td className={`${td} text-right`}>{b.cost ? <Badge size="2xsmall" color={b.margin_pct >= 40 ? "green" : b.margin_pct >= 20 ? "orange" : "red"}>{P(b.margin_pct)}</Badge> : <Badge size="2xsmall" color="grey">нет себест.</Badge>}</td>
+                    <td className={`${td} text-right text-ui-fg-subtle`}>{b.own ? rub(b.own) : "—"}</td>
+                    <td className={`${td} text-right text-ui-fg-subtle`}>{b.partner ? rub(b.partner) : "—"}</td>
+                    <td className={`${td} text-right text-ui-fg-subtle`}>{b.wholesale ? rub(b.wholesale) : "—"}</td>
+                    <td className={`${td} text-right text-ui-fg-subtle`}>{P(data.pnl.goods ? Math.round((b.revenue / data.pnl.goods) * 1000) / 10 : 0)}</td>
+                  </tr>
                 ))}</tbody>
               </table>
             </div>
@@ -148,7 +160,7 @@ export function FinanceView({ current }: { current: string }) {
         </>
       )}
 
-      <Summary />
+      <Summary version={data?.fetched_at ?? ""} current={current} />
     </div>
   )
 }
@@ -431,35 +443,52 @@ function Expenses({ data, month, onChanged }: { data: Report; month: string; onC
 }
 
 /** Свод за 12 месяцев — из уже загруженных месяцев; выгрузка для Excel или для анализа */
-function Summary() {
+function Summary({ version, current }: { version: string; current: string }) {
   const [rows, setRows] = useState<SummaryRow[] | null>(null)
-  useEffect(() => { api<{ rows: SummaryRow[] }>("/finance/summary").then((d) => setRows(d.rows)).catch(() => setRows([])) }, [])
+  const [progress, setProgress] = useState<string | null>(null)
+  const reload = useCallback(() => api<{ rows: SummaryRow[] }>("/finance/summary").then((d) => setRows(d.rows)).catch(() => setRows([])), [])
+  useEffect(() => { reload() }, [reload, version])
   if (!rows) return null
-  const head = ["Месяц", "Продаж", "Выручка", "Маржа", "Маржа %", "Партнёрских", "Доля партн.", "Маржа партн.", "Предзаказов", "Возвраты", "ФОТ", "Расходы", "Прибыль", "Прибыль %"]
+  const missing = rows.filter((r) => !r.loaded).map((r) => r.month)
+  // Догружаем недостающие месяцы по одному — каждый из МС около минуты
+  const loadAll = async () => {
+    for (const [i, m] of missing.entries()) {
+      setProgress(`Загружаю ${monthTitle(m)} (${i + 1} из ${missing.length})…`)
+      await api(`/finance/month/${m}`).catch(() => null)
+      await reload()
+    }
+    setProgress(null)
+  }
+  const head = ["Месяц", "Заказов", "Не отгружено", "Предзаказов", "Продаж", "Выручка", "Маржа", "Маржа %", "Партнёрских", "Доля партн.", "Маржа партн.", "Возвратов", "Возвраты", "ФОТ", "Расходы", "Прибыль", "Прибыль %"]
+  const c = "pr-4 py-1.5"
   return (
     <Container className="divide-y p-0">
       <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4">
         <div>
           <Heading level="h2">По месяцам</Heading>
-          <Text size="small" className="text-ui-fg-subtle">Месяцы, которые ещё не открывали, — «нет данных»: откройте месяц стрелками выше, продажи загрузятся.</Text>
+          <Text size="small" className="text-ui-fg-subtle">{progress ?? "Текущий и прошлый месяц обновляются сами каждый час, остальные — каждую ночь."}</Text>
         </div>
-        <Button size="small" variant="secondary" onClick={() => window.open("/admin/salary/finance/summary?format=csv", "_blank")}>Свод в Excel</Button>
+        <div className="flex gap-2">
+          {missing.length > 0 && <Button size="small" variant="secondary" isLoading={!!progress} onClick={loadAll}>Загрузить недостающие ({missing.length})</Button>}
+          <Button size="small" variant="secondary" onClick={() => window.open("/admin/salary/finance/summary?format=csv", "_blank")}>Свод в Excel</Button>
+        </div>
       </div>
       <div className="overflow-x-auto px-6 py-4">
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left text-ui-fg-subtle"><tr>{head.map((h) => <th key={h} className="whitespace-nowrap py-1 pr-4 font-normal">{h}</th>)}</tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.month} className="whitespace-nowrap border-t border-ui-border-base">
-              <td className="whitespace-nowrap py-1.5 pr-4 capitalize">{monthTitle(r.month)}{r.closed && <Badge size="2xsmall" className="ml-1">закрыт</Badge>}</td>
+            <tr key={r.month} className={`whitespace-nowrap border-t border-ui-border-base ${r.month === current ? "bg-ui-bg-subtle" : ""}`}>
+              <td className={`${c} capitalize`}>{monthTitle(r.month)}{r.closed && <Badge size="2xsmall" className="ml-1">закрыт</Badge>}</td>
               {r.loaded ? (
                 <>
-                  <td className="pr-4">{r.docs}</td><td className="pr-4">{rub(r.revenue)}</td><td className="pr-4">{rub(r.gross)}</td><td className="pr-4">{P(r.gross_pct ?? 0)}</td>
-                  <td className="pr-4">{r.partner_docs}</td><td className="pr-4">{P(r.partner_share ?? 0)}</td><td className="pr-4">{P(r.partner_margin_pct ?? 0)}</td>
-                  <td className="pr-4">{r.preorder_docs}</td><td className="pr-4">{rub(r.returns)} · {P(r.return_pct ?? 0)}</td>
-                  <td className="pr-4">{rub(r.fot)}</td><td className="pr-4">{rub(r.expenses)}</td>
-                  <td className={`pr-4 font-medium ${(r.profit ?? 0) < 0 ? "text-ui-fg-error" : ""}`}>{rub(r.profit)}</td><td className="pr-4">{P(r.profit_pct ?? 0)}</td>
+                  <td className={`${c} font-medium`}>{r.orders ?? "—"}</td><td className={c}>{r.orders_unshipped != null ? rub(r.orders_unshipped) : "—"}</td><td className={c}>{r.preorders ?? "—"}</td>
+                  <td className={c}>{r.docs}</td><td className={`${c} font-medium`}>{rub(r.revenue)}</td><td className={c}>{rub(r.gross)}</td><td className={c}>{P(r.gross_pct ?? 0)}</td>
+                  <td className={c}>{r.partner_docs}</td><td className={c}>{P(r.partner_share ?? 0)}</td><td className={c}>{P(r.partner_margin_pct ?? 0)}</td>
+                  <td className={c}>{r.return_docs}</td><td className={c}>{rub(r.returns)} · {P(r.return_pct ?? 0)}</td>
+                  <td className={c}>{rub(r.fot)}</td><td className={c}>{rub(r.expenses)}</td>
+                  <td className={`${c} font-medium ${(r.profit ?? 0) < 0 ? "text-ui-fg-error" : ""}`}>{rub(r.profit)}</td><td className={c}>{P(r.profit_pct ?? 0)}</td>
                 </>
-              ) : <td colSpan={13} className="pr-4 text-ui-fg-muted">нет данных{r.expenses ? ` · расходы ${rub(r.expenses)}` : ""}</td>}
+              ) : <td colSpan={16} className={`${c} text-ui-fg-muted`}>нет данных{r.expenses ? ` · расходы ${rub(r.expenses)}` : ""}</td>}
             </tr>
           ))}</tbody>
         </table>

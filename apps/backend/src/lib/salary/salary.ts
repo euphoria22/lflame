@@ -226,7 +226,7 @@ export async function saveMonth(c: MedusaContainer, month: string, patch: Partia
 export async function monthSales(c: MedusaContainer, s: Settings, month: string, refresh = false): Promise<SalesDoc> {
   const cached = await svc(c).getDoc<SalesDoc>(`sales:${month}`)
   // Кэш со старым расчётом себестоимости (до отчёта МС о прибыльности) — перечитываем
-  const fresh = cached && cached.sales.cost_source === "report" && (month < currentMonth() || Date.now() - Date.parse(cached.fetched_at) < SALES_TTL)
+  const fresh = cached && cached.sales.cost_source === "report" && (month < addMonths(currentMonth(), -1) || Date.now() - Date.parse(cached.fetched_at) < SALES_TTL)
   if (cached && fresh && !refresh) return cached
   const manual = (await svc(c).getDoc<{ costs: Record<string, number> }>("finance:costs"))?.costs ?? {}
   const doc = { fetched_at: new Date().toISOString(), sales: await loadMonthSales(c, s, month, manual) }

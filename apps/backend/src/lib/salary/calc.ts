@@ -132,6 +132,12 @@ export type Sales = {
   no_cost_products?: Record<string, { name: string; brand: string; qty: number; revenue: number }>
   /** Откуда себестоимость: «report» — отчёт МС «Прибыльность» (с 11.12.2026); нет — старый расчёт, перечитать */
   cost_source?: "report"
+  /** Услуги (доставка и т. п.) за вычетом возвратов, ₽ — только для «Финансов», в котёл не входят */
+  services?: number
+  /** Месяц раньше начала истории предзаказов — предзаказы по текущим отметкам, приблизительно */
+  preorder_approx?: boolean
+  /** Себестоимость по брендам за вычетом возвратов, ₽ — для «Финансов» */
+  brand_cost?: Record<string, number>
   /** Продажи до вычета возвратов и возвраты: документов, штук */
   gross: Record<SaleType, number>
   return_docs: Record<SaleType, number>

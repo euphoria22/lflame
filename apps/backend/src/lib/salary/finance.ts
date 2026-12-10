@@ -2,7 +2,7 @@ import { MedusaContainer } from "@medusajs/framework/types"
 import { SALARY_MODULE } from "../../modules/salary"
 import SalaryModuleService from "../../modules/salary/service"
 import { calcMonth, emptySales, Sales, SALE_TYPES, SaleType } from "./calc"
-import { addMonths } from "./ms-sales"
+import { addMonths, loadMonthSales } from "./ms-sales"
 import { loadMonthOrders, Orders } from "./ms-orders"
 import { assertMonth, currentMonth, loadMonth, loadSettings, monthSales, monthShifts } from "./salary"
 
@@ -121,8 +121,9 @@ export function salesSummary(sales: Sales) {
     returned_products: Object.values(s.returned_products ?? {}).slice(0, 20),
     returned_brands: Object.entries(s.returned_brands ?? {}).map(([name, sum]) => ({ name, sum })).sort((a, b) => b.sum - a.sum).slice(0, 15),
     partner_share: { docs: pct(by_type.partner.docs, docs), revenue: pct(by_type.partner.revenue, revenue) },
-    preorder: { ...s.preorder, margin: s.preorder.revenue - s.preorder.cost, margin_pct: pct(s.preorder.revenue - s.preorder.cost, s.preorder.revenue), share: pct(s.preorder.revenue, revenue) },
+    preorder: { ...s.preorder, margin: s.preorder.revenue - s.preorder.cost, margin_pct: pct(s.preorder.revenue - s.preorder.cost, s.preorder.revenue), share: pct(s.preorder.revenue, revenue), approx: !!s.preorder_approx },
     no_cost_items: s.no_cost_items ?? 0,
+    services: s.services ?? 0,
     no_cost_products: Object.entries(s.no_cost_products ?? {}).map(([id, v]) => ({ id, ...v })),
   }
 }
@@ -131,7 +132,17 @@ export function salesSummary(sales: Sales) {
 const ORDERS_TTL = 3600_000
 
 /** Заказы покупателей месяца: кэш на час (отгрузки идут и после месяца), ?refresh — перечитать */
-async function monthOrders(c: MedusaContainer, month: string, refresh: boolean): Promise<{ fetched_at: string; orders: Orders }> {
+/** Продажи для «Финансов» — как в МС «Прибыли и убытки» (календарный месяц по Москве, возвраты — по дате возврата) */
+export async function financeSales(c: MedusaContainer, month: string, refresh = false): Promise<{ fetched_at: string; sales: Sales }> {
+  const cached = await svc(c).getDoc<{ fetched_at: string; sales: Sales }>(`fsales:${month}`)
+  const old = month < addMonths(currentMonth(), -1)
+  if (cached && !refresh && (old || Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL)) return cached
+  const doc = { fetched_at: new Date().toISOString(), sales: await loadMonthSales(c, await loadSettings(c), month, await loadManualCosts(c), "finance") }
+  await svc(c).putDoc(`fsales:${month}`, doc)
+  return doc
+}
+
+export async function monthOrders(c: MedusaContainer, month: string, refresh: boolean): Promise<{ fetched_at: string; orders: Orders }> {
   const cached = await svc(c).getDoc<{ fetched_at: string; orders: Orders }>(`orders:${month}`)
   if (cached && !refresh && Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL) return cached
   const doc = { fetched_at: new Date().toISOString(), orders: await loadMonthOrders(c, await loadSettings(c), month) }
@@ -165,30 +176,38 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
   const m = await loadMonth(c, month)
   // Для финансов — всегда свежие продажи с себестоимостью (зафиксированные при закрытии зарплаты не трогаем)
   const [sd, od] = await Promise.all([
-    monthSales(c, settings, month, refresh),
+    financeSales(c, month, refresh),
     monthOrders(c, month, refresh).then((x) => ({ ...x, error: null as string | null }))
       .catch((e: Error) => ({ fetched_at: "", orders: null, error: e.message })),
   ])
   const sales = sd.sales
-  const fot = m.closed ? m.closed.result.fot : calcMonth(settings, month, m, sales, await monthShifts(settings, month)).fot
+  // ФОТ — по продажам для зарплат (свои правила месяца и возвратов)
+  const salarySales = m.closed ? null : (await monthSales(c, settings, month)).sales
+  const fot = m.closed ? m.closed.result.fot : calcMonth(settings, month, m, salarySales!, await monthShifts(settings, month)).fot
   const fs = await loadFinanceSettings(c)
   const expenses = monthExpenseList(fs, await loadMonthExpenses(c, month), month)
   const expTotal = expenses.filter((x) => !x.skipped).reduce((a, x) => a + x.amount, 0)
   const byCat: Record<string, number> = {}
   for (const x of expenses) if (!x.skipped) byCat[x.category] = (byCat[x.category] ?? 0) + x.amount
   const s = salesSummary(sales)
-  const profit = s.total.margin - fot - expTotal
+  // Выручка как в МС «Прибыли и убытки»: товары + услуги (доставка); себестоимости у услуг нет
+  const revenue = s.total.revenue + s.services
+  const gross = s.total.margin + s.services
+  const profit = gross - fot - expTotal
   const products = Object.values(sales.products ?? {})
   const brands = Object.entries(sales.brands)
-    .map(([name, v]) => ({ name, revenue: v.own + v.partner + v.wholesale, own: v.own, partner: v.partner, wholesale: v.wholesale }))
+    .map(([name, v]) => {
+      const revenue = v.own + v.partner + v.wholesale, cost = sales.brand_cost?.[name] ?? 0
+      return { name, revenue, own: v.own, partner: v.partner, wholesale: v.wholesale, cost, margin: revenue - cost, margin_pct: pct(revenue - cost, revenue) }
+    })
     .sort((a, b) => b.revenue - a.revenue).slice(0, 30)
   return {
     month, fetched_at: sd.fetched_at, salary_closed: !!m.closed,
     sales: s, orders: od.orders, orders_error: od.error, manual_costs: await loadManualCosts(c),
     pnl: {
-      revenue: s.total.revenue, cost: s.total.cost, gross: s.total.margin, gross_pct: s.total.margin_pct,
-      fot, fot_pct: pct(fot, s.total.revenue), expenses: expTotal, expenses_pct: pct(expTotal, s.total.revenue),
-      profit, profit_pct: pct(profit, s.total.revenue),
+      revenue, goods: s.total.revenue, services: s.services, cost: s.total.cost, gross, gross_pct: pct(gross, revenue),
+      fot, fot_pct: pct(fot, revenue), expenses: expTotal, expenses_pct: pct(expTotal, revenue),
+      profit, profit_pct: pct(profit, revenue),
     },
     expenses, expenses_by_category: byCat, categories: fs.categories, recurring: fs.recurring,
     top_revenue: [...products].sort((a, b) => b.revenue - a.revenue).slice(0, 20).map((p) => ({ ...p, margin_pct: pct(p.revenue - p.cost, p.revenue) })),
@@ -206,29 +225,44 @@ export async function financeSummary(c: MedusaContainer, months = 12) {
   const fs = await loadFinanceSettings(c)
   type Row = {
     month: string; loaded: boolean; expenses: number; closed?: boolean
+    orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
     docs?: number; revenue?: number; cost?: number; gross?: number; gross_pct?: number
-    partner_docs?: number; partner_share?: number; partner_margin_pct?: number; preorder_docs?: number
-    returns?: number; return_pct?: number; fot?: number; profit?: number; profit_pct?: number
+    partner_docs?: number; partner_share?: number; partner_margin_pct?: number
+    return_docs?: number; returns?: number; return_pct?: number; fot?: number; profit?: number; profit_pct?: number
   }
   const out: Row[] = []
   for (let i = 0; i < months; i++) {
     const month = addMonths(currentMonth(), -i)
     const m = await loadMonth(c, month)
-    const cached = await svc(c).getDoc<{ sales: Sales }>(`sales:${month}`)
-    const sales = cached?.sales.channel_stats ? cached.sales : m.closed?.sales.channel_stats ? m.closed.sales : null
+    const sales = (await svc(c).getDoc<{ sales: Sales }>(`fsales:${month}`))?.sales ?? null
+    const salarySales = (await svc(c).getDoc<{ sales: Sales }>(`sales:${month}`))?.sales
+    const od = (await svc(c).getDoc<{ orders: Orders }>(`orders:${month}`))?.orders
     const exp = monthExpenseList(fs, await loadMonthExpenses(c, month), month).filter((x) => !x.skipped).reduce((a, x) => a + x.amount, 0)
     if (!sales) { out.push({ month, loaded: false, expenses: exp }); continue }
     const s = salesSummary(sales)
-    const fot = m.closed ? m.closed.result.fot : calcMonth(settings, month, m, sales, await monthShifts(settings, month)).fot
-    const profit = s.total.margin - fot - exp
+    const fot = m.closed ? m.closed.result.fot : salarySales ? calcMonth(settings, month, m, salarySales, await monthShifts(settings, month)).fot : 0
+    const revenue = s.total.revenue + s.services
+    const gross = s.total.margin + s.services
+    const profit = gross - fot - exp
     out.push({
       month, loaded: true, closed: !!m.closed,
-      docs: s.total.docs, revenue: s.total.revenue, cost: s.total.cost, gross: s.total.margin, gross_pct: s.total.margin_pct,
+      orders: od?.total.docs, orders_sum: od?.total.sum, orders_unshipped: od?.total.unshipped, preorders: od?.preorder.docs,
+      docs: s.total.docs, revenue, cost: s.total.cost, gross, gross_pct: pct(gross, revenue),
       partner_docs: s.by_type.partner.docs, partner_share: s.partner_share.revenue, partner_margin_pct: s.by_type.partner.margin_pct,
-      preorder_docs: s.preorder.docs, returns: s.total.returns, return_pct: s.total.return_pct, fot, expenses: exp, profit, profit_pct: pct(profit, s.total.revenue),
+      return_docs: s.total.return_docs, returns: s.total.returns, return_pct: s.total.return_pct, fot, expenses: exp, profit, profit_pct: pct(profit, revenue),
     })
   }
   return out
+}
+
+/** Фоновое обновление из МС: текущий и прошлый месяц — каждый час, остальные за год — ночью (job finance-refresh) */
+export async function refreshFinance(c: MedusaContainer, months: string[]) {
+  const settings = await loadSettings(c)
+  for (const month of months) {
+    await monthSales(c, settings, month, true)
+    await financeSales(c, month, true)
+    await monthOrders(c, month, true)
+  }
 }
 
 const cell = (v: unknown) => {
@@ -250,7 +284,7 @@ export function financeCsv(r: Awaited<ReturnType<typeof financeReport>>): string
   L.push([], ["Доля партнёрских: продаж %", r.sales.partner_share.docs], ["Доля партнёрских: выручки %", r.sales.partner_share.revenue])
   L.push(["Предзаказы: продаж", r.sales.preorder.docs], ["Предзаказы: выручка", r.sales.preorder.revenue], ["Предзаказы: маржа %", r.sales.preorder.margin_pct])
   const p = r.pnl
-  L.push([], ["Итоги"], ["Выручка", p.revenue], ["Себестоимость", p.cost], ["Валовая маржа", p.gross, `${p.gross_pct} %`], ["ФОТ", p.fot, `${p.fot_pct} %`], ["Расходы", p.expenses, `${p.expenses_pct} %`], ["Прибыль", p.profit, `${p.profit_pct} %`])
+  L.push([], ["Итоги"], ["Выручка", p.revenue], ["  товары", p.goods], ["  услуги (доставка)", p.services], ["Себестоимость", p.cost], ["Валовая маржа", p.gross, `${p.gross_pct} %`], ["ФОТ", p.fot, `${p.fot_pct} %`], ["Расходы", p.expenses, `${p.expenses_pct} %`], ["Прибыль", p.profit, `${p.profit_pct} %`])
   const o = r.orders
   if (o) {
     L.push([], ["Заказы покупателей (созданные в месяце)", "Заказов", "Сумма", "Отгружено", "Не отгружено"])
@@ -268,16 +302,16 @@ export function financeCsv(r: Awaited<ReturnType<typeof financeReport>>): string
   for (const t of r.sales.no_cost_products) L.push([t.name, t.brand, t.qty, t.revenue])
   L.push([], ["Что возвращают", "Бренд", "Штук", "Сумма"])
   for (const t of r.sales.returned_products) L.push([t.name, t.brand, t.qty, t.revenue])
-  L.push([], ["Бренд", "Выручка", "Свои", "Партнёрские", "Опт"])
-  for (const b of r.brands) L.push([b.name, b.revenue, b.own, b.partner, b.wholesale])
+  L.push([], ["Бренд", "Выручка", "Себестоимость", "Валовая маржа", "Маржа %", "Свои", "Партнёрские", "Опт"])
+  for (const b of r.brands) L.push([b.name, b.revenue, b.cost, b.margin, b.margin_pct, b.own, b.partner, b.wholesale])
   return csv(L)
 }
 
 export function summaryCsv(rows: Awaited<ReturnType<typeof financeSummary>>): string {
-  const L: unknown[][] = [["Месяц", "Продаж", "Выручка", "Себестоимость", "Валовая маржа", "Маржа %", "Партнёрских продаж", "Доля партнёрских %", "Маржа партнёрских %", "Предзаказов", "Возвраты ₽", "Возвраты %", "ФОТ", "Расходы", "Прибыль", "Прибыль %"]]
+  const L: unknown[][] = [["Месяц", "Заказов", "Сумма заказов", "Не отгружено", "Предзаказов", "Продаж (отгружено)", "Выручка", "Себестоимость", "Валовая маржа", "Маржа %", "Партнёрских продаж", "Доля партнёрских %", "Маржа партнёрских %", "Возвратов", "Возвраты ₽", "Возвраты %", "ФОТ", "Расходы", "Прибыль", "Прибыль %"]]
   for (const r of rows) {
     if (!r.loaded) { L.push([r.month, "нет данных"]); continue }
-    L.push([r.month, r.docs, r.revenue, r.cost, r.gross, r.gross_pct, r.partner_docs, r.partner_share, r.partner_margin_pct, r.preorder_docs, r.returns, r.return_pct, r.fot, r.expenses, r.profit, r.profit_pct])
+    L.push([r.month, r.orders, r.orders_sum, r.orders_unshipped, r.preorders, r.docs, r.revenue, r.cost, r.gross, r.gross_pct, r.partner_docs, r.partner_share, r.partner_margin_pct, r.return_docs, r.returns, r.return_pct, r.fot, r.expenses, r.profit, r.profit_pct])
   }
   return csv(L)
 }
