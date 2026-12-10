@@ -3,6 +3,7 @@ import { SALARY_MODULE } from "../../modules/salary"
 import SalaryModuleService from "../../modules/salary/service"
 import { calcMonth, emptySales, Sales, SALE_TYPES, SaleType } from "./calc"
 import { addMonths } from "./ms-sales"
+import { loadMonthOrders, Orders } from "./ms-orders"
 import { assertMonth, currentMonth, loadMonth, loadSettings, monthSales, monthShifts } from "./salary"
 
 /**
@@ -122,17 +123,53 @@ export function salesSummary(sales: Sales) {
     partner_share: { docs: pct(by_type.partner.docs, docs), revenue: pct(by_type.partner.revenue, revenue) },
     preorder: { ...s.preorder, margin: s.preorder.revenue - s.preorder.cost, margin_pct: pct(s.preorder.revenue - s.preorder.cost, s.preorder.revenue), share: pct(s.preorder.revenue, revenue) },
     no_cost_items: s.no_cost_items ?? 0,
+    no_cost_products: Object.entries(s.no_cost_products ?? {}).map(([id, v]) => ({ id, ...v })),
   }
 }
 
 /** Отчёт владельца за месяц: продажи, маржа, ФОТ, расходы, прибыль, товары и бренды месяца */
+const ORDERS_TTL = 3600_000
+
+/** Заказы покупателей месяца: кэш на час (отгрузки идут и после месяца), ?refresh — перечитать */
+async function monthOrders(c: MedusaContainer, month: string, refresh: boolean): Promise<{ fetched_at: string; orders: Orders }> {
+  const cached = await svc(c).getDoc<{ fetched_at: string; orders: Orders }>(`orders:${month}`)
+  if (cached && !refresh && Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL) return cached
+  const doc = { fetched_at: new Date().toISOString(), orders: await loadMonthOrders(c, await loadSettings(c), month) }
+  await svc(c).putDoc(`orders:${month}`, doc)
+  return doc
+}
+
+/** Себестоимость за штуку (₽), проставленная владельцем товарам, у которых её нет в МС: id товара МС → ₽ */
+export async function loadManualCosts(c: MedusaContainer): Promise<Record<string, number>> {
+  return (await svc(c).getDoc<{ costs: Record<string, number> }>("finance:costs"))?.costs ?? {}
+}
+
+/** Сохранить себестоимость товаров (пусто или 0 — убрать); месяц потом перечитывается из МС */
+export async function saveManualCosts(c: MedusaContainer, patch: Record<string, unknown>) {
+  const costs = await loadManualCosts(c)
+  for (const [id, v] of Object.entries(patch ?? {})) {
+    const key = text(id, 40)
+    if (!key) continue
+    const n = money(v, "Себестоимость")
+    if (n > 0) costs[key] = n
+    else delete costs[key]
+  }
+  await svc(c).putDoc("finance:costs", { costs })
+  return costs
+}
+
+/** Отчёт владельца за месяц: продажи, маржа, ФОТ, расходы, прибыль, заказы, товары и бренды месяца */
 export async function financeReport(c: MedusaContainer, month: string, refresh = false) {
   assertMonth(month)
   const settings = await loadSettings(c)
   const m = await loadMonth(c, month)
-  const sd = m.closed ? { sales: m.closed.sales, fetched_at: m.closed.at } : await monthSales(c, settings, month, refresh)
-  // У месяца, закрытого до появления «Финансов», в зафиксированных продажах нет себестоимости — берём свежие
-  const sales = sd.sales.channel_stats ? sd.sales : (await monthSales(c, settings, month, refresh)).sales
+  // Для финансов — всегда свежие продажи с себестоимостью (зафиксированные при закрытии зарплаты не трогаем)
+  const [sd, od] = await Promise.all([
+    monthSales(c, settings, month, refresh),
+    monthOrders(c, month, refresh).then((x) => ({ ...x, error: null as string | null }))
+      .catch((e: Error) => ({ fetched_at: "", orders: null, error: e.message })),
+  ])
+  const sales = sd.sales
   const fot = m.closed ? m.closed.result.fot : calcMonth(settings, month, m, sales, await monthShifts(settings, month)).fot
   const fs = await loadFinanceSettings(c)
   const expenses = monthExpenseList(fs, await loadMonthExpenses(c, month), month)
@@ -147,7 +184,7 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
     .sort((a, b) => b.revenue - a.revenue).slice(0, 30)
   return {
     month, fetched_at: sd.fetched_at, salary_closed: !!m.closed,
-    sales: s,
+    sales: s, orders: od.orders, orders_error: od.error, manual_costs: await loadManualCosts(c),
     pnl: {
       revenue: s.total.revenue, cost: s.total.cost, gross: s.total.margin, gross_pct: s.total.margin_pct,
       fot, fot_pct: pct(fot, s.total.revenue), expenses: expTotal, expenses_pct: pct(expTotal, s.total.revenue),
@@ -178,7 +215,7 @@ export async function financeSummary(c: MedusaContainer, months = 12) {
     const month = addMonths(currentMonth(), -i)
     const m = await loadMonth(c, month)
     const cached = await svc(c).getDoc<{ sales: Sales }>(`sales:${month}`)
-    const sales = m.closed?.sales.channel_stats ? m.closed.sales : cached?.sales.channel_stats ? cached.sales : null
+    const sales = cached?.sales.channel_stats ? cached.sales : m.closed?.sales.channel_stats ? m.closed.sales : null
     const exp = monthExpenseList(fs, await loadMonthExpenses(c, month), month).filter((x) => !x.skipped).reduce((a, x) => a + x.amount, 0)
     if (!sales) { out.push({ month, loaded: false, expenses: exp }); continue }
     const s = salesSummary(sales)
@@ -214,10 +251,21 @@ export function financeCsv(r: Awaited<ReturnType<typeof financeReport>>): string
   L.push(["Предзаказы: продаж", r.sales.preorder.docs], ["Предзаказы: выручка", r.sales.preorder.revenue], ["Предзаказы: маржа %", r.sales.preorder.margin_pct])
   const p = r.pnl
   L.push([], ["Итоги"], ["Выручка", p.revenue], ["Себестоимость", p.cost], ["Валовая маржа", p.gross, `${p.gross_pct} %`], ["ФОТ", p.fot, `${p.fot_pct} %`], ["Расходы", p.expenses, `${p.expenses_pct} %`], ["Прибыль", p.profit, `${p.profit_pct} %`])
+  const o = r.orders
+  if (o) {
+    L.push([], ["Заказы покупателей (созданные в месяце)", "Заказов", "Сумма", "Отгружено", "Не отгружено"])
+    L.push(["Всего (без отменённых)", o.total.docs, o.total.sum, o.total.shipped, o.total.unshipped])
+    L.push(["С предзаказом", o.preorder.docs, o.preorder.sum, o.preorder.shipped, o.preorder.unshipped])
+    L.push(["Отменённые", o.cancelled.docs, o.cancelled.sum])
+    for (const x of o.by_state) L.push([`Статус: ${x.name}`, x.docs, x.sum, x.shipped, x.unshipped])
+    for (const x of o.by_channel) L.push([`Канал: ${x.name}`, x.docs, x.sum, x.shipped, x.unshipped])
+  }
   L.push([], ["Расходы", "Статья", "Сумма", "Постоянный"])
   for (const e of r.expenses) if (!e.skipped) L.push([e.title, e.category, e.amount, e.recurring ? "да" : ""])
   L.push([], ["Товары месяца", "Бренд", "Штук", "Выручка", "Себестоимость", "Маржа %"])
   for (const t of r.top_revenue) L.push([t.name, t.brand, t.qty, t.revenue, t.cost, t.margin_pct])
+  L.push([], ["Без себестоимости", "Бренд", "Штук", "Выручка"])
+  for (const t of r.sales.no_cost_products) L.push([t.name, t.brand, t.qty, t.revenue])
   L.push([], ["Что возвращают", "Бренд", "Штук", "Сумма"])
   for (const t of r.sales.returned_products) L.push([t.name, t.brand, t.qty, t.revenue])
   L.push([], ["Бренд", "Выручка", "Свои", "Партнёрские", "Опт"])

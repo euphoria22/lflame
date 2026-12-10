@@ -128,6 +128,10 @@ export type Sales = {
   products: Record<string, { name: string; brand: string; qty: number; revenue: number; cost: number }>
   /** Проданных штук без себестоимости в МС — маржа по ним завышена */
   no_cost_items: number
+  /** Какие товары проданы без себестоимости: id товара МС → название, бренд, штук, выручка */
+  no_cost_products?: Record<string, { name: string; brand: string; qty: number; revenue: number }>
+  /** Откуда себестоимость: «report» — отчёт МС «Прибыльность» (с 11.12.2026); нет — старый расчёт, перечитать */
+  cost_source?: "report"
   /** Продажи до вычета возвратов и возвраты: документов, штук */
   gross: Record<SaleType, number>
   return_docs: Record<SaleType, number>

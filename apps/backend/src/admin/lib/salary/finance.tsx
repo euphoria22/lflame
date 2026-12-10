@@ -21,11 +21,20 @@ type Report = {
     partner_share: { docs: number; revenue: number }
     preorder: { docs: number; items: number; revenue: number; cost: number; margin: number; margin_pct: number; share: number }
     no_cost_items: number
+    no_cost_products: { id: string; name: string; brand: string; qty: number; revenue: number }[]
   }
+  orders: Orders | null; orders_error: string | null; manual_costs: Record<string, number>
   pnl: { revenue: number; cost: number; gross: number; gross_pct: number; fot: number; fot_pct: number; expenses: number; expenses_pct: number; profit: number; profit_pct: number }
   expenses: Expense[]; expenses_by_category: Record<string, number>; categories: string[]; recurring: Recurring[]
   top_revenue: Product[]; top_qty: Product[]
   brands: { name: string; revenue: number; own: number; partner: number; wholesale: number }[]
+}
+type OrderGroup = { docs: number; sum: number; shipped: number; unshipped: number }
+type Orders = {
+  total: OrderGroup; cancelled: { docs: number; sum: number }; preorder: OrderGroup
+  by_state: (OrderGroup & { name: string; cancelled: boolean })[]
+  by_channel: (OrderGroup & { name: string; type: SaleType })[]
+  open: { name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }[]
 }
 type SummaryRow = {
   month: string; loaded: boolean; closed?: boolean; expenses: number
@@ -76,7 +85,7 @@ export function FinanceView({ current }: { current: string }) {
             <Stat label="Расходы" value={rub(data.pnl.expenses)} hint={P(data.pnl.expenses_pct)} />
             <Stat label="Прибыль" value={<span className={data.pnl.profit < 0 ? "text-ui-fg-error" : ""}>{rub(data.pnl.profit)}</span>} hint={`${P(data.pnl.profit_pct)} от выручки`} />
           </div>
-          {s.no_cost_items > 0 && <Text size="small" className="text-ui-fg-error">У {s.no_cost_items} проданных шт. в МойСкладе нет себестоимости — маржа по ним завышена.</Text>}
+          {s.no_cost_products.length > 0 && <NoCost rows={s.no_cost_products} items={s.no_cost_items} onSaved={() => load(true)} />}
 
           <Container className="divide-y p-0">
             <div className="px-6 py-4">
@@ -104,6 +113,8 @@ export function FinanceView({ current }: { current: string }) {
             <div className="overflow-x-auto px-6 py-4"><SalesTable rows={s.channels.map((c) => ({ ...c, name: `${c.name}`, sub: TYPE_LABEL[c.type] }))} channels /></div>
           </Container>
 
+          <OrdersBlock orders={data.orders} error={data.orders_error} />
+
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <Container className="divide-y p-0">
               <div className="px-6 py-4">
@@ -113,7 +124,7 @@ export function FinanceView({ current }: { current: string }) {
               <div className="px-6 py-3">
                 {SALE_TYPES.map((t) => <Line key={t} label={TYPE_LABEL[t]} value={`${s.by_type[t].return_docs} · ${rub(s.by_type[t].returns)} · ${P(s.by_type[t].return_pct)}`} />)}
                 <Text size="small" weight="plus" className="mt-3">Что возвращают</Text>
-                {s.returned_products.length ? s.returned_products.map((p) => <Line key={p.name} label={`${p.name} · ${p.brand}`} value={`${p.qty} шт. · ${rub(p.revenue)}`} muted />) : <Text size="small" className="text-ui-fg-muted">Возвратов нет</Text>}
+                {s.returned_products.length ? s.returned_products.map((p) => <Line key={p.name} label={<><span className="text-ui-fg-base">{p.name}</span><span className="block text-xs text-ui-fg-subtle">{p.brand}</span></>} value={<span className="whitespace-nowrap">{p.qty} шт. · {rub(p.revenue)}</span>} />) : <Text size="small" className="text-ui-fg-muted">Возвратов нет</Text>}
                 {s.returned_brands.length > 0 && <Text size="small" weight="plus" className="mt-3">По брендам</Text>}
                 {s.returned_brands.map((b) => <Line key={b.name} label={b.name} value={rub(b.sum)} muted />)}
               </div>
@@ -121,10 +132,7 @@ export function FinanceView({ current }: { current: string }) {
             <Expenses data={data} month={month} onChanged={setData} />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            <ProductList title="Товары месяца — по выручке" rows={data.top_revenue} />
-            <ProductList title="Товары месяца — по штукам" rows={data.top_qty} />
-          </div>
+          <Products byRevenue={data.top_revenue} byQty={data.top_qty} />
 
           <Container className="divide-y p-0">
             <div className="px-6 py-4"><Heading level="h2">Бренды</Heading></div>
@@ -163,13 +171,166 @@ function SalesTable({ rows, channels }: { rows: (TypeRow & { name: string; sub?:
   )
 }
 
-function ProductList({ title, rows }: { title: string; rows: Product[] }) {
+const th = "whitespace-nowrap py-2 pr-4 text-left text-xs font-normal uppercase tracking-wide text-ui-fg-muted"
+const td = "py-2.5 pr-4 align-top"
+
+/** Маржа товара: цветная плашка, без себестоимости — серая */
+function MarginBadge({ revenue, cost }: { revenue: number; cost: number }) {
+  if (!cost) return <Badge size="2xsmall" color="grey">нет себестоимости</Badge>
+  const pct = revenue ? ((revenue - cost) / revenue) * 100 : 0
+  const color = pct >= 40 ? "green" : pct >= 20 ? "orange" : "red"
+  return <span className="flex flex-col items-start gap-0.5"><Badge size="2xsmall" color={color}>{P(Math.round(pct * 10) / 10)}</Badge><span className="text-xs text-ui-fg-subtle">{rub(revenue - cost)}</span></span>
+}
+
+/** Товары месяца: одна таблица, переключатель «по выручке / по штукам» */
+function Products({ byRevenue, byQty }: { byRevenue: Product[]; byQty: Product[] }) {
+  const [mode, setMode] = useState<"revenue" | "qty">("revenue")
+  const [all, setAll] = useState(false)
+  const rows = mode === "revenue" ? byRevenue : byQty
+  const shown = all ? rows : rows.slice(0, 10)
   return (
     <Container className="divide-y p-0">
-      <div className="px-6 py-4"><Heading level="h2">{title}</Heading></div>
-      <div className="px-6 py-3">
-        {rows.map((p, i) => <Line key={p.name + i} label={<>{i + 1}. {p.name} <span className="text-ui-fg-subtle">· {p.brand}</span></>} value={`${p.qty} шт. · ${rub(p.revenue)} · маржа ${P(p.margin_pct ?? 0)}`} />)}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4">
+        <div>
+          <Heading level="h2">Товары месяца</Heading>
+          <Text size="small" className="text-ui-fg-subtle">Продажи минус возвраты, все каналы.</Text>
+        </div>
+        <div className="flex rounded-md border border-ui-border-base p-0.5">
+          {([["revenue", "По выручке"], ["qty", "По штукам"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setMode(k)} className={`rounded px-3 py-1 text-sm ${mode === k ? "bg-ui-bg-base-pressed font-medium text-ui-fg-base" : "text-ui-fg-subtle"}`}>{l}</button>
+          ))}
+        </div>
       </div>
+      <div className="overflow-x-auto px-6 py-2">
+        <table className="w-full text-sm tabular-nums">
+          <thead><tr><th className={`${th} w-8`}>№</th><th className={th}>Товар</th><th className={`${th} text-right`}>Штук</th><th className={`${th} text-right`}>Выручка</th><th className={`${th} text-right`}>Себестоимость</th><th className={th}>Маржа</th></tr></thead>
+          <tbody>{shown.map((p, i) => (
+            <tr key={p.name + i} className="border-t border-ui-border-base">
+              <td className={`${td} text-ui-fg-muted`}>{i + 1}</td>
+              <td className={`${td} min-w-[260px]`}><div className="font-medium text-ui-fg-base">{p.name}</div><div className="text-xs text-ui-fg-subtle">{p.brand}</div></td>
+              <td className={`${td} text-right`}>{p.qty}</td>
+              <td className={`${td} whitespace-nowrap text-right font-medium`}>{rub(p.revenue)}</td>
+              <td className={`${td} whitespace-nowrap text-right text-ui-fg-subtle`}>{p.cost ? rub(p.cost) : "—"}</td>
+              <td className={td}><MarginBadge revenue={p.revenue} cost={p.cost} /></td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {rows.length > 10 && <div className="py-3"><Button size="small" variant="transparent" onClick={() => setAll(!all)}>{all ? "Свернуть" : `Показать все ${rows.length}`}</Button></div>}
+      </div>
+    </Container>
+  )
+}
+
+/** Товары без себестоимости: раскрывающийся список; себестоимость можно вписать здесь (только для «Финансов») или в МС */
+function NoCost({ rows, items, onSaved }: { rows: Report["sales"]["no_cost_products"]; items: number; onSaved: () => void }) {
+  const [vals, setVals] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    const costs = Object.fromEntries(Object.entries(vals).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v.replace(",", "."))]))
+    if (!Object.keys(costs).length) return
+    setSaving(true)
+    try {
+      await api("/finance/costs", { costs })
+      toast.success("Себестоимость сохранена, пересчитываю месяц…")
+      setVals({})
+      onSaved()
+    } catch (e) { toast.error((e as Error).message) } finally { setSaving(false) }
+  }
+  const isMsId = (id: string) => /^[0-9a-f-]{36}$/.test(id)
+  return (
+    <Container className="p-0">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-6 py-4">
+          <span className="flex flex-col">
+            <Text weight="plus" className="text-ui-fg-error">Нет себестоимости: {rows.length} товаров, {items} шт.</Text>
+            <Text size="small" className="text-ui-fg-subtle">Маржа по ним считается как 100 % и завышает итог. Нажмите, чтобы открыть список и проставить.</Text>
+          </span>
+          <ChevronRight className="shrink-0 transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="border-t border-ui-border-base px-6 py-4">
+          <Text size="small" className="mb-3 text-ui-fg-subtle">
+            Себестоимость МойСклад считает сам по приёмкам. Если товара нет в приёмках, проставьте закупочную цену в карточке товара в МойСкладе (ссылка «в МС») или впишите себестоимость за 1 шт. здесь — она учтётся только в «Финансах», в МойСклад ничего не записывается.
+          </Text>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm tabular-nums">
+              <thead><tr><th className={th}>Товар</th><th className={`${th} text-right`}>Штук</th><th className={`${th} text-right`}>Выручка</th><th className={th}>Себестоимость за 1 шт., ₽</th><th className={th} /></tr></thead>
+              <tbody>{rows.map((p) => (
+                <tr key={p.id} className="border-t border-ui-border-base">
+                  <td className={`${td} min-w-[260px]`}><div className="font-medium">{p.name}</div><div className="text-xs text-ui-fg-subtle">{p.brand}</div></td>
+                  <td className={`${td} text-right`}>{p.qty}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>{rub(p.revenue)}</td>
+                  <td className={td}><Input size="small" className="w-32" inputMode="decimal" placeholder={p.qty ? `цена ≈ ${rub(p.revenue / p.qty)}` : ""} value={vals[p.id] ?? ""} onChange={(e) => setVals({ ...vals, [p.id]: e.target.value })} /></td>
+                  <td className={td}>{isMsId(p.id) && <a className="text-ui-fg-interactive hover:underline" href={`https://online.moysklad.ru/app/#good/edit?id=${p.id}`} target="_blank" rel="noreferrer">в МС</a>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="mt-3"><Button size="small" isLoading={saving} disabled={!Object.values(vals).some((v) => v.trim())} onClick={save}>Сохранить и пересчитать</Button></div>
+        </div>
+      </details>
+    </Container>
+  )
+}
+
+/** Заказы покупателей из МС: созданные в месяце, отгружено / не отгружено на сейчас */
+function OrdersBlock({ orders: o, error }: { orders: Orders | null; error: string | null }) {
+  if (!o) return <Container className="px-6 py-4"><Heading level="h2">Заказы покупателей</Heading><Text size="small" className="text-ui-fg-error">Не удалось загрузить заказы из МойСклада: {error ?? "нет данных"}</Text></Container>
+  const head = ["", "Заказов", "Сумма", "Отгружено", "Не отгружено"]
+  const table = (rows: (OrderGroup & { name: string; sub?: string; muted?: boolean })[]) => (
+    <table className="w-full text-sm tabular-nums">
+      <thead><tr>{head.map((h, i) => <th key={h} className={`${th} ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map((r) => (
+        <tr key={r.name} className={`border-t border-ui-border-base ${r.muted ? "text-ui-fg-muted" : ""}`}>
+          <td className={td}>{r.name}{r.sub && <div className="text-xs text-ui-fg-subtle">{r.sub}</div>}</td>
+          <td className={`${td} text-right`}>{r.docs}</td>
+          <td className={`${td} whitespace-nowrap text-right`}>{rub(r.sum)}</td>
+          <td className={`${td} whitespace-nowrap text-right`}>{rub(r.shipped)}</td>
+          <td className={`${td} whitespace-nowrap text-right font-medium`}>{r.unshipped ? rub(r.unshipped) : "—"}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  )
+  return (
+    <Container className="divide-y p-0">
+      <div className="px-6 py-4">
+        <Heading level="h2">Заказы покупателей</Heading>
+        <Text size="small" className="text-ui-fg-subtle">Заказы из МойСклада, созданные в этом месяце. «Не отгружено» — на сейчас: принятые, ожидающие, предзаказы. Отменённые (статус «Отменён», «Отказ») в суммы не входят. На зарплату не влияет.</Text>
+      </div>
+      <div className="grid grid-cols-2 gap-3 px-6 py-4 md:grid-cols-5">
+        <Stat label="Заказов" value={o.total.docs} hint={rub(o.total.sum)} />
+        <Stat label="Отгружено" value={rub(o.total.shipped)} hint={P(o.total.sum ? Math.round((o.total.shipped / o.total.sum) * 1000) / 10 : 0)} />
+        <Stat label="Не отгружено" value={rub(o.total.unshipped)} hint={`${o.open.length} заказов`} />
+        <Stat label="С предзаказом" value={o.preorder.docs} hint={`${rub(o.preorder.sum)}, не отгружено ${rub(o.preorder.unshipped)}`} />
+        <Stat label="Отменено" value={o.cancelled.docs} hint={rub(o.cancelled.sum)} />
+      </div>
+      <div className="grid grid-cols-1 gap-6 px-6 py-4 xl:grid-cols-2">
+        <div className="overflow-x-auto"><Text size="small" weight="plus" className="mb-1">По статусам</Text>{table(o.by_state.map((x) => ({ ...x, muted: x.cancelled, sub: x.cancelled ? "отменённые — не в итогах" : undefined })))}</div>
+        <div className="overflow-x-auto"><Text size="small" weight="plus" className="mb-1">По каналам</Text>{table(o.by_channel.map((x) => ({ ...x, sub: TYPE_LABEL[x.type] })))}</div>
+      </div>
+      {o.open.length > 0 && (
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-6 py-4">
+            <Text weight="plus">Неотгруженные заказы ({o.open.length})</Text>
+            <ChevronRight className="transition-transform group-open:rotate-90" />
+          </summary>
+          <div className="overflow-x-auto px-6 pb-4">
+            <table className="w-full text-sm tabular-nums">
+              <thead><tr>{["Заказ", "Дата", "Канал", "Статус", "Сумма", "Отгружено", "Оплачено"].map((h, i) => <th key={h} className={`${th} ${i > 3 ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+              <tbody>{o.open.map((x) => (
+                <tr key={x.name + x.moment} className="border-t border-ui-border-base">
+                  <td className={td}>№ {x.name}{x.preorder && <Badge size="2xsmall" color="purple" className="ml-2">предзаказ</Badge>}</td>
+                  <td className={`${td} whitespace-nowrap`}>{x.moment.slice(8, 10)}.{x.moment.slice(5, 7)}</td>
+                  <td className={td}>{x.channel}</td>
+                  <td className={td}>{x.state}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>{rub(x.sum)}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>{x.shipped ? rub(x.shipped) : "—"}</td>
+                  <td className={`${td} whitespace-nowrap text-right`}>{x.payed ? rub(x.payed) : "—"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </Container>
   )
 }
@@ -288,7 +449,7 @@ function Summary() {
         <table className="w-full text-sm tabular-nums">
           <thead className="text-left text-ui-fg-subtle"><tr>{head.map((h) => <th key={h} className="whitespace-nowrap py-1 pr-4 font-normal">{h}</th>)}</tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.month} className="border-t border-ui-border-base">
+            <tr key={r.month} className="whitespace-nowrap border-t border-ui-border-base">
               <td className="whitespace-nowrap py-1.5 pr-4 capitalize">{monthTitle(r.month)}{r.closed && <Badge size="2xsmall" className="ml-1">закрыт</Badge>}</td>
               {r.loaded ? (
                 <>

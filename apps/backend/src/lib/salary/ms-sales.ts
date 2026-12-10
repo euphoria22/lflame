@@ -22,9 +22,7 @@ type Position = {
   quantity: number
   price: number
   discount?: number
-  /** Себестоимость позиции, копейки (МС считает сам для отгрузок, чеков и возвратов) */
-  cost?: number
-  assortment?: { meta: Meta; name?: string; product?: { meta: Meta }; buyPrice?: { value?: number } }
+  assortment?: { meta: Meta; name?: string; product?: { meta: Meta } }
 }
 type Doc = {
   moment?: string
@@ -111,15 +109,54 @@ async function brandLookup(container: MedusaContainer) {
   }
 }
 
-export async function loadMonthSales(container: MedusaContainer, settings: Settings, month: string): Promise<Sales> {
+type ProfitRow = { assortment?: { meta: Meta }; sellQuantity?: number; sellCost?: number; sellCostSum?: number; returnQuantity?: number; returnCostSum?: number }
+
+/**
+ * Себестоимость единицы товара по МС (копейки): отчёт «Прибыльность по модификациям» за период.
+ * МС считает её сам по приёмкам; в позициях отгрузок и чеков себестоимости товара нет (только у услуг).
+ */
+async function loadUnitCosts(ms: MoyskladModuleService, from: string, to: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const rows = await ms.api.listAll<ProfitRow>("report/profit/byvariant", { momentFrom: from, momentTo: to })
+  for (const r of rows) {
+    const id = idFromHref(r.assortment?.meta.href ?? "")
+    if (!id) continue
+    const unit = r.sellQuantity ? (r.sellCostSum ?? 0) / r.sellQuantity
+      : r.returnQuantity ? (r.returnCostSum ?? 0) / r.returnQuantity : (r.sellCost ?? 0)
+    if (unit > 0) out.set(id, unit)
+  }
+  return out
+}
+
+/** Закупочные цены товаров МС (копейки): запасной вариант, если товара нет в отчёте о прибыльности */
+async function loadBuyPrices(ms: MoyskladModuleService): Promise<Map<string, number>> {
+  const rows = await ms.api.listAll<{ id: string; buyPrice?: { value?: number } }>("entity/product")
+  return new Map(rows.filter((r) => (r.buyPrice?.value ?? 0) > 0).map((r) => [r.id, r.buyPrice!.value!]))
+}
+
+/**
+ * manualCosts — себестоимость за штуку (₽), которую владелец проставил в «Финансах» товарам без себестоимости в МС.
+ * Порядок: отчёт МС о прибыльности → проставленная вручную → закупочная цена товара в МС.
+ */
+export async function loadMonthSales(container: MedusaContainer, settings: Settings, month: string, manualCosts: Record<string, number> = {}): Promise<Sales> {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   if (!ms.api.isConfigured()) throw new Error("МойСклад не подключён (нет MOYSKLAD_TOKEN)")
   const channels = await loadChannels(ms)
   const brandOf = await brandLookup(container)
   const { from, to } = monthRange(month)
   const sales = emptySales()
+  sales.cost_source = "report"
+  const noCost: NonNullable<Sales["no_cost_products"]> = {}
+  // Возвраты берём и за следующий месяц — себестоимость тоже за оба
+  let unitCosts = new Map<string, number>()
+  try {
+    unitCosts = await loadUnitCosts(ms, from, monthRange(addMonths(month, 1)).to)
+  } catch {
+    // нет прав на отчёты — останутся ручная и закупочная цена
+  }
+  let buyPrices: Map<string, number> | null = null
 
-  const add = (doc: Doc, sign: 1 | -1, sale: boolean, positions: Position[], entity: string) => {
+  const add = async (doc: Doc, sign: 1 | -1, sale: boolean, positions: Position[], entity: string) => {
     const href = doc.salesChannel?.meta.href ?? doc.demand?.salesChannel?.meta.href
     const channel = href ? channels.get(idFromHref(href) ?? "") ?? "" : ""
     const type: SaleType = typeOfChannel(settings, channel)
@@ -130,14 +167,23 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     for (const p of positions) {
       if (!p.assortment || p.assortment.meta.type === "service") continue
       const sum = (p.price * p.quantity * (1 - (p.discount ?? 0) / 100)) / 100
-      // Себестоимость: из документа МС; нет — закупочная цена товара
-      let cost = typeof p.cost === "number" ? p.cost / 100 : ((p.assortment.buyPrice?.value ?? 0) * p.quantity) / 100
-      if (!cost) sales.no_cost_items += p.quantity
-      cost = Math.max(0, cost)
+      const info = brandOf(p.assortment)
+      let unit = unitCosts.get(idFromHref(p.assortment.meta.href) ?? "") ?? unitCosts.get(info.product)
+      if (!unit && manualCosts[info.product]) unit = manualCosts[info.product] * 100
+      if (!unit) {
+        buyPrices ??= await loadBuyPrices(ms).catch(() => new Map<string, number>())
+        unit = buyPrices.get(info.product)
+      }
+      const cost = ((unit ?? 0) * p.quantity) / 100
+      if (!cost && sign > 0) {
+        sales.no_cost_items += p.quantity
+        const n = (noCost[info.product] ??= { name: info.name, brand: info.brand, qty: 0, revenue: 0 })
+        n.qty += p.quantity
+        n.revenue += sum
+      }
       docSum += sum
       docCost += cost
       items += p.quantity
-      const info = brandOf(p.assortment)
       const b = (sales.brands[info.brand] ??= { own: 0, partner: 0, wholesale: 0 })
       b[type] += sign * sum
       const pr = (sales.products[info.product] ??= { name: info.name, brand: info.brand, qty: 0, revenue: 0, cost: 0 })
@@ -194,7 +240,7 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
         if (doc.positions?.meta && doc.positions.meta.size > rows.length) {
           rows = await ms.api.listAll<Position>(doc.positions.meta.href.replace(/^.*\/api\/remap\/1\.2\//, ""), { expand: "assortment" })
         }
-        add(doc, src.sign, src.sign > 0, rows, src.entity)
+        await add(doc, src.sign, src.sign > 0, rows, src.entity)
       }
       if (offset + 100 >= page.meta.size || !page.rows.length) break
     }
@@ -220,5 +266,8 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     .map(([k, v]) => [k, { ...v, revenue: r(v.revenue), cost: r(v.cost) }] as const)
     .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 100))
   for (const c of Object.keys(sales.channels)) sales.channels[c] = r(sales.channels[c])
+  sales.no_cost_products = Object.fromEntries(Object.entries(noCost)
+    .map(([k, v]) => [k, { ...v, revenue: r(v.revenue) }] as const)
+    .sort((a, b) => b[1].revenue - a[1].revenue).slice(0, 500))
   return sales
 }
