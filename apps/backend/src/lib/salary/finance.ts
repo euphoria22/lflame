@@ -432,8 +432,10 @@ export async function preorderSummary(c: MedusaContainer) {
   }[] = []
   for (const month of months) {
     const sales = (await svc(c).getDoc<{ sales: Sales }>(`fsales:${month}`))?.sales
-    const od = (await svc(c).getDoc<{ orders: Orders }>(`orders:${month}`))?.orders
+    let od = (await svc(c).getDoc<{ orders: Orders }>(`orders:${month}`))?.orders
     if (!sales && !od) continue
+    // Заказы, загруженные до ссылок на МС (без id), — перечитываем сразу, чтобы у всех были ссылки
+    if (od?.open.some((o) => !o.id)) od = (await monthOrders(c, month, true).catch(() => null))?.orders ?? od
     const pre = sales?.preorder ?? { docs: 0, items: 0, revenue: 0, cost: 0 }
     const total = sales ? salesSummary(sales).total.revenue : 0
     rows.push({

@@ -695,8 +695,9 @@ type PreorderData = {
 
 /** Предзаказы за всё время: заказы-предзаказы, продажи товаров-предзаказов, товары, неотгруженные сейчас */
 function Preorders({ version }: { version: string }) {
-  const [d, setD] = useState<PreorderData | null>(null)
+  const [d, setD] = useState<PreorderData | null | "loading">("loading")
   useEffect(() => { api<PreorderData>("/finance/preorders").then(setD).catch(() => setD(null)) }, [version])
+  if (d === "loading") return <Container className="px-6 py-4"><Text size="small" className="text-ui-fg-muted">Предзаказы за всё время: загружаю… Если какие-то заказы надо перечитать из МойСклада, это займёт до минуты.</Text></Container>
   if (!d || !d.rows.length) return null
   const t = d.total
   const c = "pr-4 py-1.5"
