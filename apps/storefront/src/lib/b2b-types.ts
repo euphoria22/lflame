@@ -69,3 +69,5 @@ export type B2bPriceList = {
   date: string; company: string; dropship: boolean; transfer_pct: number
   brands: { name: string; categories: { name: string; products: B2bPriceProduct[] }[] }[]
 }
+/** Итоги поиска дроп-заказов: сколько найдено, продажи и заработок (без отменённых), месяцы для фильтра */
+export type B2bFound = { total: number; sales: number; earn: number; months: string[] }

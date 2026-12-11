@@ -75,3 +75,7 @@ export async function hiddenFor(container: MedusaContainer, partnerId: string): 
 
 export const isHidden = (p: { id: string; brand: { handle: string } | null; category: { handle: string } | null }, h: Hidden) =>
   h.products.has(p.id) || (!!p.brand && h.brands.has(p.brand.handle)) || (!!p.category && h.categories.has(p.category.handle))
+
+/** Показывать депозит партнёру: включён и есть распродажа в депозит или уже были движения (ТЗ, п. 9.10) */
+export const showDeposit = (p: Pick<PartnerRow, "deposit_enabled" | "sale_own_enabled">, balance: number, entries = 0) =>
+  p.deposit_enabled && (p.sale_own_enabled || balance !== 0 || entries > 0)

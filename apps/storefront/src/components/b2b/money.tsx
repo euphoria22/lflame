@@ -29,8 +29,8 @@ function why(o: B2bSettlementRow, dep: boolean) {
     return o.deferred ? `Заказ с сайта без комиссии: вы должны полную цену ${rub(o.retail)}${ship}` : `Покупатель заплатил нам ${rub(o.retail)}${ship}, без комиссии`
   }
   return o.deferred
-    ? `Заказ с сайта, деньги у вас: вы должны свою цену ${rub(o.drop)}${ship}`
-    : `Покупатель заплатил нам розницу ${rub(o.retail)}${ship}: ваша комиссия ${rub(o.commission)}`
+    ? `Заказ с сайта, деньги у вас: продали за ${rub(o.retail)}, вы должны свою цену ${rub(o.drop)}${ship}`
+    : `Покупатель заплатил нам ${rub(o.retail)}${ship}: ваш заработок ${rub(o.commission)}`
 }
 
 /** Расчёты партнёра: кто кому должен и почему, история взаимозачётов, депозит на выкуп */
@@ -40,8 +40,8 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
     <div className="mx-auto max-w-[1100px] px-4 pb-24 pt-6 md:px-6">
       <h1 className="text-[24px] tracking-tight">Расчёты</h1>
       <p className="mt-1 max-w-[720px] text-[13px] leading-relaxed text-muted">
-        Раз в месяц делаем взаимозачёт по отправленным дроп-заказам: заказы с сайта (деньги у вас) минус ваша комиссия по обычным заказам (деньги у нас).
-        {data.deposit_enabled ? "Заказы по распродаже комиссии не дают, но пополняют депозит на выкуп." : null}
+        Раз в месяц делаем взаимозачёт по отправленным дроп-заказам: заказы с сайта (деньги у вас) минус ваш заработок по обычным заказам (деньги у нас).
+        {data.deposit_enabled ? " Заказы «Распродажа в депозит» без заработка пополняют депозит на выкуп." : null}
       </p>
 
       <div className={`mt-6 grid gap-4 ${data.deposit_enabled ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
@@ -49,7 +49,7 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
           <p className="eyebrow text-muted">Сейчас к взаимозачёту</p>
           <p className="mt-2 font-mono text-[24px]">{rub(Math.abs(c.net))}</p>
           <p className="mt-1 text-[13px]">{c.net > 0 ? "вы переводите нам" : c.net < 0 ? "мы переводим вам" : "никто никому не должен"}</p>
-          <p className="mt-2 text-[12px] text-muted">С сайта {rub(c.site_owed)} − комиссия {rub(c.commission)} · {c.orders.length} заказ.</p>
+          <p className="mt-2 text-[12px] text-muted">С сайта {rub(c.site_owed)} − ваш заработок {rub(c.commission)} · {c.orders.length} заказ.</p>
         </div>
         {data.deposit_enabled && <div className="rounded-2xl border border-line p-4">
           <p className="eyebrow text-muted">Депозит на выкуп</p>
@@ -121,7 +121,7 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
               {data.history.map((h) => (
                 <div key={h.id} className="py-2.5">
                   <div className="flex justify-between gap-3"><span>{date(h.created_at)} · по {h.period_to.split("-").reverse().join(".")}</span><span className="font-mono">{h.net >= 0 ? `вы → нам ${rub(h.net)}` : `мы → вам ${rub(-h.net)}`}</span></div>
-                  <p className="mt-0.5 text-[12px] text-muted">С сайта {rub(h.site_owed)} − комиссия {rub(h.commission)} · заказы {(h.order_ids ?? []).map((n) => `№ ${n}`).join(", ")}</p>
+                  <p className="mt-0.5 text-[12px] text-muted">С сайта {rub(h.site_owed)} − ваш заработок {rub(h.commission)} · заказы {(h.order_ids ?? []).map((n) => `№ ${n}`).join(", ")}</p>
                 </div>
               ))}
             </div>

@@ -29,6 +29,8 @@ export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shi
   custom?: { pct: number; deposit?: boolean; prices: Record<string, number> } | null
   /** Распродажа со своей ценой (если партнёру включено): цена продажи каждого размера */
   sale_own?: { prices: Record<string, number> } | null
+  /** Обычная продажа по своей цене: цена продажи каждого размера (нет — розница). Нам — цена партнёра, всё сверху — его заработок */
+  prices?: Record<string, number> | null
 }
 
 type SaleOwnItem = { variant_id: string | null; title: string; qty: number; price: number; retail_price: number | null }
@@ -151,7 +153,19 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
           // retail_price — цена, которую заплатил покупатель; price — цена партнёра
           return { ...i, price, retail_price: sale }
         })
-        : built.items
+        : body.prices
+          ? built.items.map((i) => {
+            // Обычная продажа по своей цене (ТЗ, п. 9.10): retail_price — цена продажи, price — цена партнёра
+            const v = Number(body.prices?.[i.variant_id ?? ""])
+            if (!Number.isFinite(v) || v <= 0) return i
+            const sale = Math.round(v * 100) / 100
+            const retail = i.retail_price ?? i.price
+            if (sale > retail * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
+            const noCommission = Boolean(body.from_site) && partner.drop_site_deferred && partner.site_no_commission
+            if (sale < i.price && !noCommission) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи ${rub(sale)} ниже вашей цены ${rub(i.price)}`)
+            return { ...i, retail_price: sale }
+          })
+          : built.items
     if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
     const t = totals(items)
     const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
