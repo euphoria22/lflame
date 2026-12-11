@@ -35,6 +35,7 @@ export const SECTIONS: Section[] = [
   { id: "social", label: "Соцсети", hint: "публикации в Telegram и ВКонтакте", prefixes: ["/admin/telegram", "/admin/vk"] },
   { id: "journal", label: "Журнал действий", hint: "кто, когда и что менял в админке (только смотреть)", prefixes: ["/admin/access/log"] },
   { id: "moysklad", label: "МойСклад", hint: "синхронизация, проблемы товаров", prefixes: ["/admin/moysklad"] },
+  { id: "recon", label: "Сверка МойСклад", hint: "ошибки учёта в МС: заказы, отгрузки, возвраты, оплаты, себестоимость (только смотреть)", prefixes: ["/admin/moysklad/recon"] },
   {
     id: "settings", label: "Настройки", hint: "магазин, доставка, оплата, налоги, сотрудники, настройки сайта",
     prefixes: ["/admin/stores", "/admin/regions", "/admin/shipping-options", "/admin/shipping-profiles", "/admin/shipping-option-types", "/admin/stock-locations",
@@ -92,14 +93,14 @@ export function allowed(role: Role, method: string, path: string): { ok: true } 
 export const PRESETS: Role[] = [
   {
     id: "seller", name: "Продавец",
-    sections: { orders: "edit", products: "view", reports: "none", customers: "view", promo: "none", wholesale: "none", merch: "edit", shifts: "view", stats: "none", social: "none", moysklad: "none", settings: "none", journal: "none" },
+    sections: { orders: "edit", products: "view", reports: "none", customers: "view", promo: "none", wholesale: "none", merch: "edit", shifts: "view", stats: "none", social: "none", moysklad: "none", settings: "none", journal: "none", recon: "none" },
   },
   {
     id: "backoffice", name: "Бэк-офис",
-    sections: { orders: "edit", products: "edit", reports: "view", customers: "edit", promo: "view", wholesale: "edit", merch: "view", shifts: "view", stats: "view", social: "edit", moysklad: "edit", settings: "none", journal: "view" },
+    sections: { orders: "edit", products: "edit", reports: "view", customers: "edit", promo: "view", wholesale: "edit", merch: "view", shifts: "view", stats: "view", social: "edit", moysklad: "edit", settings: "none", journal: "view", recon: "view" },
   },
   {
     id: "photo", name: "Фотограф",
-    sections: { orders: "none", products: "edit", reports: "none", customers: "none", promo: "none", wholesale: "none", merch: "view", shifts: "view", stats: "none", social: "edit", moysklad: "view", settings: "none", journal: "none" },
+    sections: { orders: "none", products: "edit", reports: "none", customers: "none", promo: "none", wholesale: "none", merch: "view", shifts: "view", stats: "none", social: "edit", moysklad: "view", settings: "none", journal: "none", recon: "none" },
   },
 ]

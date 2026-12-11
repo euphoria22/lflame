@@ -23,6 +23,8 @@ export async function loadAccess(c: MedusaContainer): Promise<Access> {
   const roles = (raw?.roles?.length ? raw.roles : PRESETS).map((r) =>
     // Журнал действий добавлен позже (11.12.2026): «Бэк-офису» — смотреть, остальным — нет, пока владелец не поменяет
     r.sections.journal ? r : { ...r, sections: { ...r.sections, journal: (r.id === "backoffice" || /б[еэ]к.?офис/i.test(r.name) ? "view" : "none") as Level } })
+    // Сверка МС добавлена 11.12.2026 (ТЗ, п. 9.11): «Бэк-офису» — смотреть, остальным — нет, пока владелец не поменяет
+    .map((r) => r.sections.recon ? r : { ...r, sections: { ...r.sections, recon: (r.id === "backoffice" || /б[еэ]к.?офис/i.test(r.name) ? "view" : "none") as Level } })
   return { roles, users: raw?.users ?? {} }
 }
 
