@@ -3,8 +3,8 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { nameOf } from "../../../../lib/access/guard"
 import { moderate, removeReview } from "../../../../lib/reviews/product-reviews"
 
-/** Опубликовать / отклонить отзыв, ответить от магазина */
-export async function POST(req: AuthenticatedMedusaRequest<{ status?: string; reply?: string }>, res: MedusaResponse) {
+/** Опубликовать / отклонить отзыв, ответить от магазина, исправить имя, оценку, текст, дату */
+export async function POST(req: AuthenticatedMedusaRequest<Record<string, unknown>>, res: MedusaResponse) {
   try {
     const by = await nameOf(req.scope, req.auth_context.actor_id)
     res.json(await moderate(req.scope, req.params.id, req.body ?? {}, by))
