@@ -40,3 +40,15 @@ describe("остатки для витрин", () => {
     expect(partnerText("stock_back", "Худи", ["S", "M"], false)).toBe("Снова в наличии размеры S, M: Худи")
   })
 })
+
+describe("заказ с полным возвратом денег", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { fullyRefunded } = require("../orders") as typeof import("../orders")
+  it("не попадает в «Собрать и упаковать»", () => {
+    expect(fullyRefunded({ payment_collections: [{ captured_amount: 17990, refunded_amount: 17990 }] })).toBe(true)
+    expect(fullyRefunded({ payment_collections: [{ captured_amount: { numeric: 17990 }, refunded_amount: { numeric: 17990 } }] })).toBe(true)
+    expect(fullyRefunded({ payment_collections: [{ captured_amount: 17990, refunded_amount: 5000 }] })).toBe(false)
+    expect(fullyRefunded({ payment_collections: [{ captured_amount: 0, refunded_amount: 0 }] })).toBe(false)
+    expect(fullyRefunded({ payment_collections: [] })).toBe(false)
+  })
+})

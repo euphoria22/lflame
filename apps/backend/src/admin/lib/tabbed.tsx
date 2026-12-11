@@ -60,14 +60,14 @@ export function useNavFilter() {
   }, [])
 }
 
-export type Tab = { id: string; label: string; page: ComponentType; owner?: boolean; section?: string }
+export type Tab = { id: string; label: string; page: ComponentType; owner?: boolean; section?: string; notOwner?: boolean }
 
 export function Tabbed({ tabs }: { tabs: Tab[] }) {
   const me = useMe()
   const [params, setParams] = useSearchParams()
   useNavFilter()
   if (!me) return null
-  const visible = tabs.filter((t) => (!t.owner || me.owner) && canSee(me, t.section))
+  const visible = tabs.filter((t) => (!t.owner || me.owner) && !(t.notOwner && me.owner) && canSee(me, t.section))
   if (!visible.length) {
     return (
       <Container className="px-6 py-4">
