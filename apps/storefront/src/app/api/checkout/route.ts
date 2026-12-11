@@ -161,7 +161,8 @@ export async function POST(req: NextRequest) {
             data: {
               success_url: `${SITE_URL}/checkout/paid`,
               fail_url: `${SITE_URL}/checkout?payment=failed`,
-              description: "Заказ в магазине Laflamme",
+              // Т-Касса показывает это покупателю как «Описание» — пишем, что именно он оплачивает
+              description: describe(fresh?.items ?? []),
               email: input.email!.trim().toLowerCase(),
               phone,
               receipt,
@@ -201,4 +202,11 @@ export async function POST(req: NextRequest) {
         : "Не получилось оформить заказ. Попробуйте ещё раз или позвоните нам."
     return NextResponse.json({ error: human }, { status: 409 })
   }
+}
+
+/** Описание платежа для страницы оплаты: «Laflamme: Футболка Logo, S; Кепка ×2». Т-Касса режет до 140 символов */
+function describe(items: { product_title?: string | null; variant_title?: string | null; quantity: number }[]): string {
+  const parts = items.map((i) => [i.product_title, i.variant_title].filter(Boolean).join(", ") + (i.quantity > 1 ? ` ×${i.quantity}` : ""))
+  const text = parts.length ? `Laflamme: ${parts.join("; ")}` : "Заказ в магазине Laflamme"
+  return text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text
 }
