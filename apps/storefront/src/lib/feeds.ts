@@ -10,8 +10,9 @@ import type { CatalogItem } from "./types"
  * Одно предложение на размер в наличии, размеры одной модели связаны group_id / item_group_id.
  * Предзаказ: в Яндексе available="false" («под заказ»), в Google — preorder с датой или backorder.
  * Строятся из закэшированного каталога; цены и наличие — те же, что на сайте.
- * Meta (Facebook / Instagram, реклама по каталогу) — отдельный фид «Для рекламы»: только товары, которые
- * выгодно рекламировать (см. forAds), ссылки с метками utm — продажи с рекламы видны в статистике сайта.
+ * Meta (Facebook / Instagram, реклама по каталогу) — тот же каталог, что для Google (все товары в наличии),
+ * ссылки с метками utm и выбранным размером — продажи с рекламы видны в статистике сайта.
+ * Что именно рекламировать, выбирают в Meta наборами товаров (бренд, категория, цена).
  */
 const esc = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;")
@@ -83,27 +84,6 @@ ${out.join("\n")}
 `
 }
 
-/**
- * Отбор для рекламы (Meta): человек кликнул — ему должно быть что купить, а на товаре — из чего заплатить за клик.
- * В наличии от 3 размеров (кроме предзаказа; товар без размеров — просто в наличии), не предзаказ и не Outlet,
- * от 2 фото, скидка не больше 50%. Лучшие по баллу умной сортировки (продажи, интерес, сезон, остаток) — до 150 моделей.
- */
-export const ADS = { minSizes: 3, minPhotos: 2, maxDiscountPct: 50, limit: 150 }
-export function forAds(items: CatalogItem[]): CatalogItem[] {
-  return forSale(items)
-    .filter((i) => {
-      if (i.outlet || i.preorder) return false
-      const ready = i.sizes.filter((s) => s.in_stock && !s.preorder)
-      const oneSize = i.sizes.length === 1
-      if (!(oneSize ? ready.length === 1 : ready.length >= ADS.minSizes)) return false
-      if ((i.images_count ?? (i.hover_image ? 2 : 1)) < ADS.minPhotos) return false
-      const off = i.compare_at && i.compare_at > i.price ? (1 - i.price / i.compare_at) * 100 : 0
-      return off <= ADS.maxDiscountPct
-    })
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (b.sales ?? 0) - (a.sales ?? 0))
-    .slice(0, ADS.limit)
-}
-
 const withUtm = (link: string, size: string | null) =>
   `${link}?${new URLSearchParams({ utm_source: "facebook", utm_medium: "paid", utm_campaign: "catalog", ...(size ? { size } : {}) })}`
 
@@ -111,9 +91,9 @@ export async function googleFeed(): Promise<string> {
   return rssFeed(forSale(await getCatalog()), false)
 }
 
-/** Фид «Для рекламы» для Meta (Commerce Manager): формат Google, только размеры в наличии, ссылки с utm */
+/** Фид для Meta (Commerce Manager): формат Google, все товары в наличии, ссылки с utm и размером */
 export async function metaFeed(): Promise<string> {
-  return rssFeed(forAds(await getCatalog()), true)
+  return rssFeed(forSale(await getCatalog()), true)
 }
 
 function rssFeed(items: CatalogItem[], ads: boolean): string {
@@ -121,7 +101,6 @@ function rssFeed(items: CatalogItem[], ads: boolean): string {
   for (const i of items) {
     const [main, ...rest] = pictures(i)
     for (const o of offers(i)) {
-      if (ads && o.preorder) continue
       const sale = i.compare_at && i.compare_at > i.price
       out.push(`<item>
 <g:id>${esc(o.id)}</g:id>
