@@ -3,7 +3,9 @@ import { CogSixTooth } from "@medusajs/icons"
 import { Badge, Container, Heading, Switch, Text, toast } from "@medusajs/ui"
 import { useEffect, useState } from "react"
 
-import { HubCards } from "../../lib/hub"
+import { Tabbed } from "../../lib/tabbed"
+import DeliveryPage from "../delivery/page"
+import MoyskladPage from "../moysklad/page"
 
 /**
  * «Настройки сайта»: выключатели разделов в одном месте и переходы ко всем настройкам магазина.
@@ -65,8 +67,8 @@ const SiteSettingsPage = () => {
   return (
     <div className="flex flex-col gap-y-3">
       <Container className="px-6 py-4">
-        <Heading level="h1">Настройки сайта</Heading>
-        <Text size="small" className="text-ui-fg-subtle">Какие разделы есть на сайте и где настраивается остальное. Выключенный раздел пропадает из меню и подвала, его страницы — «не найдено».</Text>
+        <Heading level="h1">Разделы сайта</Heading>
+        <Text size="small" className="text-ui-fg-subtle">Какие разделы есть на сайте. Выключенный раздел пропадает из меню и подвала, его страницы — «не найдено».</Text>
       </Container>
       {d && GROUPS.map((g) => (
         <Container key={g.title} className="divide-y p-0">
@@ -86,24 +88,19 @@ const SiteSettingsPage = () => {
           })}
         </Container>
       ))}
-      <Container className="px-6 py-4">
-        <HubCards title="Другие настройки" items={[
-          { to: "/sales", title: "Акции", text: "Распродажа по таблице Excel: цены на время акции, наценка, даты, откат" },
-          { to: "/delivery", title: "Доставка и оплата", text: "Бесплатная доставка, СДЭК, Почта, курьер, способы оплаты, вес посылок" },
-          { to: "/moysklad", title: "МойСклад", text: "Синхронизация каталога, остатков и заказов" },
-          { to: "/loyalty", title: "Лояльность", text: "LAFLAMME Club: уровни, скидки, бонусы" },
-          { to: "/newsletter", title: "Рассылка", text: "Подписчики, промокод за подписку, письма о брошенной корзине" },
-          { to: "/gift-cards", title: "Подарочные карты", text: "Номиналы, срок действия, проданные карты" },
-          { to: "/affiliate", title: "Партнёрская программа", text: "Партнёры, ставки, начисления и выплаты" },
-          { to: "/sorting", title: "Сортировка", text: "Порядок товаров в каталоге" },
-          { to: "/telegram", title: "Соцсети", text: "Публикации в Telegram и ВКонтакте" },
-          { to: "/wholesale", title: "Опт и дропшиппинг", text: "Кабинет b2b: партнёры, цены, заказы" },
-        ]} />
-      </Container>
     </div>
   )
 }
 
+/** «Настройки» (ТЗ, п. 9.8): разделы сайта, доставка и оплата, связь с МойСклад — в одном месте */
+const SettingsPage = () => (
+  <Tabbed tabs={[
+    { id: "site", label: "Разделы сайта", page: SiteSettingsPage, section: "settings" },
+    { id: "delivery", label: "Доставка и оплата", page: DeliveryPage, section: "settings" },
+    { id: "moysklad", label: "МойСклад", page: MoyskladPage, section: "moysklad" },
+  ]} />
+)
+
 export const config = defineRouteConfig({ label: "Настройки сайта", icon: CogSixTooth, rank: 90 })
 
-export default SiteSettingsPage
+export default SettingsPage

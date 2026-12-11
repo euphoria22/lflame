@@ -1,11 +1,9 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { CurrencyDollar } from "@medusajs/icons"
 import { Button, Container, Heading, Tabs, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
 
 import { api, Role } from "../../lib/salary/common"
 import { MonthView } from "../../lib/salary/month"
-import { FinanceView } from "../../lib/salary/finance"
 import { MySalary } from "../../lib/salary/my"
 import { Options, Settings, SettingsView } from "../../lib/salary/settings"
 
@@ -54,18 +52,16 @@ const SalaryPage = () => {
     <div className="flex flex-col gap-4">
       <Container className="px-6 py-4">
         <Heading>Зарплаты</Heading>
-        <Text size="small" className="text-ui-fg-subtle">Считаются сами: продажи — из МойСклад, смены — из «Смен». Суммы «на руки».</Text>
+        <Text size="small" className="text-ui-fg-subtle">Считаются сами: продажи — из МойСклад, смены — из «Смен». Суммы «на руки». Выручка и прибыль магазина — в «Аналитике → Финансы».</Text>
       </Container>
       <Tabs defaultValue={settings.employees.length ? "month" : "settings"}>
         <Tabs.List>
           <Tabs.Trigger value="month">Расчёт месяца</Tabs.Trigger>
-          <Tabs.Trigger value="finance">Финансы</Tabs.Trigger>
           <Tabs.Trigger value="settings">Настройки</Tabs.Trigger>
           {who.employee && <Tabs.Trigger value="my">Моя зарплата</Tabs.Trigger>}
         </Tabs.List>
         <div className="mt-4">
           <Tabs.Content value="month"><MonthView current={who.month} settings={settings} /></Tabs.Content>
-          <Tabs.Content value="finance"><FinanceView current={who.month} /></Tabs.Content>
           <Tabs.Content value="settings"><SettingsView settings={settings} options={options} me={who.me ?? ""} onSaved={load} /></Tabs.Content>
           {who.employee && <Tabs.Content value="my"><MySalary current={who.month} /></Tabs.Content>}
         </div>
@@ -92,6 +88,7 @@ function Claim({ onDone }: { onDone: () => void }) {
   )
 }
 
-export const config = defineRouteConfig({ label: "Зарплаты", icon: CurrencyDollar, rank: 75 })
+// В меню — вкладка «Зарплаты» раздела «Команда»; финансы — в «Аналитике»
+export const config = defineRouteConfig({})
 
 export default SalaryPage

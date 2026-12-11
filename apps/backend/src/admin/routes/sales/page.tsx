@@ -134,7 +134,7 @@ const CampaignsPage = () => {
   return (
     <div className="flex flex-col gap-y-3">
       <Container className="px-6 py-4">
-        <Heading level="h1">Акции</Heading>
+        <Heading level="h1">Распродажа по таблице</Heading>
         <Text size="small" className="text-ui-fg-subtle">
           Распродажа по таблице Excel: на листах брендов столбцы «Модель», «Цена сейчас», «Цена со скидкой». Цены акции ставятся на сайте, цены до акции запоминаются —
           в дату окончания или кнопкой всё возвращается как было. Пока идёт акция, МойСклад цены на сайте не перезаписывает. Цены в МойСклад и в шоуруме акция не меняет.
@@ -266,6 +266,6 @@ const CampaignsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Акции", nested: "/promotions", rank: 5 })
+export const config = defineRouteConfig({ label: "Распродажа", nested: "/promotions", rank: 5 })
 
 export default CampaignsPage

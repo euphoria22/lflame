@@ -3,7 +3,10 @@ import { ChartBar } from "@medusajs/icons"
 import { Button, Container, Heading, Input, Label, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
 
+import { FinanceView } from "../../lib/salary/finance"
 import { SiteReport, SiteSection } from "../../lib/site-stats"
+import { Tabbed } from "../../lib/tabbed"
+import ReportsPage from "../reports/page"
 
 type Bucket = { key: string; orders: number; revenue: number; qty?: number }
 type Stats = {
@@ -146,7 +149,7 @@ const StatsPage = () => {
     <div className="flex flex-col gap-y-3">
       <Container className="divide-y p-0">
         <div className="px-6 py-4">
-          <Heading level="h1">Статистика</Heading>
+          <Heading level="h1">Продажи и посещаемость</Heading>
           <Text size="small" className="text-ui-fg-subtle">Посещаемость и заказы сайта за период, по московскому времени. Отменённые заказы в выручку не входят.</Text>
         </div>
         <div className="flex gap-2 px-6 py-3">
@@ -157,7 +160,7 @@ const StatsPage = () => {
           {presets().map((p) => (
             <Button key={p.label} size="small" variant={p.from === from && p.to === to ? "primary" : "secondary"} disabled={busy} onClick={() => pick(p.from, p.to)}>{p.label}</Button>
           ))}
-          <div className="ml-auto flex items-end gap-2">
+          <div className="flex w-full flex-wrap items-end gap-2 sm:ml-auto sm:w-auto">
             <div><Label size="small" htmlFor="st-from">С</Label><Input id="st-from" type="date" size="small" value={from} onChange={(e) => setFrom(e.target.value)} className="mt-1 w-36" /></div>
             <div><Label size="small" htmlFor="st-to">По</Label><Input id="st-to" type="date" size="small" value={to} onChange={(e) => setTo(e.target.value)} className="mt-1 w-36" /></div>
             <Button size="small" variant="secondary" isLoading={busy} onClick={() => load(from, to)}>Показать</Button>
@@ -195,6 +198,29 @@ const StatsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Статистика", icon: ChartBar, rank: 60 })
+/** Финансы владельца (были во вкладке «Зарплат»): выручка, маржа, расходы, прибыль по месяцам */
+const Finance = () => (
+  <div className="flex flex-col gap-3">
+    <Container className="px-6 py-4">
+      <Heading level="h1">Финансы</Heading>
+      <Text size="small" className="text-ui-fg-subtle">Все каналы продаж по МойСклад: выручка, себестоимость, расходы, зарплаты и прибыль. Видите только вы.</Text>
+    </Container>
+    <FinanceView current={new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 7)} />
+  </div>
+)
 
-export default StatsPage
+/**
+ * «Аналитика» (ТЗ, п. 9.8): всё, что про цифры, в одном разделе —
+ * продажи сайта и посещаемость, отчёты по товару (п. 9.4), финансы владельца (п. 9.1)
+ */
+const AnalyticsPage = () => (
+  <Tabbed tabs={[
+    { id: "sales", label: "Продажи и сайт", page: StatsPage, section: "stats" },
+    { id: "products", label: "Товары", page: ReportsPage, section: "reports" },
+    { id: "finance", label: "Финансы", page: Finance, owner: true },
+  ]} />
+)
+
+export const config = defineRouteConfig({ label: "Аналитика", icon: ChartBar, rank: 60 })
+
+export default AnalyticsPage

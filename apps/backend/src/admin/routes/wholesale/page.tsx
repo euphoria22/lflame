@@ -1314,7 +1314,7 @@ const WholesalePage = () => {
           <Heading level="h1">Опт и дропшиппинг</Heading>
           <Text size="small" className="text-ui-fg-subtle">Кабинет партнёров — b2b.laflamme.ru. Опт: заявка → резерв в МойСклад → согласование → оплата → отгрузка. Дроп: заказ с адресом покупателя → резерв → оплата (или отсрочка) → отправка.</Text>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="small" variant={tab === "orders" ? "primary" : "secondary"} onClick={() => setTab("orders")}>Заявки</Button>
           <Button size="small" variant={tab === "partners" ? "primary" : "secondary"} onClick={() => setTab("partners")}>Партнёры</Button>
           <Button size="small" variant={tab === "prices" ? "primary" : "secondary"} onClick={() => setTab("prices")}>Цены</Button>

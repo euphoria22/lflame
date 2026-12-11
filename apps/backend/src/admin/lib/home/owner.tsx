@@ -46,7 +46,7 @@ function SalesBlock() {
   const s = d.data
   const m = s.month
   return (
-    <Block title="Продажи" to="/salary" toLabel="Финансы" help="Сегодня — по Омску: сайт — оформленные заказы, магазин — розничные чеки МойСклад минус возвраты (обновляется раз в 5 минут). Месяц — из «Финансов» (все каналы, как в МойСклад «Прибыли и убытки»), обновляется раз в час; прошлый год — тот же отрезок месяца.">
+    <Block title="Продажи" to="/stats?tab=finance" toLabel="Финансы" help="Сегодня — по Омску: сайт — оформленные заказы, магазин — розничные чеки МойСклад минус возвраты (обновляется раз в 5 минут). Месяц — из «Финансов» (все каналы, как в МойСклад «Прибыли и убытки»), обновляется раз в час; прошлый год — тот же отрезок месяца.">
       <div className="grid grid-cols-2 gap-2 px-5 py-3 md:grid-cols-4">
         <Stat label="Магазин сегодня" value={s.today.shop ? rub(s.today.shop.revenue) : "—"} sub={s.today.shop ? `${s.today.shop.checks} ${plural(s.today.shop.checks, "чек", "чека", "чеков")}` : "МойСклад не подключён"} />
         <Stat label="Сайт сегодня" value={rub(s.today.site.revenue)} sub={`${s.today.site.orders} ${plural(s.today.site.orders, "заказ", "заказа", "заказов")}`} />
@@ -70,7 +70,7 @@ function SiteBlock() {
   if (!d.data) return <BlockError title="Сайт" error={d.error ?? "нет данных"} />
   const { today, week, carts } = d.data
   return (
-    <Block title="Сайт" to="/stats" toLabel="Статистика" help="Посетители и конверсия (доля визитов с заказом). Рядом с «7 дней» — изменение к предыдущим 7 дням. Брошенные корзины — письма за 30 дней: сколько вернулось и купило.">
+    <Block title="Сайт" to="/stats" toLabel="Аналитика" help="Посетители и конверсия (доля визитов с заказом). Рядом с «7 дней» — изменение к предыдущим 7 дням. Брошенные корзины — письма за 30 дней: сколько вернулось и купило.">
       <div className="grid grid-cols-2 gap-2 px-5 py-3 md:grid-cols-4">
         <Stat label="Посетители сегодня" value={today ? num(today.visitors) : "—"} sub={today ? `${today.orders} ${plural(today.orders, "заказ", "заказа", "заказов")}` : undefined} />
         <Stat label="За 7 дней" value={week ? num(week.visitors) : "—"} sub={week ? <>{pctDelta(week.visitors, week.prev_visitors)} к прошлой неделе</> : undefined} />
@@ -135,10 +135,10 @@ function DataBlock() {
   if (!d.data) return <BlockError title="Проблемы данных" error={d.error ?? "нет данных"} />
   const x = d.data
   const rows: { text: string; to: string; bad: boolean }[] = []
-  if (x.sync_failed) rows.push({ text: `Синхронизация с МойСклад (${x.sync_failed.kind === "stock" ? "остатки" : "каталог"}) упала: ${x.sync_failed.error ?? "без текста ошибки"}`, to: "/moysklad", bad: true })
-  if (x.products_with_problems) rows.push({ text: `Товаров с проблемами (нет фото, бренда, категории…): ${x.products_with_problems}`, to: "/moysklad", bad: false })
-  if (x.no_cost_items) rows.push({ text: `Продано в этом месяце без себестоимости: ${x.no_cost_items} шт. — маржа завышена`, to: "/salary", bad: false })
-  if (x.zero_cost_docs) rows.push({ text: `Товаров с партиями по цене 0 ₽: ${x.zero_cost_docs}`, to: "/salary", bad: false })
+  if (x.sync_failed) rows.push({ text: `Синхронизация с МойСклад (${x.sync_failed.kind === "stock" ? "остатки" : "каталог"}) упала: ${x.sync_failed.error ?? "без текста ошибки"}`, to: "/site-settings?tab=moysklad", bad: true })
+  if (x.products_with_problems) rows.push({ text: `Товаров с проблемами (нет фото, бренда, категории…): ${x.products_with_problems}`, to: "/site-settings?tab=moysklad", bad: false })
+  if (x.no_cost_items) rows.push({ text: `Продано в этом месяце без себестоимости: ${x.no_cost_items} шт. — маржа завышена`, to: "/stats?tab=finance", bad: false })
+  if (x.zero_cost_docs) rows.push({ text: `Товаров с партиями по цене 0 ₽: ${x.zero_cost_docs}`, to: "/stats?tab=finance", bad: false })
   if (!rows.length) return null
   return (
     <Block title="Проблемы данных" count={rows.length} tone={rows.some((r) => r.bad) ? "red" : "orange"}>

@@ -6,6 +6,7 @@ import { forPartner, loadWholesaleBase, resetWholesaleCatalog } from "./catalog"
 import { getConfig, hiddenFor, isHidden, PartnerRow, rulesFor, ws } from "./core"
 import { Payment, priceFor, Scope } from "./pricing"
 import { pushOrderToMs } from "./moysklad"
+import { freeStockNow, withStockLock } from "./stock-hold"
 import { addDeposit, orderMoney } from "./settlement"
 import { assertBrandTerms } from "./terms"
 
@@ -120,6 +121,8 @@ export async function buildItems(container: MedusaContainer, partnerId: string, 
     if (!i?.variant_id || !(qty > 0)) continue
     merged.set(i.variant_id, Math.min(999, (merged.get(i.variant_id) ?? 0) + qty))
   }
+  // Остаток — не из кэша каталога (до 30 минут), а прямо сейчас и за вычетом заказов партнёров, ещё не учтённых сверкой с МС
+  const free = checkStock ? await freeStockNow(container, [...merged.keys()].filter((id) => byVariant.has(id))) : null
   const items: Omit<OrderItemRow, "id" | "order_id" | "returned_qty">[] = []
   for (const [variantId, qty] of merged) {
     const hit = byVariant.get(variantId)
@@ -128,8 +131,9 @@ export async function buildItems(container: MedusaContainer, partnerId: string, 
     // Скрытое от партнёра в кабинете не заказать; менеджер в админке (checkStock = false) добавить может
     if (checkStock && isHidden(p, hidden)) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title} больше недоступен для заказа — обновите страницу`)
     // Только то, что есть на остатке в МойСклад (предзаказ без остатка тоже нельзя)
-    if (checkStock && v.stock < qty) {
-      throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}, ${v.size}: в наличии ${v.stock} шт.`)
+    const left = free?.get(v.id) ?? v.stock
+    if (checkStock && left < qty) {
+      throw new MedusaError(MedusaError.Types.INVALID_DATA, left > 0 ? `${p.title}, ${v.size}: в наличии ${left} шт.` : `${p.title}, ${v.size}: уже нет в наличии — обновите страницу`)
     }
     const priced = forPartner(p, partnerId, rules, cfg, false, scope === "dropship").sizes.find((s) => s.variant_id === v.id)!
     // Цена требует уточнения — партнёр заказать не может (менеджер в админке добавить может)
@@ -156,20 +160,26 @@ export const note = (o: OrderRow, who: string, text: string) => [...(o.history ?
 export async function createOrder(container: MedusaContainer, partner: PartnerRow, body: { payment: Payment; comment?: string; items: ItemInput[] }) {
   if (partner.status !== "approved") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Доступ к оптовым заказам ещё не открыт")
   const payment: Payment = body.payment === "transfer" ? "transfer" : "cash"
-  const { items, cfg } = await buildItems(container, partner.id, payment, body.items ?? [], true)
-  if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Корзина пуста")
-  const t = totals(items)
-  if (cfg.min_order > 0 && t.total < cfg.min_order) throw new MedusaError(MedusaError.Types.INVALID_DATA, `Минимальная сумма заявки — ${rub(cfg.min_order)}`)
-  // Условия по брендам (шаблон партнёра или общий): минимум на бренд или другие бренды на % от его суммы
-  await assertBrandTerms(container, partner, items)
+  // Проверка остатка и запись заказа — по очереди с другими заказами (иначе два заказа «видят» одну последнюю штуку)
+  const { order, items } = await withStockLock(container, async () => {
+    const { items, cfg } = await buildItems(container, partner.id, payment, body.items ?? [], true)
+    if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Корзина пуста")
+    const t = totals(items)
+    if (cfg.min_order > 0 && t.total < cfg.min_order) throw new MedusaError(MedusaError.Types.INVALID_DATA, `Минимальная сумма заявки — ${rub(cfg.min_order)}`)
+    // Условия по брендам (шаблон партнёра или общий): минимум на бренд или другие бренды на % от его суммы
+    await assertBrandTerms(container, partner, items)
 
-  const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)
-  const order = await ws(container).createWholesaleOrders({
-    number: next, partner_id: partner.id, status: "new", payment, comment: body.comment?.trim().slice(0, 2000) || null,
-    total: t.total, units: t.units, history: [{ at: new Date().toISOString(), who: partner.company, text: "Заявка отправлена" }] as never,
+    const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)
+    const order = await ws(container).createWholesaleOrders({
+      number: next, partner_id: partner.id, status: "new", payment, comment: body.comment?.trim().slice(0, 2000) || null,
+      total: t.total, units: t.units, history: [{ at: new Date().toISOString(), who: partner.company, text: "Заявка отправлена" }] as never,
+    })
+    await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
+    return { order, items }
   })
-  await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
+  // Каталог партнёров покажет остаток уже за вычетом этого заказа
+  resetWholesaleCatalog()
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   await sendTelegram(orderMessage(order as unknown as OrderRow, items, partner), logger)
   return order

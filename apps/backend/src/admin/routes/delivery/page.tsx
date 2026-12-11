@@ -1,5 +1,5 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { Plus, RocketLaunch, Trash } from "@medusajs/icons"
+import { Plus, Trash } from "@medusajs/icons"
 import { Badge, Button, Checkbox, Container, Heading, IconButton, Input, Label, Select, Switch, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
@@ -425,6 +425,7 @@ const DeliveryPage = () => {
             Несколько вещей кладутся стопкой: длина и ширина — по самой большой, высоты складываются (пуховик 60×40×20 + футболка 30×25×5 = 60×40×25).
             Габариты не заполнены — коробка по умолчанию. Вес и размеры, заполненные у самого товара («Атрибуты»), важнее правил.
           </Text>
+          <div className="-mx-1 overflow-x-auto px-1"><div className="min-w-[520px]">
           <div className="grid grid-cols-[1fr_110px_64px_64px_64px_32px] gap-2 pt-1 text-ui-fg-subtle">
             <Text size="xsmall">Слова в названии</Text><Text size="xsmall">Вес</Text><Text size="xsmall">Д, см</Text><Text size="xsmall">Ш, см</Text><Text size="xsmall">В, см</Text><span />
           </div>
@@ -447,6 +448,7 @@ const DeliveryPage = () => {
               </div>
             ))}
           </div>
+          </div></div>
           <Button size="small" variant="secondary" className="w-fit" onClick={() => setParcel("weights", [...s.parcel.weights, { keywords: "", weight: 500, length: null, width: null, height: null }])}>
             <Plus /> Добавить правило
           </Button>
@@ -476,6 +478,7 @@ const DeliveryPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Доставка и оплата", rank: 85, icon: RocketLaunch })
+// В меню — вкладка «Доставка и оплата» раздела «Настройки сайта»
+export const config = defineRouteConfig({})
 
 export default DeliveryPage

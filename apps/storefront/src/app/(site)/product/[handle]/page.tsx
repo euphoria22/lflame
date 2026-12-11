@@ -7,10 +7,12 @@ import { JsonLd } from "@/components/json-ld"
 import { ProductInfo } from "@/components/product-info"
 import { ProductGallery } from "@/components/product-gallery"
 import { ProductRail } from "@/components/product-rail"
+import { fitHint, ProductReviews } from "@/components/product-reviews"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
 import { sizeChartFor } from "@/lib/blog"
 import { getCatalog, getProduct } from "@/lib/catalog"
+import { getReviews, type Reviews } from "@/lib/reviews"
 import { formatPrice } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { GenderSlug, genderInfo, routes } from "@/lib/routes"
@@ -43,14 +45,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const product = await getProduct((await params).handle)
   if (!product || product.discontinued) return {}
   const color = product.color_name ? ` ${product.color_name.toLowerCase()}` : ""
+  // Свой заголовок из админки (массовое редактирование, ТЗ, п. 9.7) — как есть, суффикс магазина — если влезает
+  const own = product.seo_title?.trim()
   return pageMeta({
     // ТЗ, п. 7.5: «{Бренд} {Название} — купить за {цена} ₽ | Laflamme» (суффикс добавляет pageMeta)
     // Длинное название — без «купить за …», чтобы цена не обрезалась посередине
-    title: `${product.title} — купить за ${formatPrice(product.price)}`.length <= 70 - TITLE_SUFFIX.length ? `${product.title} — купить за ${formatPrice(product.price)}` : product.title,
-    description: `${product.title}${color} — оригинал по цене ${formatPrice(product.price)}${product.compare_at ? ` вместо ${formatPrice(product.compare_at)}` : ""}. Доставка по России, оплата частями, обмен и возврат в ${SITE_NAME}.`,
+    title: own || (`${product.title} — купить за ${formatPrice(product.price)}`.length <= 70 - TITLE_SUFFIX.length ? `${product.title} — купить за ${formatPrice(product.price)}` : product.title),
+    description: product.seo_description?.trim() || `${product.title}${color} — оригинал по цене ${formatPrice(product.price)}${product.compare_at ? ` вместо ${formatPrice(product.compare_at)}` : ""}. Доставка по России, оплата частями, обмен и возврат в ${SITE_NAME}.`,
     path: routes.product(product.handle),
     // Длинное название (с цветом на конце) важнее имени магазина: не обрезаем его ради суффикса
-    suffix: product.title.length <= 70 - TITLE_SUFFIX.length,
+    suffix: (own || product.title).length <= 70 - TITLE_SUFFIX.length,
     image: product.images[0] ?? product.thumbnail,
     index: product.status === "published",
   })
@@ -71,7 +75,7 @@ export default async function ProductPage({ params }: Props) {
   // Таблица размеров под этот товар: мужская / женская, одежда / джинсы / обувь…
   const sizeChart = await sizeChartFor({ gender: product.gender, category: product.category?.handle ?? null, brand: product.brand?.name ?? null })
 
-  const items = await getCatalog()
+  const [items, reviews] = await Promise.all([getCatalog(), getReviews(product.id)])
   const pool = scopeItems(items, {}).filter((i) => i.handle !== product.handle)
   const sameBrand = product.brand ? pool.filter((i) => i.brand?.handle === product.brand!.handle) : []
   const similar = pool
@@ -101,8 +105,8 @@ export default async function ProductPage({ params }: Props) {
 
         {/* Информация: на десктопе закреплена при прокрутке */}
         <div className="md:order-1">
-          <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10">
-            <ProductInfo product={product} sizeChart={sizeChart} />
+          <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10 md:has-[#reviews[open]]:static">
+            <ProductInfo product={product} sizeChart={sizeChart} rating={reviews.summary} fitHint={fitHint(reviews.summary)} />
 
             <div className="mt-8 divide-y divide-line border-y border-line">
               <Accordion title="Описание" open>
@@ -122,6 +126,7 @@ export default async function ProductPage({ params }: Props) {
                   ))}
                 </dl>
               </Accordion>
+              <ProductReviews productId={product.id} data={reviews} />
             </div>
           </div>
         </div>
@@ -135,7 +140,7 @@ export default async function ProductPage({ params }: Props) {
         href={product.category ? routes.category(g, product.category.handle) : undefined} />
       <RecentlyViewed current={toItem(product)} />
 
-      <JsonLd data={productJsonLd(product, inStock)} />
+      <JsonLd data={productJsonLd(product, inStock, reviews)} />
     </>
   )
 }
@@ -162,7 +167,7 @@ function toItem(p: CatalogProduct): CatalogItem {
 }
 
 /** Product + AggregateOffer (ТЗ, п. 7.7). Цена — обычная, без персональных скидок. */
-function productJsonLd(p: CatalogProduct, inStock: boolean) {
+function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews) {
   const url = `${SITE_URL}${routes.product(p.handle)}`
   const prices = p.variants.map((v) => v.price).filter((x) => x > 0)
   return {
@@ -176,6 +181,17 @@ function productJsonLd(p: CatalogProduct, inStock: boolean) {
     ...(p.color_name ? { color: p.color_name } : {}),
     ...(p.category ? { category: p.category.name } : {}),
     url,
+    // Оценка покупателей (ТЗ, п. 9.9) — только по опубликованным отзывам
+    ...(reviews.summary.count > 0 ? {
+      aggregateRating: { "@type": "AggregateRating", ratingValue: reviews.summary.average, reviewCount: reviews.summary.count, bestRating: 5, worstRating: 1 },
+      review: reviews.reviews.slice(0, 5).map((r) => ({
+        "@type": "Review",
+        author: { "@type": "Person", name: r.name },
+        datePublished: r.created_at.slice(0, 10),
+        reviewBody: clip(r.text, 500),
+        reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+      })),
+    } : {}),
     offers: {
       "@type": "AggregateOffer",
       priceCurrency: "RUB",

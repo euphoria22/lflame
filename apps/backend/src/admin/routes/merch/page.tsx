@@ -90,7 +90,9 @@ const MerchPage = () => {
   const [data, setData] = useState<LayoutData | null>(null)
   const [savedJson, setSavedJson] = useState("")
   const [selected, setSelected] = useState<string | null>(null)
-  const [view, setView] = useState<"split" | "plan" | "3d">("split")
+  // Узкий экран (телефон): по умолчанию только план, высота области — фиксированная
+  const narrow = typeof window !== "undefined" && window.innerWidth < 1024
+  const [view, setView] = useState<"split" | "plan" | "3d">(narrow ? "plan" : "split")
   const [mode, setMode] = useState<ViewMode>("orbit")
   const [clothes, setClothes] = useState(true)
   const [showZones, setShowZones] = useState(true)
@@ -375,12 +377,12 @@ const MerchPage = () => {
           <Text size="small" className="text-ui-fg-subtle">План зала, товары на оборудовании и задания консультантам.</Text>
         </div>
         <Select value={curId ?? undefined} onValueChange={switchTo}>
-          <Select.Trigger className="w-64"><Select.Value /></Select.Trigger>
+          <Select.Trigger className="w-full sm:w-64"><Select.Value /></Select.Trigger>
           <Select.Content>
             {layouts.map((l) => <Select.Item key={l.id} value={l.id}>{l.name}{l.is_current ? " ★" : ""}</Select.Item>)}
           </Select.Content>
         </Select>
-        <Input size="small" className="w-56" value={name} onChange={(e) => setName(e.target.value)} placeholder="Название варианта" />
+        <Input size="small" className="w-full sm:w-56" value={name} onChange={(e) => setName(e.target.value)} placeholder="Название варианта" />
         {cur?.is_current ? <Badge size="2xsmall" color="green">сейчас в магазине</Badge> : <Button size="small" variant="secondary" onClick={makeCurrent}>Сделать текущей</Button>}
         <Button size="small" variant="secondary" isLoading={busy === "new"} onClick={() => createVariant(true)}>Копия</Button>
         <Button size="small" variant="secondary" onClick={() => createVariant(false)}>Новый</Button>
@@ -391,9 +393,10 @@ const MerchPage = () => {
         </div>
       </Container>
 
-      <div className="grid gap-3" style={{ gridTemplateColumns: "240px minmax(0,1fr) 280px" }}>
+      {/* На телефоне и планшете — одна колонка: сначала план, потом свойства, потом оборудование */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[240px_minmax(0,1fr)_280px]">
         {/* Слева: оборудование и помещение */}
-        <Container className="flex max-h-[calc(100vh-180px)] flex-col gap-4 overflow-y-auto p-4 [&>*]:shrink-0">
+        <Container className="order-3 flex flex-col gap-4 p-4 lg:order-none lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto [&>*]:shrink-0">
           <div>
             <Text size="small" weight="plus">Добавить на план</Text>
             <Text size="xsmall" className="text-ui-fg-subtle">Появится в центре зала — перетащите на место</Text>
@@ -465,7 +468,7 @@ const MerchPage = () => {
         </Container>
 
         {/* Центр: план и 3D */}
-        <div className="flex min-w-0 flex-col gap-2">
+        <div className="order-1 flex min-w-0 flex-col gap-2 lg:order-none">
           <div className="flex flex-wrap items-center gap-2">
             {([["split", "План + 3D"], ["plan", "План"], ["3d", "3D"]] as const).map(([v, l]) => (
               <Button key={v} size="small" variant={view === v ? "primary" : "secondary"} onClick={() => setView(v)}>{l}</Button>
@@ -488,7 +491,7 @@ const MerchPage = () => {
               <Button size="small" variant="secondary" disabled={!!photo} onClick={makePhoto} title="Свет, отражения и мягкие тени как на фото. Считается 20–90 секунд, камеру в это время не трогайте">Фотоснимок</Button>
             </>}
           </div>
-          <div className={view === "split" ? "grid grid-rows-2 gap-2" : ""} style={{ height: "calc(100vh - 230px)", minHeight: 520 }}>
+          <div className={view === "split" ? "grid grid-rows-2 gap-2" : ""} style={{ height: narrow ? (view === "split" ? 720 : 420) : "calc(100vh - 230px)", minHeight: narrow ? undefined : 520 }}>
             {view !== "3d" && <Container className="h-full overflow-hidden p-2">{planEl}</Container>}
             {view !== "plan" && (
               <div className="relative h-full">
@@ -516,7 +519,7 @@ const MerchPage = () => {
               </div>
             )}
           </div>
-          <Text size="xsmall" className="text-ui-fg-subtle">
+          <Text size="xsmall" className="hidden text-ui-fg-subtle lg:block">
             {mode === "walk" && view !== "plan"
               ? "Обход зала: зажмите мышку и ведите — поворот головы; W/S или ↑/↓ — вперёд-назад, A/D — шаг в сторону, ←/→ — поворот, колесо — шаги."
               : "Перетаскивайте оборудование на плане или в 3D. R — повернуть на 90° (Shift+R — на 15°), стрелки — сдвиг на 1 см (с Shift — 10 см), Delete — удалить, Ctrl+D — копия, Ctrl+Z — отменить. В 3D: левая кнопка по пустому месту — вращать камеру, правая кнопка (или Shift + левая) — двигать точку обзора по залу, W/A/S/D — то же с клавиатуры, двойной клик — смотреть на это место, колесо — ближе-дальше."}
@@ -524,7 +527,7 @@ const MerchPage = () => {
         </div>
 
         {/* Справа: свойства выбранного и итоги */}
-        <Container className="flex max-h-[calc(100vh-180px)] flex-col gap-3 overflow-y-auto p-4 [&>*]:shrink-0">
+        <Container className="order-2 flex flex-col gap-3 p-4 lg:order-none lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto [&>*]:shrink-0">
           {selItem ? (() => {
             const t = typeOf(selItem.type)
             const cap = capacity(selItem)

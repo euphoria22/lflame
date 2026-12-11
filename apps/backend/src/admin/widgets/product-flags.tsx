@@ -54,7 +54,7 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
 
   return (
     <Container className="divide-y p-0">
-      <div className="px-6 py-4"><Heading level="h2">Продажа на сайте</Heading></div>
+      <div className="px-6 py-4"><Heading level="h2">Флажки на сайте</Heading></div>
       <div className="flex flex-col gap-y-5 px-6 py-4">
         <div className="flex items-start gap-3">
           <Switch id="lf-preorder" className="mt-0.5 shrink-0" checked={preorder} disabled={busy} onCheckedChange={(v) => save({ preorder: v })} />
