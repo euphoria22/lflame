@@ -45,6 +45,14 @@ type SaleOwnItem = { variant_id: string | null; title: string; qty: number; pric
  * В одном заказе могут быть и те и другие. deposit не передан — все товары распродажи (как раньше).
  * Пример: на сайте 10 500 ₽, продал за 12 000 ₽ — нам 10 500 ₽, ему 1 500 ₽; продал за 10 000 ₽ — нам 10 000 ₽, в депозит 10 000 × k.
  */
+/**
+ * Допуск к цене на сайте для распродажи в депозит (ТЗ, п. 9.10): продал дороже сайта не больше чем на 3%
+ * (округления, покупатель доплатил десятки рублей) — это ещё «по цене сайта»: нам вся цена продажи,
+ * заработка нет, депозит по строке начисляется. Дороже — разница заработок партнёра, депозита нет.
+ */
+export const SITE_TOLERANCE = 0.03
+export const withinSite = (sale: number, site: number) => sale <= site * (1 + SITE_TOLERANCE) + 0.001
+
 export function saleOwnItems<T extends SaleOwnItem>(items: T[], prices: Record<string, number>, sites: Map<string, number>, depositK: number, opts: { deposit?: Record<string, boolean> | null; noCommission?: boolean } = {}) {
   let earn = 0
   const out = items.map((i) => {
@@ -54,7 +62,7 @@ export function saleOwnItems<T extends SaleOwnItem>(items: T[], prices: Record<s
     if (isDeposit) {
       const site = sites.get(i.variant_id ?? "") ?? i.retail_price ?? i.price
       if (sale > site * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
-      const price = Math.min(sale, site)
+      const price = withinSite(sale, site) ? sale : site
       earn += i.qty * (sale - price)
       return { ...i, price, retail_price: sale, deposit: true }
     }

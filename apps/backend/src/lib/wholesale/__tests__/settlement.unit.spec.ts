@@ -91,6 +91,17 @@ describe("распродажа со своей ценой", () => {
     expect(m.deposit).toBe(30000)
     expect(m.commission).toBe(0)
   })
+  it("дороже сайта в пределах 3% (округления) — всё равно «по цене сайта»: нам вся сумма, заработка нет, депозит есть", () => {
+    const r = saleOwnItems([line("hat")], { hat: 5650 }, new Map([["hat", 5590]]), 2)
+    expect(r.items[0].price).toBe(5650)
+    expect(r.earn).toBe(0)
+    const m = orderMoney({ deferred: true, delivery_cost: 0, sale_own: true, deposit_k: 2 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    expect(m.commission).toBe(0)
+    expect(m.deposit).toBe(11300)
+    // Больше 3% — уже заработок, без депозита
+    const r2 = saleOwnItems([line("hat")], { hat: 5800 }, new Map([["hat", 5590]]), 2)
+    expect([r2.items[0].price, r2.earn]).toEqual([5590, 210])
+  })
   it("продал дороже цены сайта — разница его заработок, этот товар без депозита; другой товар по цене сайта — в депозит", () => {
     const r = saleOwnItems([line("hat"), line("tee")], { hat: 12000, tee: 5000 }, sites, 2)
     expect(r.earn).toBe(1500)

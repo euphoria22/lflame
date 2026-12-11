@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 
-import { rub, type B2bItem, type B2bSize } from "@/lib/b2b-types"
+import { rub, withinSite, type B2bItem, type B2bSize } from "@/lib/b2b-types"
 import { FileDrop, readFile } from "./file-drop"
 import { B2bImg } from "./b2b-img"
 
@@ -141,13 +141,13 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
   // Заказ с сайта у партнёра «без комиссии»: по обычным строкам должен всю цену продажи, заработка нет
   const noCommission = siteDeferred && fromSite && siteNoCommission
   // Наша часть строки: распродажа — не больше цены сайта; без комиссии — вся цена продажи; иначе — цена партнёра (дроп)
-  const ourOf = (l: Line) => (isDep(l) ? Math.min(saleOf(l), siteOf(l)) : noCommission ? saleOf(l) : l.price)
+  const ourOf = (l: Line) => (isDep(l) ? (withinSite(saleOf(l), siteOf(l)) ? saleOf(l) : siteOf(l)) : noCommission ? saleOf(l) : l.price)
   const retail = lines.reduce((a, l) => a + l.qty * saleOf(l), 0)
   const goods = lines.reduce((a, l) => a + l.qty * ourOf(l), 0)
   const earn = retail - goods
   const anyDep = lines.some(isDep)
-  // Депозит — только по строкам распродажи, проданным не дороже сайта
-  const soDeposit = lines.reduce((a, l) => a + (isDep(l) && saleOf(l) <= siteOf(l) ? l.qty * ourOf(l) : 0), 0) * depositK
+  // Депозит — только по строкам распродажи, проданным не дороже сайта (с допуском 3% на округления)
+  const soDeposit = lines.reduce((a, l) => a + (isDep(l) && withinSite(saleOf(l), siteOf(l)) ? l.qty * ourOf(l) : 0), 0) * depositK
   const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
   const deferred = !prepay || (siteDeferred && fromSite)
   // Первый шаг «Откуда заказ» — если партнёру включены заказы с сайта
@@ -268,7 +268,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
           {lines.length > 0 && !noCommission && <p className="mt-2 text-[12px] text-muted">Цену продажи можно изменить: всё, что выше вашей цены, — ваш заработок. Ниже вашей цены продать нельзя.</p>}
           {lines.length > 0 && saleOwn && (
             <p className="mt-2 text-[12px] text-muted">
-              «Распродажа в депозит»: нам — цена на сайте{salePromo ? ` с промокодом ${salePromo}` : ""}. Продали не дороже — комиссии нет{depositK ? `, депозит пополнится на её сумму × ${depositK} после отправки` : ""}; дороже — разница ваша, депозита по строке нет. Такие товары идут в план распродажи. В одном заказе можно смешивать оба вида.
+              «Распродажа в депозит»: нам — цена на сайте{salePromo ? ` с промокодом ${salePromo}` : ""}. Продали не дороже (допуск +3% на округления) — заработка нет, нам вся сумма{depositK ? `, депозит пополнится на её сумму × ${depositK} после отправки` : ""}; дороже — разница ваша, депозита по строке нет. Такие товары идут в план распродажи. В одном заказе можно смешивать оба вида.
             </p>
           )}
         </Section>
