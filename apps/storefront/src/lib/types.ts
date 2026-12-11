@@ -67,6 +67,9 @@ export type CatalogProduct = CatalogItem & {
   brand_description: string | null
   /** Состав, крой, детали — строки «Ключ: значение» */
   specs?: string | null
+  /** Свои SEO-заголовок и описание из админки; нет — по шаблону (ТЗ, п. 7.5) */
+  seo_title?: string | null
+  seo_description?: string | null
   status: "published" | "draft"
   discontinued: boolean
   updated_at: string

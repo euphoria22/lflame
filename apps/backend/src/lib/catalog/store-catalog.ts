@@ -94,6 +94,9 @@ export type CatalogProduct = CatalogItem & {
   variants: CatalogVariant[]
   brand_description: string | null
   specs: string | null
+  /** Свои SEO-заголовок и описание из админки (массовое редактирование, ТЗ, п. 9.7); пусто — по шаблону п. 7.5 */
+  seo_title?: string | null
+  seo_description?: string | null
   status: "published" | "draft"
   discontinued: boolean
   updated_at: string
@@ -325,6 +328,8 @@ export async function loadCatalogProduct(container: MedusaContainer, handle: str
     brand_description: row.brand?.is_active !== false ? row.brand?.description ?? null : null,
     // Состав, крой, детали, уход — «Ключ: значение» по строкам (перенесены со старого сайта)
     specs: typeof row.metadata?.old_site_specs === "string" ? row.metadata.old_site_specs : null,
+    seo_title: typeof row.metadata?.seo_title === "string" && row.metadata.seo_title.trim() ? row.metadata.seo_title.trim() : null,
+    seo_description: typeof row.metadata?.seo_description === "string" && row.metadata.seo_description.trim() ? row.metadata.seo_description.trim() : null,
     status: row.status === "published" ? "published" : "draft",
     discontinued,
     updated_at: new Date(row.updated_at).toISOString(),

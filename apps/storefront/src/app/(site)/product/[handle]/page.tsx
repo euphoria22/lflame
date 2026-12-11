@@ -43,14 +43,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const product = await getProduct((await params).handle)
   if (!product || product.discontinued) return {}
   const color = product.color_name ? ` ${product.color_name.toLowerCase()}` : ""
+  // Свой заголовок из админки (массовое редактирование, ТЗ, п. 9.7) — как есть, суффикс магазина — если влезает
+  const own = product.seo_title?.trim()
   return pageMeta({
     // ТЗ, п. 7.5: «{Бренд} {Название} — купить за {цена} ₽ | Laflamme» (суффикс добавляет pageMeta)
     // Длинное название — без «купить за …», чтобы цена не обрезалась посередине
-    title: `${product.title} — купить за ${formatPrice(product.price)}`.length <= 70 - TITLE_SUFFIX.length ? `${product.title} — купить за ${formatPrice(product.price)}` : product.title,
-    description: `${product.title}${color} — оригинал по цене ${formatPrice(product.price)}${product.compare_at ? ` вместо ${formatPrice(product.compare_at)}` : ""}. Доставка по России, оплата частями, обмен и возврат в ${SITE_NAME}.`,
+    title: own || (`${product.title} — купить за ${formatPrice(product.price)}`.length <= 70 - TITLE_SUFFIX.length ? `${product.title} — купить за ${formatPrice(product.price)}` : product.title),
+    description: product.seo_description?.trim() || `${product.title}${color} — оригинал по цене ${formatPrice(product.price)}${product.compare_at ? ` вместо ${formatPrice(product.compare_at)}` : ""}. Доставка по России, оплата частями, обмен и возврат в ${SITE_NAME}.`,
     path: routes.product(product.handle),
     // Длинное название (с цветом на конце) важнее имени магазина: не обрезаем его ради суффикса
-    suffix: product.title.length <= 70 - TITLE_SUFFIX.length,
+    suffix: (own || product.title).length <= 70 - TITLE_SUFFIX.length,
     image: product.images[0] ?? product.thumbnail,
     index: product.status === "published",
   })
