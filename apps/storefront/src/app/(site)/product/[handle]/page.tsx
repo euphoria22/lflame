@@ -7,10 +7,13 @@ import { JsonLd } from "@/components/json-ld"
 import { ProductInfo } from "@/components/product-info"
 import { ProductGallery } from "@/components/product-gallery"
 import { ProductRail } from "@/components/product-rail"
+import { ProductReviews, reviewsWord } from "@/components/product-reviews"
+import { Stars } from "@/components/stars"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
 import { sizeChartFor } from "@/lib/blog"
 import { getCatalog, getProduct } from "@/lib/catalog"
+import { getReviews, type Reviews } from "@/lib/reviews"
 import { formatPrice } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { GenderSlug, genderInfo, routes } from "@/lib/routes"
@@ -73,7 +76,7 @@ export default async function ProductPage({ params }: Props) {
   // Таблица размеров под этот товар: мужская / женская, одежда / джинсы / обувь…
   const sizeChart = await sizeChartFor({ gender: product.gender, category: product.category?.handle ?? null, brand: product.brand?.name ?? null })
 
-  const items = await getCatalog()
+  const [items, reviews] = await Promise.all([getCatalog(), getReviews(product.id)])
   const pool = scopeItems(items, {}).filter((i) => i.handle !== product.handle)
   const sameBrand = product.brand ? pool.filter((i) => i.brand?.handle === product.brand!.handle) : []
   const similar = pool
@@ -106,6 +109,13 @@ export default async function ProductPage({ params }: Props) {
           <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10">
             <ProductInfo product={product} sizeChart={sizeChart} />
 
+            {reviews.summary.count > 0 && (
+              <a href="#reviews" className="mt-5 inline-flex items-center gap-2 text-[12px] text-muted hover:text-foreground">
+                <Stars value={reviews.summary.average} className="size-3.5" />
+                <span>{reviews.summary.average.toFixed(1).replace(".", ",")} · {reviews.summary.count} {reviewsWord(reviews.summary.count)}</span>
+              </a>
+            )}
+
             <div className="mt-8 divide-y divide-line border-y border-line">
               <Accordion title="Описание" open>
                 {productText(product.description, product.specs).length
@@ -129,6 +139,8 @@ export default async function ProductPage({ params }: Props) {
         </div>
       </div>
 
+      <ProductReviews productId={product.id} data={reviews} />
+
       {product.brand && (
         <ProductRail title={`Ещё ${product.brand.name}`} items={sameBrand}
           href={product.category ? routes.categoryBrand(g, product.category.handle, product.brand.handle) : routes.brand(product.brand.handle)} />
@@ -137,7 +149,7 @@ export default async function ProductPage({ params }: Props) {
         href={product.category ? routes.category(g, product.category.handle) : undefined} />
       <RecentlyViewed current={toItem(product)} />
 
-      <JsonLd data={productJsonLd(product, inStock)} />
+      <JsonLd data={productJsonLd(product, inStock, reviews)} />
     </>
   )
 }
@@ -164,7 +176,7 @@ function toItem(p: CatalogProduct): CatalogItem {
 }
 
 /** Product + AggregateOffer (ТЗ, п. 7.7). Цена — обычная, без персональных скидок. */
-function productJsonLd(p: CatalogProduct, inStock: boolean) {
+function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews) {
   const url = `${SITE_URL}${routes.product(p.handle)}`
   const prices = p.variants.map((v) => v.price).filter((x) => x > 0)
   return {
@@ -178,6 +190,17 @@ function productJsonLd(p: CatalogProduct, inStock: boolean) {
     ...(p.color_name ? { color: p.color_name } : {}),
     ...(p.category ? { category: p.category.name } : {}),
     url,
+    // Оценка покупателей (ТЗ, п. 9.9) — только по опубликованным отзывам
+    ...(reviews.summary.count > 0 ? {
+      aggregateRating: { "@type": "AggregateRating", ratingValue: reviews.summary.average, reviewCount: reviews.summary.count, bestRating: 5, worstRating: 1 },
+      review: reviews.reviews.slice(0, 5).map((r) => ({
+        "@type": "Review",
+        author: { "@type": "Person", name: r.name },
+        datePublished: r.created_at.slice(0, 10),
+        reviewBody: clip(r.text, 500),
+        reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+      })),
+    } : {}),
     offers: {
       "@type": "AggregateOffer",
       priceCurrency: "RUB",

@@ -34,6 +34,11 @@ export default defineMiddlewares({
       middlewares: [authenticate("customer", ["bearer", "session"])],
     },
     {
+      // Отзывы на товары: читать может любой, написать — только вошедший (ТЗ, п. 9.9)
+      matcher: "/store/product-reviews",
+      middlewares: [authenticate("customer", ["bearer"], { allowUnauthenticated: true })],
+    },
+    {
       // Скидка уровня: вход не обязателен (без входа — обычные цены)
       matcher: "/store/loyalty/cart",
       middlewares: [authenticate("customer", ["bearer"], { allowUnauthenticated: true })],

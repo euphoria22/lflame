@@ -28,6 +28,8 @@ const RULES: Rule[] = [
   [/^\/admin\/payment-collections/, "Оплата: ссылка на оплату"],
   [/^\/admin\/cdek/, "СДЭК: отправка"],
   [/^\/admin\/tbank/, "Т-Банк: оплата"],
+  [new RegExp(`^/admin/product-reviews/${ID}`), "Отзыв: удалён", "DELETE"],
+  [new RegExp(`^/admin/product-reviews/${ID}`), "Отзыв: проверен / ответ магазина"],
   [new RegExp(`^/admin/products/${ID}/variants/${ID}/inventory-items`), "Товар: остаток размера"],
   [new RegExp(`^/admin/products/${ID}/variants/batch`), "Товар: размеры (пакетно)"],
   [new RegExp(`^/admin/products/${ID}/variants/${ID}`), "Товар: изменён размер (цена, артикул…)", "POST"],
