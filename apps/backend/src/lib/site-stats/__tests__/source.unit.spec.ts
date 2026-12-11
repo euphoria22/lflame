@@ -21,3 +21,17 @@ describe("источник визита", () => {
     expect(classify({ ref: "https://www.example.org/page" })).toMatchObject({ source: "example.org", channel: "referral" })
   })
 })
+
+describe("classify: нейросети и Facebook", () => {
+  it("ChatGPT, Gemini и Алиса — канал «Нейросети», а не поисковики", () => {
+    expect(classify({ ref: "https://chatgpt.com/" })).toMatchObject({ source: "ChatGPT", channel: "ai" })
+    expect(classify({ ref: "https://laflamme.ru/", utm_source: "chatgpt.com" })).toMatchObject({ source: "ChatGPT", channel: "ai" })
+    expect(classify({ ref: "https://gemini.google.com/app" })).toMatchObject({ source: "Gemini", channel: "ai" })
+    expect(classify({ ref: "https://alice.yandex.ru/" })).toMatchObject({ source: "Алиса", channel: "ai" })
+    expect(classify({ ref: "https://www.google.com/" })).toMatchObject({ source: "Google", channel: "search" })
+  })
+  it("Facebook: реклама по меткам и обычный переход", () => {
+    expect(classify({ utm_source: "facebook", utm_medium: "paid" })).toMatchObject({ source: "Facebook (реклама)", channel: "ads" })
+    expect(classify({ ref: "https://l.facebook.com/" })).toMatchObject({ source: "Facebook", channel: "social" })
+  })
+})

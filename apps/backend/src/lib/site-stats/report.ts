@@ -26,8 +26,9 @@ export type SiteReport = {
   landings: Row[]
   /** Страны по IP: «—» — не определилась (визиты до 12.12.2026 и адреса без страны) */
   countries: Row[]
-  /** Страны по каждому из главных источников: откуда, например, пришёл трафик рекламы Facebook */
-  source_countries: { source: string; rows: Row[] }[]
+  /** Страны по каждому источнику и каналу (ключ — название строки в «Источниках» и «Каналах»): откуда, например, пришёл трафик рекламы Facebook */
+  source_countries: Record<string, Row[]>
+  channel_countries: Record<string, Row[]>
   pages: { key: string; views: number; entries: number }[]
   products: { key: string; title: string; views: number; carts: number }[]
   searches: { key: string; count: number }[]
@@ -145,8 +146,14 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
   ])
 
   const prevVisits = prev.length
-  const sources = group(list, (s) => s.source, rev, 30)
+  const sources = group(list, (s) => s.source, rev, 50)
+  const channelOf = (s: Session) => CHANNEL_LABEL[s.channel as Channel] ?? s.channel
   const country = (s: Session) => s.country ?? "—"
+  const countriesBy = (key: (s: Session) => string) => {
+    const by = new Map<string, Session[]>()
+    for (const s of list) { const k = key(s), l = by.get(k); if (l) l.push(s); else by.set(k, [s]) }
+    return Object.fromEntries([...by].map(([k, l]) => [k, group(l, country, rev, 30)]))
+  }
   return {
     summary: {
       visits: list.length,
@@ -174,7 +181,7 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
     ],
     by_day: [...byDay.values()].map((d) => ({ key: d.key, visits: d.visits, visitors: d.v.size, orders: d.orders })),
     by_hour: hours,
-    channels: group(list, (s) => CHANNEL_LABEL[s.channel as Channel] ?? s.channel, rev),
+    channels: group(list, channelOf, rev),
     sources,
     campaigns: group(list, (s) => s.utm_campaign, rev),
     devices: group(list, (s) => DEVICE[s.device] ?? s.device, rev),
@@ -182,7 +189,8 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
     browsers: group(list, (s) => s.browser ?? "Другие", rev, 10),
     landings: group(list, (s) => s.landing, rev, 15),
     countries: group(list, country, rev, 30),
-    source_countries: sources.slice(0, 15).map((r) => ({ source: r.key, rows: group(list.filter((s) => s.source === r.key), country, rev, 20) })),
+    source_countries: countriesBy((s) => s.source),
+    channel_countries: countriesBy(channelOf),
     pages: pages.rows,
     products: products.rows,
     searches: searches.rows,
