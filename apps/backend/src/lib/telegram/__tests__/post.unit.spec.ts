@@ -50,6 +50,15 @@ describe("подпись поста", () => {
     expect(postState({ ...product, promo: { price: 8500, label: "11.11", pct: 15 } })).not.toBe(postState(product))
   })
 
+  it("товар акции без цены по промокоду: скидка N% по акции, без промокода", () => {
+    const c = buildCaption({ ...product, price: 20390, compare_at: 31990, sale: { label: "WINTER SALE", until: "15 января" } }, opts)
+    expect(c).toContain("<b>20 390 ₽</b> <b><s>31 990 ₽</s></b> — скидка 36% по акции «WINTER SALE» до 15 января")
+    expect(c).not.toContain("промокоду")
+    // Без зачёркнутой цены — подписи про акцию нет
+    expect(buildCaption({ ...product, price: 20390, compare_at: null, sale: { label: "WINTER SALE", until: null } }, opts)).not.toContain("по акции")
+    expect(postState({ ...product, sale: { label: "WINTER SALE", until: null } })).not.toBe(postState(product))
+  })
+
   it("предзаказ: дата поступления и пояснение", () => {
     const c = buildCaption({ ...product, preorder: true, preorder_date: "2099-11-25" }, opts)
     expect(c).toContain("🕓 <b>Предзаказ</b> — ориентировочная дата поступления до 25 ноября")

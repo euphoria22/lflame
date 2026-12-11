@@ -67,13 +67,22 @@ export async function secretPrices(container: MedusaContainer): Promise<(product
   return (id) => { const x = camp.productPromo.get(id); return x ? { price: x.price, old: x.old, label: camp.settings.label, until, code: camp.settings.promo_code } : null }
 }
 
+/** Товар в действующей акции без цены по промокоду — для подписи «скидка N% по акции «…» до …» */
+export async function campaignSale(container: MedusaContainer): Promise<(productId: string) => PostProduct["sale"]> {
+  const camp = await activeCampaignInfo(container)
+  if (!camp) return () => null
+  const until = camp.ends_at ? camp.ends_at.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Asia/Omsk" }) : null
+  return (id) => (camp.products.has(id) && !camp.productPromo.has(id) ? { label: camp.settings.label, until } : null)
+}
+
 export async function postProduct(container: MedusaContainer, handle: string): Promise<PostProduct | null> {
   const p = await loadCatalogProduct(container, handle)
   if (!p || p.discontinued) return null
   const promo = (await promoPrices(container, [p])).get(p.id) ?? null
   const secret = (await secretPrices(container))(p.id)
+  const sale = (await campaignSale(container))(p.id)
   return {
-    secret,
+    secret, sale,
     handle: p.handle, title: p.title, price: p.price, compare_at: p.compare_at, promo, preorder: p.preorder, preorder_date: p.preorder_date, outlet: p.outlet,
     description: p.has_description ? p.description : null, specs: p.specs, sizes: p.sizes, images: p.images,
   }
@@ -204,12 +213,13 @@ async function refreshNet(container: MedusaContainer, log: Logger, net: Net): Pr
   // Акция началась или закончилась — подпись тоже обновится
   const promos = await promoPrices(container, posted.map((r) => items.get(r.handle)).filter((i): i is NonNullable<typeof i> => Boolean(i)))
   const secretOf = await secretPrices(container)
+  const saleOf = await campaignSale(container)
   let edited = 0
   for (const r of posted) {
     const item = items.get(r.handle)
     // Снят с сайта — пост не трогаем
     if (!item) continue
-    const state = postState({ ...item, promo: promos.get(item.id) ?? null, secret: secretOf(item.id) })
+    const state = postState({ ...item, promo: promos.get(item.id) ?? null, secret: secretOf(item.id), sale: saleOf(item.id) })
     if (state === r.tg.state) continue
     const product = await postProduct(container, r.handle)
     if (!product) continue
