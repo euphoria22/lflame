@@ -88,6 +88,51 @@ type Row = {
 
 let cache: { at: number; promos: AutoPromo[] } | null = null
 
+const FIELDS = [
+  "id", "code", "is_automatic", "status",
+  "campaign.name", "campaign.starts_at", "campaign.ends_at",
+  "rules.attribute",
+  "application_method.type", "application_method.target_type", "application_method.value",
+  "application_method.target_rules.attribute", "application_method.target_rules.operator", "application_method.target_rules.values.value",
+]
+
+const live = (r: Row, now: Date) => {
+  const s = r.campaign?.starts_at ? new Date(r.campaign.starts_at).getTime() : null
+  const e = r.campaign?.ends_at ? new Date(r.campaign.ends_at).getTime() : null
+  return r.status === "active" && (s === null || s <= now.getTime()) && (e === null || e >= now.getTime())
+}
+const toPromo = (r: Row): AutoPromo => ({
+  id: r.id,
+  label: r.campaign?.name?.trim() || r.code,
+  type: r.application_method!.type as AutoPromo["type"],
+  value: Number(r.application_method!.value ?? 0),
+  rules: (r.application_method!.target_rules ?? []).map((t) => ({ attribute: t.attribute, operator: t.operator, values: (t.values ?? []).map((v) => v.value) })),
+})
+
+/** Скидка на товары по промокоду (если промокод действует сейчас): для «цены на сайте с промокодом» у партнёров (ТЗ, п. 9.10) */
+export async function promoByCode(container: MedusaContainer, code: string, now = new Date()): Promise<AutoPromo | null> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({ entity: "promotion", fields: FIELDS, filters: { code } })
+  const r = (data as unknown as Row[]).find((x) => x.code?.toLowerCase() === code.toLowerCase())
+  if (!r || !live(r, now) || r.application_method?.target_type !== "items") return null
+  if (r.application_method.type !== "percentage" && r.application_method.type !== "fixed") return null
+  const p = toPromo(r)
+  return p.value > 0 ? p : null
+}
+
+/** Промокоды (не автоматические акции на товары) — для выбора в настройках партнёра */
+export async function codePromos(container: MedusaContainer, now = new Date()): Promise<{ code: string; label: string; active: boolean }[]> {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({ entity: "promotion", fields: FIELDS, filters: { is_automatic: false } })
+  return (data as unknown as Row[])
+    .filter((r) => r.code && r.application_method?.target_type === "items" && (r.application_method.type === "percentage" || r.application_method.type === "fixed"))
+    .map((r) => ({
+      code: r.code, active: live(r, now),
+      label: `${r.code} — ${r.application_method!.type === "percentage" ? `−${Number(r.application_method!.value)}%` : `−${Number(r.application_method!.value)} ₽`}${r.campaign?.name ? ` (${r.campaign.name})` : ""}`,
+    }))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.code.localeCompare(b.code))
+}
+
 /** Действующие сейчас автоматические акции на товары (кэш на минуту) */
 export async function activeAutoPromos(container: MedusaContainer, now = new Date()): Promise<AutoPromo[]> {
   if (cache && Date.now() - cache.at < 60_000) return cache.promos

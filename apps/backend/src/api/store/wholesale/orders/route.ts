@@ -78,7 +78,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
       returned_total: o.returned_total ?? 0, refunded_at: o.refunded_at ?? null,
       payment: o.payment, payment_label: PAYMENT_LABEL[o.payment as Payment], comment: o.comment, total: o.total, units: o.units,
       created_at: o.created_at, updated_at: o.updated_at,
-      items: items.filter((i) => i.order_id === o.id).sort((a, b) => `${a.brand} ${a.title} ${a.size}`.localeCompare(`${b.brand} ${b.title} ${b.size}`)).map((i) => ({ title: i.title, brand: i.brand, size: i.size, handle: i.handle, image: i.image, qty: i.qty, price: i.price, retail_price: i.retail_price, returned_qty: i.returned_qty ?? 0 })),
+      items: items.filter((i) => i.order_id === o.id).sort((a, b) => `${a.brand} ${a.title} ${a.size}`.localeCompare(`${b.brand} ${b.title} ${b.size}`)).map((i) => ({ title: i.title, brand: i.brand, size: i.size, handle: i.handle, image: i.image, qty: i.qty, price: i.price, retail_price: i.retail_price, deposit: Boolean(i.deposit), returned_qty: i.returned_qty ?? 0 })),
     })),
   })
 }

@@ -26,8 +26,10 @@ function Section({ n, title, children }: { n: number; title: string; children: R
   )
 }
 
-/** Новый дроп-заказ: товары (с ценой продажи) → получатель → отправка → вид продажи (если есть распродажа в депозит) */
-export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false, depositK, siteNoCommission, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; saleOwn?: boolean; depositK: number; siteNoCommission: boolean; start: string | null }) {
+type SitePrice = { site: number; base: number; discounted: boolean; promo: string | null }
+
+/** Новый дроп-заказ: товары (с ценой продажи и видом продажи у каждой строки) → получатель → отправка */
+export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false, salePromo = null, depositK, siteNoCommission, start }: { items: B2bItem[]; cdek: boolean; prepay: boolean; siteDeferred: boolean; saleOwn?: boolean; salePromo?: string | null; depositK: number; siteNoCommission: boolean; start: string | null }) {
   const router = useRouter()
   const first = start ? items.find((i) => i.handle === start) : undefined
   const [q, setQ] = useState(first ? first.title : "")
@@ -50,13 +52,22 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
   const [ref, setRef] = useState("")
   // «Заказ с сайта»: деньги у партнёра, заказ уходит во взаимозачёт (если эта галочка ему включена)
   const [fromSite, setFromSite] = useState(false)
-  // Распродажа в депозит (если партнёру включена): нам — не больше цены на сайте (ТЗ, п. 9.10)
-  const [so, setSo] = useState(false)
+  // Распродажа в депозит (если партнёру включена) — у каждой строки своя: нам не больше цены на сайте (ТЗ, п. 9.10).
+  // В одном заказе можно смешать: товар по распродаже (депозит) и обычный товар (заработок партнёра).
+  const [sites, setSites] = useState<Record<string, SitePrice>>({})
+  const [dep, setDep] = useState<Record<string, boolean>>({})
   // Цена продажи у каждого размера (по умолчанию — розница; при распродаже — цена на сайте)
   const [prices, setPrices] = useState<Record<string, string>>({})
-  const defaultSale = (l: Line) => (so ? l.site : Math.max(l.retail, l.price))
+  const siteOf = (l: Line) => sites[l.variant_id]?.site ?? l.site
+  // По умолчанию в распродажу идёт товар, который сейчас на сайте со скидкой
+  const isDep = (l: Line) => saleOwn && (dep[l.variant_id] ?? sites[l.variant_id]?.discounted ?? false)
+  const defaultSale = (l: Line) => (isDep(l) ? siteOf(l) : Math.max(l.retail, l.price))
   const saleOf = (l: Line) => Number(prices[l.variant_id] ?? defaultSale(l)) || 0
-  const pickSo = (v: boolean) => { if (v !== so) setPrices({}); setSo(v) }
+  const pickDep = (l: Line, v: boolean) => {
+    if (v === isDep(l)) return
+    setDep((d) => ({ ...d, [l.variant_id]: v }))
+    setPrices((cur) => { const next = { ...cur }; delete next[l.variant_id]; return next })
+  }
   const [comment, setComment] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -112,20 +123,31 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
     // eslint-disable-next-line react-hooks/exhaustive-deps -- пересчёт только при смене ключа
   }, [quoteKey])
 
+  // Цены на сайте (с акциями и промокодом) — для новых строк, если партнёру включена распродажа
+  const siteKey = saleOwn ? lines.map((l) => l.variant_id).filter((v) => !sites[v]).join(",") : ""
+  useEffect(() => {
+    if (!siteKey) return
+    let alive = true
+    fetch("/api/b2b/drop/site-prices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ variant_ids: siteKey.split(",") }) })
+      .then((r) => r.json()).then((d: { prices?: Record<string, SitePrice> }) => { if (alive && d.prices) setSites((cur) => ({ ...cur, ...d.prices })) }).catch(() => null)
+    return () => { alive = false }
+  }, [siteKey])
+
   const shownPoints = useMemo(() => {
     const w = norm(pointQ).split(/\s+/).filter(Boolean)
     return points.filter((p) => w.every((x) => norm(`${p.address} ${p.name}`).includes(x))).slice(0, 30)
   }, [points, pointQ])
 
-  // Заказ с сайта у партнёра «без комиссии»: должен всю цену продажи, заработка нет
-  const noCommission = siteDeferred && fromSite && siteNoCommission && !so
+  // Заказ с сайта у партнёра «без комиссии»: по обычным строкам должен всю цену продажи, заработка нет
+  const noCommission = siteDeferred && fromSite && siteNoCommission
   // Наша часть строки: распродажа — не больше цены сайта; без комиссии — вся цена продажи; иначе — цена партнёра (дроп)
-  const ourOf = (l: Line) => (so ? Math.min(saleOf(l), l.site) : noCommission ? saleOf(l) : l.price)
+  const ourOf = (l: Line) => (isDep(l) ? Math.min(saleOf(l), siteOf(l)) : noCommission ? saleOf(l) : l.price)
   const retail = lines.reduce((a, l) => a + l.qty * saleOf(l), 0)
   const goods = lines.reduce((a, l) => a + l.qty * ourOf(l), 0)
   const earn = retail - goods
-  const soDeposit = so && earn <= 0 ? goods * depositK : 0
-  const hasPrice = saleOwn
+  const anyDep = lines.some(isDep)
+  // Депозит — только по строкам распродажи, проданным не дороже сайта
+  const soDeposit = lines.reduce((a, l) => a + (isDep(l) && saleOf(l) <= siteOf(l) ? l.qty * ourOf(l) : 0), 0) * depositK
   const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
   const deferred = !prepay || (siteDeferred && fromSite)
   // Первый шаг «Откуда заказ» — если партнёру включены заказы с сайта
@@ -137,7 +159,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
     if (!lines.length) { setError("Добавьте товары"); return }
     const bad = lines.find((l) => !(saleOf(l) > 0))
     if (bad) { setError(`${bad.title}: укажите цену продажи`); return }
-    const low = !so && !noCommission ? lines.find((l) => saleOf(l) < l.price) : undefined
+    const low = !noCommission ? lines.find((l) => !isDep(l) && saleOf(l) < l.price) : undefined
     if (low) { setError(`${low.title}: цена продажи ниже вашей цены ${rub(low.price)}`); return }
     setBusy(true)
     const label = shipping === "own" && file ? { data: await readFile(file).catch(() => ""), name: file.name } : undefined
@@ -150,9 +172,9 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
         pvz_code: point?.code ?? null, pvz_address: point?.address ?? null, address: delivery === "door" ? address : null,
       },
       shipping, partner_ref: ref, comment, label, receipt: receiptFile, from_site: siteDeferred && fromSite,
-      // Цены продажи: распродажа в депозит — отдельно, иначе — обычная продажа по своей цене
-      sale_own: so ? { prices: Object.fromEntries(lines.map((l) => [l.variant_id, saleOf(l)])) } : null,
-      prices: so ? null : Object.fromEntries(lines.map((l) => [l.variant_id, saleOf(l)])),
+      // Цены продажи; если есть строки распродажи — sale_own с отметкой у каждой строки
+      sale_own: anyDep ? { prices: Object.fromEntries(lines.map((l) => [l.variant_id, saleOf(l)])), deposit: Object.fromEntries(lines.map((l) => [l.variant_id, isDep(l)])) } : null,
+      prices: anyDep ? null : Object.fromEntries(lines.map((l) => [l.variant_id, saleOf(l)])),
     }
     const r = await fetch("/api/b2b/drop/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
     const d = (await r?.json().catch(() => ({}))) as { order?: { number: number }; error?: string; label_error?: string | null }
@@ -196,7 +218,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
                       const off = s.stock < 1 || !!s.drop_ask
                       return (
                         <button key={s.variant_id} type="button" disabled={off} onClick={() => add(i, s)} className="rounded-full border border-line px-2.5 py-1 font-mono text-[11px] hover:border-foreground disabled:opacity-30">
-                          {s.size} · {s.drop_ask ? "цена уточняется" : rub(so ? s.site ?? s.retail : s.drop ?? s.cash)}
+                          {s.size} · {s.drop_ask ? "цена уточняется" : rub(s.drop ?? s.cash)}
                         </button>
                       )
                     })}
@@ -209,7 +231,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
           {lines.length > 0 && (
             <div className="mt-4 divide-y divide-line border-y border-line">
               {lines.map((l) => (
-                <div key={l.variant_id} className="flex flex-wrap items-center gap-3 py-2.5 sm:flex-nowrap">
+                <div key={l.variant_id} className={`flex flex-wrap items-center gap-3 py-2.5 ${saleOwn ? "" : "sm:flex-nowrap"}`}>
                   <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{l.image && <B2bImg src={l.image} sizes="40px" />}</div>
                   <div className="min-w-0 flex-1 text-[13px]">
                     <p className="font-mono text-[11px] uppercase text-muted">{l.brand}</p>
@@ -217,7 +239,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
                     <p className="font-mono text-[11px] text-muted">размер {l.size} · {`в наличии ${l.stock}`}</p>
                   </div>
                   {/* На телефоне количество и цена — отдельной строкой под названием */}
-                  <div className="flex w-full items-center justify-between gap-3 pl-[52px] sm:w-auto sm:pl-0">
+                  <div className={`flex w-full items-center justify-between gap-3 pl-[52px] ${saleOwn ? "" : "sm:w-auto sm:pl-0"}`}>
                   <div className="flex items-center rounded-full border border-line font-mono text-[13px]">
                     <button type="button" onClick={() => setQty(l.variant_id, l.qty - 1)} className="h-8 w-8" aria-label="Меньше">−</button>
                     <span className="w-6 text-center">{l.qty}</span>
@@ -225,18 +247,30 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
                   </div>
                   <label className="flex w-36 flex-col items-end text-[11px] text-muted sm:w-32">
                     цена продажи
-                    <input value={prices[l.variant_id] ?? String(defaultSale(l))} onChange={(e) => setPrices({ ...prices, [l.variant_id]: e.target.value.replace(/[^\d]/g, "").slice(0, 7) })} inputMode="numeric" className={`mt-0.5 h-8 w-full rounded-full border px-3 text-right font-mono text-[13px] text-foreground outline-none focus:border-foreground ${!so && !noCommission && saleOf(l) < l.price ? "border-sale" : "border-line"}`} />
+                    <input value={prices[l.variant_id] ?? String(defaultSale(l))} onChange={(e) => setPrices({ ...prices, [l.variant_id]: e.target.value.replace(/[^\d]/g, "").slice(0, 7) })} inputMode="numeric" className={`mt-0.5 h-8 w-full rounded-full border px-3 text-right font-mono text-[13px] text-foreground outline-none focus:border-foreground ${!isDep(l) && !noCommission && saleOf(l) < l.price ? "border-sale" : "border-line"}`} />
                     <span className="mt-0.5 whitespace-nowrap">
-                      {so ? <>на сайте {rub(l.site)}</> : noCommission ? "без комиссии" : <>ваша цена {rub(l.price)}</>}
+                      {isDep(l) ? <>на сайте {rub(siteOf(l))}</> : noCommission ? "без комиссии" : <>ваша цена {rub(l.price)}</>}
                       {saleOf(l) > ourOf(l) && <span className="text-foreground"> · +{rub(l.qty * (saleOf(l) - ourOf(l)))}</span>}
                     </span>
                   </label>
                   </div>
+                  {saleOwn && (
+                    <div className="flex w-full gap-1.5 pl-[52px]">
+                      <button type="button" onClick={() => pickDep(l, false)} className={choice(!isDep(l), true)}>Обычная продажа</button>
+                      <button type="button" onClick={() => pickDep(l, true)} className={choice(isDep(l), true)}>Распродажа в депозит</button>
+                      {sites[l.variant_id]?.discounted && <span className="self-center text-[11px] text-muted">на сайте со скидкой</span>}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
-          {lines.length > 0 && !so && !noCommission && <p className="mt-2 text-[12px] text-muted">Цену продажи можно изменить: всё, что выше вашей цены, — ваш заработок. Ниже вашей цены продать нельзя.</p>}
+          {lines.length > 0 && !noCommission && <p className="mt-2 text-[12px] text-muted">Цену продажи можно изменить: всё, что выше вашей цены, — ваш заработок. Ниже вашей цены продать нельзя.</p>}
+          {lines.length > 0 && saleOwn && (
+            <p className="mt-2 text-[12px] text-muted">
+              «Распродажа в депозит»: нам — цена на сайте{salePromo ? ` с промокодом ${salePromo}` : ""}. Продали не дороже — комиссии нет{depositK ? `, депозит пополнится на её сумму × ${depositK} после отправки` : ""}; дороже — разница ваша, депозита по строке нет. Такие товары идут в план распродажи. В одном заказе можно смешивать оба вида.
+            </p>
+          )}
         </Section>
 
         <Section n={2 + off} title="Получатель">
@@ -303,31 +337,11 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
           )}
         </Section>
 
-        {hasPrice && (
-          <Section n={4 + off} title="Вид продажи">
-            <div className="grid gap-2 sm:grid-cols-2">
-              {([
-                [false, "Обычная продажа", "Вам — всё, что выше вашей цены. В план распродажи не идёт"],
-                [true, "Распродажа в депозит", "Нам — цена на сайте. Не дороже сайта — депозит на выкуп, дороже — разница ваша"],
-              ] as const).map(([v, t, d]) => {
-                const on = so === v
-                return (
-                  <button key={t} type="button" onClick={() => pickSo(v)} className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-colors ${on ? "border-foreground bg-black/[0.03]" : "border-line hover:border-foreground/40"}`}>
-                    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${on ? "border-foreground" : "border-line"}`}>{on && <span className="h-2 w-2 rounded-full bg-foreground" />}</span>
-                    <span><span className="block text-[14px]">{t}</span><span className="block text-[12px] text-muted">{d}</span></span>
-                  </button>
-                )
-              })}
-            </div>
-            {so && <p className="mt-3 text-[12px] text-muted">Цену продажи укажите у каждого товара выше. Продали не дороже цены на сайте — комиссии нет{depositK ? `, депозит пополнится на сумму заказа × ${depositK} после отправки` : ""}. Продали дороже — разница ваш заработок во взаимозачёт, депозит по такому заказу не начисляется. Заказ идёт в план распродажи за месяц.</p>}
-          </Section>
-        )}
-
-        <Section n={(hasPrice ? 5 : 4) + off} title="Чек об оплате">
+        <Section n={4 + off} title="Чек об оплате">
           <FileDrop title="Чек об оплате" hint="если уже оплатили — можно и позже, в списке заказов" file={receipt} onFile={setReceipt} />
         </Section>
 
-        <Section n={(hasPrice ? 6 : 5) + off} title="Для себя">
+        <Section n={5 + off} title="Для себя">
           <div className="grid gap-3 md:grid-cols-[200px_minmax(0,1fr)]">
             <input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Номер заказа у вас" className={field} />
             <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Комментарий менеджеру" className={field} />
@@ -343,12 +357,12 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
             <div className="flex justify-between border-t border-line pt-2 text-[16px]"><dt>{deferred ? "Во взаимозачёт" : "Покупатель платит"}</dt><dd className="font-mono">{rub((deferred ? goods : retail) + ship)}</dd></div>
             {noCommission
               ? <div className="flex justify-between"><dt className="text-muted">Комиссия</dt><dd className="font-mono">нет</dd></div>
-              : (!so || earn > 0) && <div className="flex justify-between"><dt className="text-muted">Ваш заработок</dt><dd className="font-mono">{rub(earn)}</dd></div>}
-            {so && earn <= 0 && depositK > 0 && <div className="flex justify-between"><dt className="text-muted">На депозит после отправки</dt><dd className="font-mono">+{rub(soDeposit)}</dd></div>}
+              : (!anyDep || earn > 0) && <div className="flex justify-between"><dt className="text-muted">Ваш заработок</dt><dd className="font-mono">{rub(earn)}</dd></div>}
+            {soDeposit > 0 && <div className="flex justify-between"><dt className="text-muted">На депозит после отправки</dt><dd className="font-mono">+{rub(soDeposit)}</dd></div>}
           </dl>
           <p className="mt-3 text-[12px] leading-relaxed text-muted">
             {deferred ? "Отправим после подтверждения." : "Менеджер подтвердит наличие и пришлёт реквизиты для оплаты покупателем, после оплаты отправим."}{" "}
-            {so && earn <= 0 ? "Депозит пополнится после отправки." : earn > 0 ? (deferred ? "Вы должны нам сумму «во взаимозачёт», заработок остаётся у вас." : "Ваш заработок войдёт в ежемесячный взаимозачёт.") : "Сумма войдёт в ежемесячный взаимозачёт."}
+            {soDeposit > 0 ? `Депозит пополнится после отправки.${earn > 0 ? " Заработок по обычным товарам войдёт во взаимозачёт." : ""}` : earn > 0 ? (deferred ? "Вы должны нам сумму «во взаимозачёт», заработок остаётся у вас." : "Ваш заработок войдёт в ежемесячный взаимозачёт.") : "Сумма войдёт в ежемесячный взаимозачёт."}
           </p>
           {error && <p className="mt-3 text-[13px] text-sale">{error}</p>}
           <button type="button" disabled={busy || !lines.length} onClick={submit} className="mt-4 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-40">

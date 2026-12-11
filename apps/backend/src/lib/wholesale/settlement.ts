@@ -23,6 +23,8 @@ export type OrderMoney = {
   retail: number; drop: number; commission: number; delivery: number
   /** Распродажа: скидка, % и пополнение депозита партнёра; sale_own — распродажа со своей ценой */
   sale_pct: number | null; deposit: number; sale_own?: boolean
+  /** Распродажа: от какой суммы считается депозит (× множитель) и сколько продано по распродаже (для плана месяца) */
+  deposit_base?: number; sale_retail?: number
   /** Сколько нам должен заплатить покупатель (обычный заказ) или партнёр (заказ с сайта) */
   due: number
 }
@@ -30,20 +32,28 @@ export type OrderMoney = {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
-export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission" | "custom_deposit" | "sale_own">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
+/** Товар распродажи в депозит без заработка (продан не дороже цены на сайте) — пополняет депозит */
+export const depositItem = (i: Pick<OrderItemRow, "price" | "retail_price" | "deposit">) => Boolean(i.deposit) && (i.retail_price ?? i.price) <= i.price + 0.001
+
+export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission" | "custom_deposit" | "sale_own">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price" | "deposit">[]): OrderMoney {
   const sale = o.sale_pct ?? null
   if (o.sale_own) {
-    // Распродажа со своей ценой: retail_price — цена продажи партнёра, price — наша часть
-    let retail = 0, drop = 0
+    // Распродажа в депозит (ТЗ, п. 9.10): retail_price — цена продажи партнёра, price — наша часть.
+    // Товар распродажи (deposit): нам — не больше цены на сайте; без заработка — в депозит. Обычный товар: нам — цена партнёра, сверху — заработок
+    let retail = 0, drop = 0, base = 0, saleRetail = 0
     for (const i of items) {
       const q = i.qty - (i.returned_qty ?? 0)
       if (q <= 0) continue
       drop += q * i.price
       retail += q * Math.max(i.retail_price ?? i.price, i.price)
+      if (i.deposit) saleRetail += q * (i.retail_price ?? i.price)
+      if (depositItem(i)) base += q * i.price
     }
     const delivery = drop > 0 ? o.delivery_cost ?? 0 : 0
-    // Множитель 0 — в заказе был заработок, депозита нет
-    return { retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery), sale_pct: null, sale_own: true, deposit: r2(drop * (o.deposit_k ?? 0)) }
+    return {
+      retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery), sale_pct: null, sale_own: true,
+      deposit: r2(base * (o.deposit_k ?? 0)), deposit_base: r2(base), sale_retail: r2(saleRetail),
+    }
   }
   let retail = 0, drop = 0
   for (const i of items) {
@@ -64,6 +74,7 @@ export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Par
   return {
     retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery),
     sale_pct: sale, deposit: sale === null ? customDeposit : r2(drop * (o.deposit_k ?? 2)),
+    ...(sale === null ? {} : { deposit_base: r2(drop), sale_retail: r2(retail) }),
   }
 }
 
@@ -182,7 +193,7 @@ export async function saleMonth(container: MedusaContainer, partnerId: string, s
   const orders = all.filter((o) => o.id !== skip && isSaleOrder(o) && o.shipped_at && new Date(o.shipped_at) >= from)
   const items = orders.length ? ((await ws(container).listWholesaleOrderItems({ order_id: orders.map((o) => o.id) }, { take: 20000 })) as unknown as OrderItemRow[]) : []
   const rows = orders.map((o) => ({ order: o, money: orderMoney(o, items.filter((i) => i.order_id === o.id)) }))
-  return { rows, total: r2(rows.reduce((a, r) => a + r.money.retail, 0)) }
+  return { rows, total: r2(rows.reduce((a, r) => a + (r.money.sale_retail ?? r.money.retail), 0)) }
 }
 
 /**
@@ -198,7 +209,7 @@ export async function salePlanK(container: MedusaContainer, partner: PartnerRow,
   if (month.total + orderRetail < from) return k
   for (const { order: o, money } of month.rows) {
     if (!o.deposit_k || o.deposit_k >= high) continue
-    const add = r2(money.drop * (high - o.deposit_k))
+    const add = r2((money.deposit_base ?? money.drop) * (high - o.deposit_k))
     if (add > 0) await addDeposit(container, partner.id, { amount: add, kind: "sale", order_id: o.id, note: `План распродажи ${rub(from)} за месяц выполнен: × ${high} вместо × ${o.deposit_k}`, who })
     await ws(container).updateWholesaleOrders({ id: o.id, deposit_k: high, history: [...(o.history ?? []), { at: new Date().toISOString(), who, text: `План распродажи выполнен: депозит × ${high}` }].slice(-200) as never })
   }

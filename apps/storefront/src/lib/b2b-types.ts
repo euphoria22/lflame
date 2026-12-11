@@ -26,7 +26,7 @@ export type B2bOrder = {
   comment: string | null; total: number; units: number; created_at: string; updated_at: string
   /** Возвраты: на сколько вернули товара; когда партнёру вернули деньги */
   returned_total: number; refunded_at: string | null
-  items: { title: string; brand: string | null; size: string | null; handle: string | null; image: string | null; qty: number; price: number; retail_price: number | null; returned_qty: number }[]
+  items: { title: string; brand: string | null; size: string | null; handle: string | null; image: string | null; qty: number; price: number; retail_price: number | null; /** Строка распродажи в депозит */ deposit?: boolean; returned_qty: number }[]
 }
 /** Строка корзины: цены — для подсказки, итог пересчитывает сервер */
 export type B2bLine = { variant_id: string; handle: string; title: string; brand: string | null; size: string; image: string | null; qty: number; stock: number; preorder: boolean; cash: number; transfer: number; retail: number; old?: number | null }
@@ -38,7 +38,7 @@ export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
 /** Раздел «Дроп» в кабинете: условия, неоплаченное, секрет ссылки на фид */
 export type B2bDrop = {
-  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; sale_own?: boolean; custom: "commission" | "discount" | null; deposit: boolean; deposit_k: number; site_no_commission: boolean }
+  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; sale_own?: boolean; sale_own_promo?: string | null; custom: "commission" | "discount" | null; deposit: boolean; deposit_k: number; site_no_commission: boolean }
   /** Остаток депозита на выкуп */
   deposit: number
   debt: { total: number; overdue: number }

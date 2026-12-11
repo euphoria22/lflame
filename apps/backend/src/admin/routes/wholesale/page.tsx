@@ -14,7 +14,7 @@ type Partner = {
   about: string | null; status: "pending" | "approved" | "rejected" | "blocked"; manager_note: string | null; created_at: string
   orders?: number; paid_total?: number; ms_counterparty_id: string | null
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean; drop_sender: string | null; ms_channel: string | null
-  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean; sale_own_enabled: boolean; deposit_k_high: number | null; deposit_high_from: number | null
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean; sale_own_enabled: boolean; deposit_k_high: number | null; deposit_high_from: number | null; sale_own_promo?: string | null
 ; terms_template_id?: string | null }
 type Scope = "wholesale" | "dropship"
 type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null; preorder: boolean }
@@ -965,15 +965,17 @@ function dropSummary(p: Partner): string[] {
 
 /** Условия дропшиппинга партнёра: оплата, что можно в цене заказа, депозит, отправка и МойСклад */
 function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
-  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_enabled: p.deposit_enabled, custom_price_enabled: p.custom_price_enabled, custom_price_mode: p.custom_price_mode, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred, sale_own_enabled: p.sale_own_enabled, deposit_k_high: p.deposit_k_high ? String(p.deposit_k_high) : "", deposit_high_from: p.deposit_high_from ? String(p.deposit_high_from) : "" })
+  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_enabled: p.deposit_enabled, custom_price_enabled: p.custom_price_enabled, custom_price_mode: p.custom_price_mode, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred, sale_own_enabled: p.sale_own_enabled, deposit_k_high: p.deposit_k_high ? String(p.deposit_k_high) : "", deposit_high_from: p.deposit_high_from ? String(p.deposit_high_from) : "", sale_own_promo: p.sale_own_promo ?? "" })
   const [f, setF] = useState(init)
+  const [codes, setCodes] = useState<{ code: string; label: string; active: boolean }[]>([])
+  useEffect(() => { api<{ codes: typeof codes }>("/admin/wholesale/promo-codes").then((d) => setCodes(d.codes)).catch(() => setCodes([])) }, [])
   const [busy, setBusy] = useState(false)
   const dirty = JSON.stringify(f) !== JSON.stringify(init())
   const put = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => setF((cur) => ({ ...cur, [k]: v }))
   const save = async () => {
     setBusy(true)
     try {
-      await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body: { ...f, deposit_k: Number(f.deposit_k.replace(",", ".")) || 0, drop_days: Number(f.drop_days) || 0, drop_limit: f.drop_limit ? Number(f.drop_limit) : null, deposit_k_high: Number(f.deposit_k_high.replace(",", ".")) || null, deposit_high_from: Number(f.deposit_high_from) || null } })
+      await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body: { ...f, deposit_k: Number(f.deposit_k.replace(",", ".")) || 0, drop_days: Number(f.drop_days) || 0, drop_limit: f.drop_limit ? Number(f.drop_limit) : null, deposit_k_high: Number(f.deposit_k_high.replace(",", ".")) || null, deposit_high_from: Number(f.deposit_high_from) || null, sale_own_promo: f.sale_own_promo || null } })
       onSaved(); toast.success("Условия сохранены")
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
@@ -1015,7 +1017,19 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
           </Group>
 
           <Group title="Распродажа в депозит" hint="Для партнёров, которые распродают остатки за депозит на выкуп">
-            <Opt on={f.sale_own_enabled} set={(v) => setF((cur) => ({ ...cur, sale_own_enabled: v, deposit_enabled: v ? true : cur.deposit_enabled }))} title="Включена" hint="В заказе появится выбор «Обычная продажа / Распродажа в депозит». Нам — цена на сайте. Продал не дороже сайта — депозит с суммы × множитель; дороже — разница его заработок, без депозита">
+            <Opt on={f.sale_own_enabled} set={(v) => setF((cur) => ({ ...cur, sale_own_enabled: v, deposit_enabled: v ? true : cur.deposit_enabled }))} title="Включена" hint="В заказе у каждого товара — «Распродажа» или «Обычная» (товары со скидкой на сайте — распродажа по умолчанию). Распродажа: нам — цена на сайте; продал не дороже — депозит с суммы × множитель, дороже — разница его заработок. Обычная: нам — его цена дропа, сверху — заработок">
+              <div>
+                <Label size="small">Цена на сайте — с промокодом</Label>
+                <Select value={f.sale_own_promo || "none"} onValueChange={(v) => put("sale_own_promo")(v === "none" ? "" : v)}>
+                  <Select.Trigger className="mt-1"><Select.Value /></Select.Trigger>
+                  <Select.Content>
+                    <Select.Item value="none">Без промокода (цена на сайте с акциями)</Select.Item>
+                    {codes.map((c) => <Select.Item key={c.code} value={c.code}>{c.label}{c.active ? "" : " · не действует"}</Select.Item>)}
+                    {f.sale_own_promo && !codes.some((c) => c.code === f.sale_own_promo) && <Select.Item value={f.sale_own_promo}>{f.sale_own_promo}</Select.Item>}
+                  </Select.Content>
+                </Select>
+                <Text size="xsmall" className="mt-1 text-ui-fg-subtle">Если партнёр продаёт по нашему промокоду: «нам» по товарам распродажи — цена на сайте минус промокод (по его условиям). Промокод закончился — считаем без него.</Text>
+              </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <div><Label size="small">Депозит: сумма ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => put("deposit_k")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
                 <div><Label size="small">План за месяц, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без плана" value={spaced(f.deposit_high_from)} onChange={(e) => put("deposit_high_from")(e.target.value.replace(/\D/g, ""))} /></div>
@@ -1123,7 +1137,7 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
       </div>
       {cur === "terms" && (
         <div className="flex flex-col gap-4 bg-ui-bg-subtle px-6 py-4">
-          <DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.custom_price_enabled}-${p.custom_price_mode}-${p.deposit_k}-${p.site_no_commission}-${p.sale_own_enabled}-${p.deposit_k_high}-${p.deposit_high_from}`} p={p} onSaved={onChanged} />
+          <DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.custom_price_enabled}-${p.custom_price_mode}-${p.deposit_k}-${p.site_no_commission}-${p.sale_own_enabled}-${p.deposit_k_high}-${p.deposit_high_from}-${p.sale_own_promo}`} p={p} onSaved={onChanged} />
           <Group title="Опт: условия заказа по брендам" hint="Минимум на бренд и пропорции. Шаблоны — во вкладке «Условия» вверху страницы">
             <PartnerTerms p={p} onChanged={onChanged} />
           </Group>

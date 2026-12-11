@@ -5,14 +5,14 @@ import { approvedPartner } from "../../../../../../lib/wholesale/auth"
 import { dropEditable, editDropByPartner } from "../../../../../../lib/wholesale/dropship"
 import { orderWithItems } from "../../../../../../lib/wholesale/orders"
 
-type Body = { items?: { variant_id?: string; qty?: number; sale?: number | null }[] }
+type Body = { items?: { variant_id?: string; qty?: number; sale?: number | null; deposit?: boolean }[] }
 
 const view = (d: NonNullable<Awaited<ReturnType<typeof orderWithItems>>>) => ({
   order: {
     id: d.order.id, number: d.order.number, status: d.order.status, sale_own: Boolean(d.order.sale_own), from_site: d.order.from_site,
     shipping: d.order.shipping, delivery_cost: d.order.delivery_cost, editable: dropEditable(d.order),
   },
-  items: d.items.map((i) => ({ variant_id: i.variant_id, title: i.title, brand: i.brand, size: i.size, image: i.image, handle: i.handle, qty: i.qty, price: i.price, retail_price: i.retail_price })),
+  items: d.items.map((i) => ({ variant_id: i.variant_id, title: i.title, brand: i.brand, size: i.size, image: i.image, handle: i.handle, qty: i.qty, price: i.price, retail_price: i.retail_price, deposit: Boolean(i.deposit) })),
 })
 
 /** Состав дроп-заказа для правки партнёром (ТЗ, п. 9.10) */

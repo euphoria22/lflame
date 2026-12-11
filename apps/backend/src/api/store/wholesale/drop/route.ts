@@ -14,7 +14,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
   const dep = await depositOf(req.scope, p.id)
   const depOn = showDeposit(p, dep.balance, dep.entries.length)
   res.json({
-    terms: { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, sale_own: p.sale_own_enabled, custom: p.custom_price_enabled ? p.custom_price_mode : null, deposit: depOn, deposit_k: depOn && p.sale_own_enabled ? (planDone ? p.deposit_k_high! : p.deposit_k) : 0, site_no_commission: p.site_no_commission },
+    terms: { payment: p.drop_payment, days: p.drop_days, limit: p.drop_limit, cdek: p.drop_cdek, site_deferred: p.drop_site_deferred, sale: p.sale_enabled, sale_own: p.sale_own_enabled, sale_own_promo: p.sale_own_enabled ? p.sale_own_promo ?? null : null, custom: p.custom_price_enabled ? p.custom_price_mode : null, deposit: depOn, deposit_k: depOn && p.sale_own_enabled ? (planDone ? p.deposit_k_high! : p.deposit_k) : 0, site_no_commission: p.site_no_commission },
     deposit: dep.balance,
     debt: await dropDebt(req.scope, p.id),
     // Текущий взаиморасчёт: отправленные заказы, ещё не закрытые взаимозачётом

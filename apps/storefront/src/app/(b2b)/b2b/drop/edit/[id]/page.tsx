@@ -22,5 +22,5 @@ export default async function DropEditPage({ params }: { params: Promise<{ id: s
   if (!drop || !catalog) redirect("/")
   if (!data) notFound()
   const noCommission = data.order.from_site && drop.terms.site_deferred && drop.terms.site_no_commission
-  return <B2bDropEdit data={data} catalog={catalog.items} noCommission={noCommission} />
+  return <B2bDropEdit data={data} catalog={catalog.items} noCommission={noCommission} saleOwn={Boolean(drop.terms.sale_own)} depositK={drop.terms.deposit_k} />
 }
