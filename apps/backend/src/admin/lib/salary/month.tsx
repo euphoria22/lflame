@@ -79,7 +79,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
       </Container>
 
       {error && <Container className="px-6 py-4"><Text className="text-ui-fg-error">{error}</Text></Container>}
-      {!data && !error && <Container className="px-6 py-4"><Text className="text-ui-fg-subtle">Считаю продажи из МойСклада… Первый раз за месяц это может занять минуту.</Text></Container>}
+      {!data && !error && <Container className="px-6 py-4"><Text className="text-ui-fg-subtle">Считаю продажи из МойСклад… Первый раз за месяц это может занять минуту.</Text></Container>}
 
       {data && r && (
         <>
@@ -125,7 +125,7 @@ export function MonthView({ current, settings }: { current: string; settings: Se
             <Container className="divide-y p-0">
               <div className="px-6 py-4">
                 <Heading level="h2">Продажи и котёл</Heading>
-                <Text size="small" className="text-ui-fg-subtle">Из МойСклада по дате отгрузки, минус возвраты по этим продажам. Обновлено {new Date(data.fetched_at).toLocaleString("ru-RU")}.</Text>
+                <Text size="small" className="text-ui-fg-subtle">Из МойСклад по дате отгрузки, минус возвраты по этим продажам. Обновлено {new Date(data.fetched_at).toLocaleString("ru-RU")}.</Text>
               </div>
               <div className="px-6 py-3">
                 {SALE_TYPES.map((t) => <Line key={t} label={`${TYPE_LABEL[t]}: ${rub(data.sales.by_type[t])}${data.sales.returns[t] ? ` (возвраты ${rub(data.sales.returns[t])})` : ""}`} value={rub(r.pot.base[t])} />)}
