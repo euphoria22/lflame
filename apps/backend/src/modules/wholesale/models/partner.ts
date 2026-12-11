@@ -44,6 +44,14 @@ const WholesalePartner = model.define("wholesale_partner", {
   deposit_enabled: model.boolean().default(false),
   /** Пополнение депозита с заказа по распродаже: сумма заказа × этот множитель */
   deposit_k: model.float().default(2),
+  /** План распродажи за месяц, ₽: набрал — множитель депозита за весь месяц deposit_k_high (задним числом). null — без плана */
+  deposit_high_from: model.float().nullable(),
+  deposit_k_high: model.float().nullable(),
+  /**
+   * Распродажа со своей ценой: партнёр указывает цену продажи у каждого товара. Нам — не больше текущей цены на сайте,
+   * всё сверху — заработок партнёра во взаимозачёт. Заказ без заработка пополняет депозит (сумма × множитель), с заработком — нет
+   */
+  sale_own_enabled: model.boolean().default(false),
   /** Можно заказать отправку СДЭК от магазина (без упоминания LAFLAMME) */
   drop_cdek: model.boolean().default(false),
   /** Отправитель в накладной СДЭК (по умолчанию — название партнёра) */

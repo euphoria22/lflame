@@ -15,12 +15,14 @@ import type { OrderItemRow, OrderRow } from "./orders"
  * Доставка СДЭК от магазина: по обычному заказу её платит покупатель вместе с розницей, по заказу с сайта — партнёр.
  * Без комиссии (настройка партнёра для заказов с сайта или отметка в заказе): партнёр должен полную цену покупателя.
  * Распродажа (скидка покупателю от розницы): комиссии партнёру нет, зато его депозит на выкуп пополняется на сумму заказа × множитель.
+ * Распродажа со своей ценой: партнёр сам ставит цену продажи. Нам — не больше текущей цены на сайте, всё сверху — его заработок
+ * во взаимозачёт (как комиссия). Заказ без заработка пополняет депозит (наша сумма × множитель), с заработком — нет (ТЗ, п. 9.10).
  * Возвращённое в расчёт не входит.
  */
 export type OrderMoney = {
   retail: number; drop: number; commission: number; delivery: number
-  /** Распродажа: скидка, % и пополнение депозита партнёра */
-  sale_pct: number | null; deposit: number
+  /** Распродажа: скидка, % и пополнение депозита партнёра; sale_own — распродажа со своей ценой */
+  sale_pct: number | null; deposit: number; sale_own?: boolean
   /** Сколько нам должен заплатить покупатель (обычный заказ) или партнёр (заказ с сайта) */
   due: number
 }
@@ -28,8 +30,21 @@ export type OrderMoney = {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
-export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission" | "custom_deposit">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
+export function orderMoney(o: Pick<OrderRow, "deferred" | "delivery_cost"> & Partial<Pick<OrderRow, "sale_pct" | "deposit_k" | "no_commission" | "custom_deposit" | "sale_own">>, items: Pick<OrderItemRow, "qty" | "returned_qty" | "price" | "retail_price">[]): OrderMoney {
   const sale = o.sale_pct ?? null
+  if (o.sale_own) {
+    // Распродажа со своей ценой: retail_price — цена продажи партнёра, price — наша часть
+    let retail = 0, drop = 0
+    for (const i of items) {
+      const q = i.qty - (i.returned_qty ?? 0)
+      if (q <= 0) continue
+      drop += q * i.price
+      retail += q * Math.max(i.retail_price ?? i.price, i.price)
+    }
+    const delivery = drop > 0 ? o.delivery_cost ?? 0 : 0
+    // Множитель 0 — в заказе был заработок, депозита нет
+    return { retail: r2(retail), drop: r2(drop), commission: r2(retail - drop), delivery, due: r2((o.deferred ? drop : retail) + delivery), sale_pct: null, sale_own: true, deposit: r2(drop * (o.deposit_k ?? 0)) }
+  }
   let retail = 0, drop = 0
   for (const i of items) {
     const q = i.qty - (i.returned_qty ?? 0)
@@ -148,4 +163,44 @@ export async function addDeposit(container: MedusaContainer, partnerId: string, 
 /** История взаимозачётов партнёра */
 export async function settlementsOf(container: MedusaContainer, partnerId: string) {
   return ws(container).listWholesaleSettlements({ partner_id: partnerId }, { take: 200, order: { created_at: "DESC" } })
+}
+
+// ——— План распродажи за месяц ———
+
+/** Начало текущего месяца по Москве */
+export function moscowMonthStart(now = new Date()): Date {
+  const msk = new Date(now.getTime() + 3 * 3_600_000)
+  return new Date(Date.UTC(msk.getUTCFullYear(), msk.getUTCMonth(), 1) - 3 * 3_600_000)
+}
+
+const isSaleOrder = (o: Pick<OrderRow, "sale_pct" | "sale_own">) => o.sale_pct !== null || Boolean(o.sale_own)
+
+/** Продажи по распродаже за месяц (что заплатил покупатель, без возвратов) — отправленные заказы, кроме `skip` */
+export async function saleMonth(container: MedusaContainer, partnerId: string, skip?: string) {
+  const from = moscowMonthStart()
+  const all = (await ws(container).listWholesaleOrders({ partner_id: partnerId, kind: "dropship", status: "shipped" } as never, { take: 5000 })) as unknown as OrderRow[]
+  const orders = all.filter((o) => o.id !== skip && isSaleOrder(o) && o.shipped_at && new Date(o.shipped_at) >= from)
+  const items = orders.length ? ((await ws(container).listWholesaleOrderItems({ order_id: orders.map((o) => o.id) }, { take: 20000 })) as unknown as OrderItemRow[]) : []
+  const rows = orders.map((o) => ({ order: o, money: orderMoney(o, items.filter((i) => i.order_id === o.id)) }))
+  return { rows, total: r2(rows.reduce((a, r) => a + r.money.retail, 0)) }
+}
+
+/**
+ * План распродажи (ТЗ, п. 9.10): партнёр за месяц продал по распродаже на deposit_high_from ₽ и больше — множитель депозита
+ * deposit_k_high за весь месяц. Заказам месяца, уже отправленным с меньшим множителем, депозит доначисляется.
+ * Возвращает множитель для отправляемого заказа. Заказы с заработком (множитель 0) не трогаем.
+ */
+export async function salePlanK(container: MedusaContainer, partner: PartnerRow, order: OrderRow, orderRetail: number, who: string): Promise<number | null> {
+  const k = order.deposit_k
+  const high = partner.deposit_k_high, from = partner.deposit_high_from
+  if (!partner.deposit_enabled || !high || !from || !k || k >= high) return k
+  const month = await saleMonth(container, partner.id, order.id)
+  if (month.total + orderRetail < from) return k
+  for (const { order: o, money } of month.rows) {
+    if (!o.deposit_k || o.deposit_k >= high) continue
+    const add = r2(money.drop * (high - o.deposit_k))
+    if (add > 0) await addDeposit(container, partner.id, { amount: add, kind: "sale", order_id: o.id, note: `План распродажи ${rub(from)} за месяц выполнен: × ${high} вместо × ${o.deposit_k}`, who })
+    await ws(container).updateWholesaleOrders({ id: o.id, deposit_k: high, history: [...(o.history ?? []), { at: new Date().toISOString(), who, text: `План распродажи выполнен: депозит × ${high}` }].slice(-200) as never })
+  }
+  return high
 }

@@ -53,6 +53,8 @@ export const WholesaleOrder = model.define("wholesale_order", {
   imported: model.boolean().default(false),
   sale_pct: model.float().nullable(),
   deposit_k: model.float().nullable(),
+  /** Распродажа со своей ценой (см. partner.sale_own_enabled): price — нам, retail_price — цена продажи партнёра */
+  sale_own: model.boolean().default(false),
   settled_at: model.dateTime().nullable(),
   /** Возвраты: сумма возвращённого товара, ₽; когда партнёру вернули деньги (если заказ был оплачен) */
   returned_total: model.float().default(0),

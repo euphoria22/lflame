@@ -10,7 +10,7 @@ import { activeCampaignInfo, campaignPrices } from "../campaign"
  * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
  * розничная цена и оптовая — для наличных и для перевода. Основа (без цен партнёра) кэшируется на 3 минуты.
  */
-export type BaseVariant = { id: string; size: string; sku: string | null; retail: number; compare_at: number | null; stock: number; ms_id: string | null; ms_type: "variant" | "product"
+export type BaseVariant = { id: string; size: string; sku: string | null; retail: number; compare_at: number | null; stock: number; /** Цена на сайте сейчас (в акцию — цена акции) */ site: number; ms_id: string | null; ms_type: "variant" | "product"
   /** Себестоимость именно этого размера; null — нет (цена «себестоимость + %» требует уточнения) */
   cost: number | null }
 export type BaseProduct = {
@@ -132,6 +132,7 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
           id: v.id, size: v.title, sku: v.sku ?? null, rank: v.variant_rank ?? 0,
           // Акция с ценами партнёров «от обычной цены» — розница до акции
           retail: campRegular.get(v.id) ?? Number(v.prices?.find((p) => p.currency_code === "rub")?.amount ?? 0),
+          site: Number(v.prices?.find((p) => p.currency_code === "rub")?.amount ?? 0),
           compare_at: campRegular.has(v.id) ? null : typeof v.metadata?.compare_at_price === "number" ? v.metadata.compare_at_price : null,
           stock: stock.get(v.id) ?? 0,
           ms_id: msId,
@@ -175,7 +176,7 @@ export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[]
   const sizes = p.variants.map((v) => {
     const w = variantPrice(p, v, partnerId, rules, cfg)
     return {
-      variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer,
+      variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, site: v.site, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer,
       // Цена требует уточнения (нет себестоимости для правила «себестоимость + %»): партнёр видит «Требует уточнения», заказать нельзя
       ask: w.ask,
       ...(drop ? (() => { const d = variantPrice(p, v, partnerId, rules, cfg, "dropship"); return { drop: d.cash, drop_ask: d.ask } })() : {}),

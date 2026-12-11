@@ -74,3 +74,39 @@ describe("своя цена партнёра", () => {
     expect([plain.due, plain.commission]).toEqual([11450, 1100])
   })
 })
+
+import { saleOwnItems } from "../dropship"
+import { moscowMonthStart } from "../settlement"
+
+describe("распродажа со своей ценой", () => {
+  const sites = new Map([["hat", 10500], ["tee", 5000]])
+  const line = (variant_id: string, qty = 1) => ({ variant_id, title: variant_id, qty, price: 9000, retail_price: 12000 })
+  it("продал по цене сайта или дешевле — заработка нет, депозит × множитель от фактической суммы", () => {
+    const r = saleOwnItems([line("hat"), line("tee")], { hat: 10500, tee: 4500 }, sites, 2)
+    expect(r.items.map((i) => [i.price, i.retail_price])).toEqual([[10500, 10500], [4500, 4500]])
+    expect(r.earn).toBe(0)
+    expect(r.deposit_k).toBe(2)
+    const m = orderMoney({ deferred: true, delivery_cost: 0, sale_own: true, deposit_k: r.deposit_k }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    expect(m.due).toBe(15000)
+    expect(m.deposit).toBe(30000)
+    expect(m.commission).toBe(0)
+  })
+  it("продал дороже цены сайта — разница его заработок во взаимозачёт, депозита нет", () => {
+    const r = saleOwnItems([line("hat"), line("tee")], { hat: 12000, tee: 5000 }, sites, 2)
+    expect(r.earn).toBe(1500)
+    expect(r.deposit_k).toBe(0)
+    const site = orderMoney({ deferred: true, delivery_cost: 0, sale_own: true, deposit_k: 0 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    expect(site.due).toBe(15500)
+    expect(site.deposit).toBe(0)
+    const prepay = orderMoney({ deferred: false, delivery_cost: 0, sale_own: true, deposit_k: 0 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    expect(prepay.due).toBe(17000)
+    expect(prepay.commission).toBe(1500)
+  })
+  it("без цены продажи — ошибка", () => {
+    expect(() => saleOwnItems([line("hat")], {}, sites, 2)).toThrow("укажите цену продажи")
+  })
+  it("месяц — по Москве", () => {
+    expect(moscowMonthStart(new Date("2026-12-31T22:00:00Z")).toISOString()).toBe("2026-12-31T21:00:00.000Z")
+    expect(moscowMonthStart(new Date("2026-12-15T10:00:00Z")).toISOString()).toBe("2026-11-30T21:00:00.000Z")
+  })
+})
