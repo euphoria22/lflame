@@ -310,6 +310,8 @@ export type CampaignInfo = {
   id: string; name: string; ends_at: Date | null; settings: CampaignSettings; noPromo: Set<string>
   /** Секретные цены по промокоду: размер → цена; товар → самая низкая цена по промокоду и цена до акции (для постов) */
   promo: Map<string, number>; productPromo: Map<string, { price: number; old: number }>
+  /** Все товары акции (цена на сайте снижена акцией) — для подписи постов «скидка N% по акции «…»» */
+  products: Set<string>
 }
 let activeCache: { at: number; value: CampaignInfo | null } | null = null
 export async function activeCampaignInfo(container: MedusaContainer): Promise<CampaignInfo | null> {
@@ -320,8 +322,10 @@ export async function activeCampaignInfo(container: MedusaContainer): Promise<Ca
     const settings = cleanSettings(c.settings as never)
     const promo = new Map<string, number>()
     const productPromo = new Map<string, { price: number; old: number }>()
-    if (settings.promo_code) {
-      for (const it of await campaigns(container).listSaleCampaignItems({ campaign_id: c.id }, { take: 100000, select: ["variant_id", "product_id", "promo_price", "old_price", "old_compare_at"] })) {
+    const products = new Set<string>()
+    for (const it of await campaigns(container).listSaleCampaignItems({ campaign_id: c.id }, { take: 100000, select: ["variant_id", "product_id", "promo_price", "old_price", "old_compare_at"] })) {
+      products.add(it.product_id)
+      if (settings.promo_code) {
         if (it.promo_price === null || it.promo_price === undefined) continue
         promo.set(it.variant_id, it.promo_price)
         const old = Math.max(it.old_price, it.old_compare_at ?? 0)
@@ -329,7 +333,7 @@ export async function activeCampaignInfo(container: MedusaContainer): Promise<Ca
         if (!cur || it.promo_price < cur.price) productPromo.set(it.product_id, { price: it.promo_price, old })
       }
     }
-    value = { id: c.id, name: c.name, ends_at: c.ends_at ? new Date(c.ends_at) : null, settings, noPromo: new Set(((c.stats as { no_promo?: string[] } | null)?.no_promo) ?? []), promo, productPromo }
+    value = { id: c.id, name: c.name, ends_at: c.ends_at ? new Date(c.ends_at) : null, settings, noPromo: new Set(((c.stats as { no_promo?: string[] } | null)?.no_promo) ?? []), promo, productPromo, products }
   }
   activeCache = { at: Date.now(), value }
   return value
