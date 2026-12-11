@@ -10,6 +10,9 @@ import type { CatalogItem } from "./types"
  * Одно предложение на размер в наличии, размеры одной модели связаны group_id / item_group_id.
  * Предзаказ: в Яндексе available="false" («под заказ»), в Google — preorder с датой или backorder.
  * Строятся из закэшированного каталога; цены и наличие — те же, что на сайте.
+ * Meta (Facebook / Instagram, реклама по каталогу) — тот же каталог, что для Google (все товары в наличии),
+ * ссылки с метками utm и выбранным размером — продажи с рекламы видны в статистике сайта.
+ * Что именно рекламировать, выбирают в Meta наборами товаров (бренд, категория, цена).
  */
 const esc = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;")
@@ -81,8 +84,19 @@ ${out.join("\n")}
 `
 }
 
+const withUtm = (link: string, size: string | null) =>
+  `${link}?${new URLSearchParams({ utm_source: "facebook", utm_medium: "paid", utm_campaign: "catalog", ...(size ? { size } : {}) })}`
+
 export async function googleFeed(): Promise<string> {
-  const items = forSale(await getCatalog())
+  return rssFeed(forSale(await getCatalog()), false)
+}
+
+/** Фид для Meta (Commerce Manager): формат Google, все товары в наличии, ссылки с utm и размером */
+export async function metaFeed(): Promise<string> {
+  return rssFeed(forSale(await getCatalog()), true)
+}
+
+function rssFeed(items: CatalogItem[], ads: boolean): string {
   const out: string[] = []
   for (const i of items) {
     const [main, ...rest] = pictures(i)
@@ -93,7 +107,7 @@ export async function googleFeed(): Promise<string> {
 <g:item_group_id>${groupId(i.handle)}</g:item_group_id>
 <title>${esc(i.title)}</title>
 <description>${esc(describe(i))}</description>
-<link>${esc(url(i))}</link>
+<link>${esc(ads ? withUtm(url(i), o.size) : url(i))}</link>
 <g:image_link>${esc(main)}</g:image_link>${rest.map((p) => `\n<g:additional_image_link>${esc(p)}</g:additional_image_link>`).join("")}
 <g:availability>${o.preorder ? (i.preorder_date ? "preorder" : "backorder") : "in_stock"}</g:availability>${o.preorder && i.preorder_date ? `\n<g:availability_date>${i.preorder_date}T00:00+06:00</g:availability_date>` : ""}
 <g:price>${(sale ? i.compare_at! : i.price).toFixed(2)} RUB</g:price>${sale ? `\n<g:sale_price>${i.price.toFixed(2)} RUB</g:sale_price>` : ""}${i.brand ? `\n<g:brand>${esc(i.brand.name)}</g:brand>` : ""}
