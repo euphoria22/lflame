@@ -19,6 +19,8 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Когда заказ в МС менялся в последний раз (по данным МС): чтобы не перезаписывать свежие правки */
   ms_updated: model.text().nullable(),
   ms_error: model.text().nullable(),
+  /** Когда резерв в МС поставлен или изменён (выгрузка заказа): до следующей сверки остатков эти штуки вычитаются из остатка сайта */
+  ms_reserved_at: model.dateTime().nullable(),
   /** История: [{ at, who, text }] */
   history: model.json().nullable(),
   /** wholesale — оптовая заявка, dropship — заказ покупателя партнёра, отправляем мы */

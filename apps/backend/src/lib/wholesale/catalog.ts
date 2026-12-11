@@ -1,5 +1,6 @@
 import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, getVariantAvailability } from "@medusajs/framework/utils"
+import { heldStock } from "./stock-hold"
 
 import { sortSizes } from "../catalog/sizes"
 import { PriceRule, PricingConfig, Scope, wholesalePrice } from "./pricing"
@@ -112,6 +113,8 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
     const res = await getVariantAvailability(query, { variant_ids: ids.slice(i, i + 1000), sales_channel_id: channel })
     for (const [id, v] of Object.entries(res)) stock.set(id, Math.max(0, v.availability ?? 0))
   }
+  // Заказы партнёров, которых сверка с МС ещё не учла, — уже не в наличии (ТЗ, п. 3.3)
+  for (const [id, q] of await heldStock(container)) if (stock.has(id)) stock.set(id, Math.max(0, stock.get(id)! - q))
   // Закупка из МС — отдельная таблица, наружу не уходит
   const cardRows = (await pg.raw(`select product_id, cost_price, variant_costs from sort_card_data where deleted_at is null`)).rows as { product_id: string; cost_price: number | null; variant_costs: Record<string, number | null> | null }[]
   const costs = new Map<string, number>(cardRows.filter((r) => r.cost_price !== null).map((r) => [r.product_id, Number(r.cost_price)]))

@@ -8,7 +8,9 @@ import { buildCdekOrder, cdekLabelPdf, cdekTrackingUrl } from "../delivery/cdek-
 import { estimateParcel } from "../delivery/parcel"
 import { esc, sendTelegram, sendTelegramFile } from "../notify/telegram"
 import { getShopSettings } from "../settings/shop-settings"
+import { resetWholesaleCatalog } from "./catalog"
 import { PartnerRow, ws } from "./core"
+import { withStockLock } from "./stock-hold"
 import { buildItems, ItemInput, note, OrderRow, orderMessage, orderWithItems, setStatus, totals } from "./orders"
 
 /**
@@ -98,58 +100,64 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     if (!partner.sale_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Распродажа для вас не подключена — напишите менеджеру")
     if (!Number.isFinite(salePct) || salePct <= 0 || salePct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Скидка распродажи — от 1 до 90%")
   }
-  const built = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
-  // Своя цена: партнёр продал по своей цене и указал процент (как считается — задано ему в админке)
-  const custom = body.custom && salePct === null ? body.custom : null
-  let customPct: number | null = null
-  if (custom) {
-    if (!partner.custom_price_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Своя цена для вас не подключена — напишите менеджеру")
-    customPct = Math.round(Number(custom.pct) * 10) / 10
-    if (!Number.isFinite(customPct) || customPct < 0 || customPct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент — от 0 до 90")
-  }
-  const items = salePct !== null
-    // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
-    ? built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
-    : custom
-      ? built.items.map((i) => {
-        const sale = Math.round(Number(custom.prices?.[i.variant_id ?? ""]) * 100) / 100
-        const retail = i.retail_price ?? i.price
-        if (!Number.isFinite(sale) || sale <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: укажите цену продажи`)
-        if (sale > retail * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
-        const price = customDropPrice(partner.custom_price_mode, sale, retail, customPct!)
-        if (price > sale) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи ${rub(sale)} ниже вашей цены ${rub(price)}`)
-        // retail_price — цена, которую заплатил покупатель; price — цена партнёра
-        return { ...i, price, retail_price: sale }
-      })
-      : built.items
-  if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
-  const t = totals(items)
-  const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
-  const fromSite = Boolean(body.from_site) && partner.drop_site_deferred
-  const deferred = isDeferred(partner, fromSite)
-  if (deferred && partner.drop_limit) {
-    const debt = await dropDebt(container, partner.id)
-    if (debt.total + t.total + delivery > partner.drop_limit) {
-      throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Превышен лимит отсрочки ${rub(partner.drop_limit)}: не оплачено ${rub(debt.total)}. Оплатите прошлые заказы или напишите менеджеру`)
+  // Проверка остатка и запись заказа — по очереди с другими заказами (иначе два заказа «видят» одну последнюю штуку)
+  const { order, items } = await withStockLock(container, async () => {
+    const built = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+    // Своя цена: партнёр продал по своей цене и указал процент (как считается — задано ему в админке)
+    const custom = body.custom && salePct === null ? body.custom : null
+    let customPct: number | null = null
+    if (custom) {
+      if (!partner.custom_price_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Своя цена для вас не подключена — напишите менеджеру")
+      customPct = Math.round(Number(custom.pct) * 10) / 10
+      if (!Number.isFinite(customPct) || customPct < 0 || customPct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент — от 0 до 90")
     }
-  }
-  const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
-  const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)
-  const ref = str(body.partner_ref, 60) || null
-  const order = await ws(container).createWholesaleOrders({
-    number: next, partner_id: partner.id, kind: "dropship", status: "new", payment: "cash",
-    comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
-    recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
-    // Заказ с сайта у партнёра «без комиссии» — должен полную цену покупателя
-    no_commission: fromSite && partner.site_no_commission && salePct === null && !custom,
-    custom_pct: customPct, custom_mode: custom ? partner.custom_price_mode : null,
-    // Заработок — на депозит, только если депозит партнёру включён
-    custom_deposit: Boolean(custom?.deposit) && partner.deposit_enabled,
-    // Депозит выключен у партнёра — распродажа его не пополняет (множитель 0)
-    sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_enabled ? partner.deposit_k ?? 2 : 0,
-    history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
+    const items = salePct !== null
+      // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
+      ? built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
+      : custom
+        ? built.items.map((i) => {
+          const sale = Math.round(Number(custom.prices?.[i.variant_id ?? ""]) * 100) / 100
+          const retail = i.retail_price ?? i.price
+          if (!Number.isFinite(sale) || sale <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: укажите цену продажи`)
+          if (sale > retail * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
+          const price = customDropPrice(partner.custom_price_mode, sale, retail, customPct!)
+          if (price > sale) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи ${rub(sale)} ниже вашей цены ${rub(price)}`)
+          // retail_price — цена, которую заплатил покупатель; price — цена партнёра
+          return { ...i, price, retail_price: sale }
+        })
+        : built.items
+    if (!items.length) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Добавьте товары")
+    const t = totals(items)
+    const delivery = shipping === "cdek" ? (await quoteDrop(items, recipient)).amount : 0
+    const fromSite = Boolean(body.from_site) && partner.drop_site_deferred
+    const deferred = isDeferred(partner, fromSite)
+    if (deferred && partner.drop_limit) {
+      const debt = await dropDebt(container, partner.id)
+      if (debt.total + t.total + delivery > partner.drop_limit) {
+        throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Превышен лимит отсрочки ${rub(partner.drop_limit)}: не оплачено ${rub(debt.total)}. Оплатите прошлые заказы или напишите менеджеру`)
+      }
+    }
+    const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    const next = Number((await pg.raw(`select coalesce(max(number), 1000) + 1 as n from wholesale_order`)).rows[0].n)
+    const ref = str(body.partner_ref, 60) || null
+    const order = await ws(container).createWholesaleOrders({
+      number: next, partner_id: partner.id, kind: "dropship", status: "new", payment: "cash",
+      comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
+      recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
+      // Заказ с сайта у партнёра «без комиссии» — должен полную цену покупателя
+      no_commission: fromSite && partner.site_no_commission && salePct === null && !custom,
+      custom_pct: customPct, custom_mode: custom ? partner.custom_price_mode : null,
+      // Заработок — на депозит, только если депозит партнёру включён
+      custom_deposit: Boolean(custom?.deposit) && partner.deposit_enabled,
+      // Депозит выключен у партнёра — распродажа его не пополняет (множитель 0)
+      sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_enabled ? partner.deposit_k ?? 2 : 0,
+      history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
+    })
+    await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
+    return { order, items }
   })
-  await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
+  // Каталог партнёров покажет остаток уже за вычетом этого заказа
+  resetWholesaleCatalog()
   // Избранные партнёры: заказ сразу принят — резерв и заказ в МойСклад без ручной проверки
   let auto: string | null = null
   if (partner.drop_auto) {
