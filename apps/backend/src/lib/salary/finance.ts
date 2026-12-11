@@ -138,14 +138,14 @@ const ORDERS_TTL = 3600_000
 export async function financeSales(c: MedusaContainer, month: string, refresh = false): Promise<{ fetched_at: string; sales: Sales }> {
   const cached = await svc(c).getDoc<{ fetched_at: string; sales: Sales }>(`fsales:${month}`)
   const old = month < addMonths(currentMonth(), -1)
-  if (cached && !refresh && (old || Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL)) return cached
+  if (cached && !refresh && cached.sales.preorder_by && (old || Date.now() - Date.parse(cached.fetched_at) < ORDERS_TTL)) return cached
   const doc = { fetched_at: new Date().toISOString(), sales: await loadMonthSales(c, await loadSettings(c), month, await loadManualCosts(c), "finance") }
   await svc(c).putDoc(`fsales:${month}`, doc)
   return doc
 }
 
-/** Кэш заказов старого формата: без id (ссылок на МС) или без состава неотгруженных заказов — перечитать */
-export const staleOrders = (o: Orders) => o.open.some((x) => !x.id || !x.items)
+/** Кэш заказов старого формата: без id (ссылок на МС), без состава неотгруженных заказов или без «оплачено, не отгружено» — перечитать */
+export const staleOrders = (o: Orders) => o.preorder.prepaid == null || o.open.some((x) => !x.id || !x.items)
 
 export async function monthOrders(c: MedusaContainer, month: string, refresh: boolean): Promise<{ fetched_at: string; orders: Orders }> {
   const cached = await svc(c).getDoc<{ fetched_at: string; orders: Orders }>(`orders:${month}`)
@@ -189,11 +189,10 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
   const settings = await loadSettings(c)
   const m = await loadMonth(c, month)
   // Для финансов — всегда свежие продажи с себестоимостью (зафиксированные при закрытии зарплаты не трогаем)
-  const [sd, od] = await Promise.all([
-    financeSales(c, month, refresh),
-    monthOrders(c, month, refresh).then((x) => ({ ...x, error: null as string | null }))
-      .catch((e: Error) => ({ fetched_at: "", orders: null, error: e.message })),
-  ])
+  // Сначала заказы: по ним запоминаются заказы-предзаказы, а продажи по таким заказам — предзаказы
+  const od = await monthOrders(c, month, refresh).then((x) => ({ ...x, error: null as string | null }))
+    .catch((e: Error) => ({ fetched_at: "", orders: null, error: e.message }))
+  const sd = await financeSales(c, month, refresh)
   const sales = sd.sales
   // Партии с нулевой ценой: при «Обновить» — перепроверить, если проверка старше 6 часов
   const zc = await svc(c).getDoc<ZeroIndex>("zero-cost:index")
@@ -219,8 +218,12 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
       return { name, revenue, own: v.own, partner: v.partner, wholesale: v.wholesale, cost, margin: revenue - cost, margin_pct: pct(revenue - cost, revenue) }
     })
     .sort((a, b) => b.revenue - a.revenue).slice(0, 30)
+  // Сравнение с прошлым месяцем и тем же месяцем год назад — из уже загруженных данных (без МС)
+  const [prev, yearAgo] = await summaryRows(c, [addMonths(month, -1), addMonths(month, -12)])
+  const brief = (r: SummaryRow) => (r.loaded ? { month: r.month, orders: r.orders ?? null, revenue: r.revenue ?? 0, gross: r.gross ?? 0, profit: r.profit ?? 0 } : null)
   return {
     month, fetched_at: sd.fetched_at, salary_closed: !!m.closed,
+    compare: { prev: brief(prev), year_ago: brief(yearAgo) },
     sales: s, orders: od.orders, orders_error: od.error, manual_costs: await loadManualCosts(c),
     pnl: {
       revenue, goods: s.total.revenue, services: s.services, cost: s.total.cost, gross, gross_pct: pct(gross, revenue),
@@ -247,7 +250,7 @@ export async function financeReport(c: MedusaContainer, month: string, refresh =
  */
 export type SummaryRow = {
   month: string; loaded: boolean; expenses: number; closed?: boolean
-  /** Данные устарели (заказы без ссылок на МС) — догрузить кнопкой «Загрузить недостающие» */
+  /** Данные устарели (заказы старого формата, предзаказы по старым правилам) — догрузить кнопкой «Загрузить недостающие» */
   reload?: boolean
   orders?: number; orders_sum?: number; orders_unshipped?: number; preorders?: number
   docs?: number; revenue?: number; cost?: number; gross?: number; gross_pct?: number
@@ -275,7 +278,7 @@ async function summaryRows(c: MedusaContainer, months: string[], collect?: { bra
     const gross = s.total.margin + s.services
     const profit = gross - fot - exp
     out.push({
-      month, loaded: true, closed: !!m.closed, reload: !od || staleOrders(od),
+      month, loaded: true, closed: !!m.closed, reload: !od || staleOrders(od) || !sales.preorder_by,
       orders: od?.total.docs, orders_sum: od?.total.sum, orders_unshipped: od?.total.unshipped, preorders: od?.preorder.docs,
       docs: s.total.docs, revenue, cost: s.total.cost, gross, gross_pct: pct(gross, revenue),
       partner_docs: s.by_type.partner.docs, partner_revenue: s.by_type.partner.revenue, partner_margin: s.by_type.partner.margin,
@@ -347,10 +350,11 @@ export async function financeYear(c: MedusaContainer, year: number) {
 /** Фоновое обновление из МС: текущий и прошлый месяц — каждый час, остальные за год — ночью (job finance-refresh) */
 export async function refreshFinance(c: MedusaContainer, months: string[]) {
   const settings = await loadSettings(c)
+  // Сначала заказы всех месяцев (запоминаются заказы-предзаказы), потом продажи — отгрузка по старому заказу тоже предзаказ
+  for (const month of months) await monthOrders(c, month, true).catch(() => null)
   for (const month of months) {
     await monthSales(c, settings, month, true)
     await financeSales(c, month, true)
-    await monthOrders(c, month, true)
   }
   if (months.length > 2) await zeroCostIndex(c)
 }
@@ -418,7 +422,8 @@ export function yearCsv(y: Awaited<ReturnType<typeof financeYear>>): string {
 
 /**
  * Предзаказы за всё время — по всем загруженным месяцам «Финансов» (с 2020 года):
- * заказы-предзаказы (сумма, отгружено, не отгружено), продажи товаров-предзаказов, товары, неотгруженные предзаказы сейчас.
+ * заказы-предзаказы по месяцу создания (сумма, отгружено, ждут отгрузки, оплачено, но не отгружено),
+ * отгрузки по заказам-предзаказам по месяцу отгрузки (выручка, маржа, товары), что ждёт отгрузки — по месяцам и товарам.
  */
 export async function preorderSummary(c: MedusaContainer) {
   const now = currentMonth()
@@ -443,10 +448,12 @@ export async function preorderSummary(c: MedusaContainer) {
     return [...m.values()].sort((a, b) => b.sum - a.sum)
   }
   const products = new Map<string, Prod>()
+  let stale = 0
   const open = new Map<string, Orders["open"][number] & { month: string }>()
   const rows: {
-    month: string; orders: number | null; orders_sum: number | null; shipped: number | null; unshipped: number | null
-    docs: number; items: number; revenue: number; cost: number; margin_pct: number; share: number
+    month: string; orders: number | null; orders_sum: number | null; shipped: number | null; unshipped: number | null; prepaid: number | null
+    /** Отгрузки по заказам-предзаказам в этом месяце; null — месяц загружен по старым правилам, пересчитается ночью или при открытии */
+    docs: number | null; items: number | null; revenue: number | null; cost: number | null; margin_pct: number | null; share: number | null
     waiting: Waiting[]
   }[] = []
   for (const month of months) {
@@ -455,15 +462,18 @@ export async function preorderSummary(c: MedusaContainer) {
     if (!sales && !od) continue
     // Заказы старого формата (без ссылок на МС или без состава) — перечитываем сразу
     if (od && staleOrders(od)) od = (await monthOrders(c, month, true).catch(() => null))?.orders ?? od
-    const pre = sales?.preorder ?? { docs: 0, items: 0, revenue: 0, cost: 0 }
-    const total = sales ? salesSummary(sales).total.revenue : 0
+    const fresh = !!sales?.preorder_by
+    if (sales && !fresh) stale++
+    const pre = fresh ? sales!.preorder : null
+    const total = fresh ? salesSummary(sales!).total.revenue : 0
     rows.push({
       month, orders: od ? od.preorder.docs : null, orders_sum: od ? od.preorder.sum : null,
-      shipped: od ? od.preorder.shipped : null, unshipped: od ? od.preorder.unshipped : null,
-      docs: pre.docs, items: pre.items, revenue: pre.revenue, cost: pre.cost, margin_pct: pct(pre.revenue - pre.cost, pre.revenue), share: pct(pre.revenue, total),
+      shipped: od ? od.preorder.shipped : null, unshipped: od ? od.preorder.unshipped : null, prepaid: od ? od.preorder.prepaid ?? 0 : null,
+      docs: pre?.docs ?? null, items: pre?.items ?? null, revenue: pre?.revenue ?? null, cost: pre?.cost ?? null,
+      margin_pct: pre ? pct(pre.revenue - pre.cost, pre.revenue) : null, share: pre ? pct(pre.revenue, total) : null,
       waiting: waitingOf(od?.open ?? []),
     })
-    for (const [id, p] of Object.entries(sales?.preorder_products ?? {})) {
+    for (const [id, p] of Object.entries(fresh ? sales!.preorder_products ?? {} : {})) {
       const x = products.get(id) ?? { id, name: p.name, brand: p.brand, qty: 0, revenue: 0, cost: 0 }
       x.qty += p.qty
       x.revenue += p.revenue
@@ -472,12 +482,13 @@ export async function preorderSummary(c: MedusaContainer) {
     }
     for (const o of od?.open ?? []) if (o.preorder) open.set(o.id ?? `${month}:${o.name}`, { ...o, month })
   }
-  const sum = (k: "orders" | "orders_sum" | "shipped" | "unshipped" | "docs" | "items" | "revenue" | "cost") => rows.reduce((a, r) => a + (r[k] ?? 0), 0)
+  const sum = (k: "orders" | "orders_sum" | "shipped" | "unshipped" | "prepaid" | "docs" | "items" | "revenue" | "cost") => rows.reduce((a, r) => a + (r[k] ?? 0), 0)
   const revenue = sum("revenue"), cost = sum("cost")
   return {
     since: rows.length ? rows[rows.length - 1].month : null,
+    stale,
     total: {
-      orders: sum("orders"), orders_sum: sum("orders_sum"), shipped: sum("shipped"), unshipped: sum("unshipped"),
+      orders: sum("orders"), orders_sum: sum("orders_sum"), shipped: sum("shipped"), unshipped: sum("unshipped"), prepaid: sum("prepaid"),
       docs: sum("docs"), items: sum("items"), revenue, cost, margin: revenue - cost, margin_pct: pct(revenue - cost, revenue),
     },
     rows,

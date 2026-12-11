@@ -5,7 +5,7 @@ import MoyskladModuleService from "../../modules/moysklad/service"
 import { BrandMatcher, matchBrand } from "../catalog/brands"
 import { BRAND_MODULE } from "../../modules/brand"
 import { idFromHref } from "../moysklad/types"
-import { preorderProductsFor } from "./preorder-history"
+import { loadPreorderHistory, preorderProductsFor } from "./preorder-history"
 import { emptySales, Sales, SaleType, Settings, typeOfChannel } from "./calc"
 
 /**
@@ -28,7 +28,8 @@ type Position = {
 type Doc = {
   moment?: string
   salesChannel?: { meta: Meta }
-  demand?: { moment?: string; salesChannel?: { meta: Meta } }
+  customerOrder?: { meta: Meta }
+  demand?: { moment?: string; salesChannel?: { meta: Meta }; customerOrder?: { meta: Meta } }
   positions?: { rows?: Position[]; meta?: { size: number; href: string } }
 }
 
@@ -183,6 +184,10 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
   const sales = emptySales()
   sales.cost_source = "report"
   if (pre.approx) sales.preorder_approx = true
+  // Предзаказ в продажах — отгрузка (и возврат) по заказу, который хоть раз был предзаказом (ТЗ, п. 9.1).
+  // Для зарплат не используется; заказы месяца загружаются раньше продаж, чтобы история была полной.
+  const preorderOrders = new Set((await loadPreorderHistory(container))?.orders ?? [])
+  if (fin) sales.preorder_by = "order"
   const noCost: NonNullable<Sales["no_cost_products"]> = {}
   // Возвраты берём и за следующий месяц — себестоимость тоже за оба
   let unitCosts = new Map<string, number>()
@@ -202,6 +207,8 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
     let items = 0
     let docCost = 0
     let hasPreorder = false
+    const orderId = idFromHref(doc.customerOrder?.meta.href ?? doc.demand?.customerOrder?.meta.href ?? "") ?? ""
+    const preorderDoc = fin ? !!orderId && preorderOrders.has(orderId) : false
     for (const p of positions) {
       if (!p.assortment) continue
       if (p.assortment.meta.type === "service") {
@@ -249,7 +256,7 @@ export async function loadMonthSales(container: MedusaContainer, settings: Setti
         rp.revenue += sum
         sales.returned_brands[info.brand] = (sales.returned_brands[info.brand] ?? 0) + sum
       }
-      if (info.preorder) {
+      if (fin ? preorderDoc : info.preorder) {
         hasPreorder = true
         sales.preorder.items += sign * p.quantity
         sales.preorder.revenue += sign * sum
