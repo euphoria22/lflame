@@ -35,6 +35,19 @@ const NAV: [string, string[]][] = [
 ]
 export function useNavFilter() {
   useEffect(() => {
+    // Админка — по-русски (ТЗ, п. 9.8): Medusa хранит язык в cookie и localStorage «lng». Ставим один раз на браузер;
+    // если потом сотрудник выберет другой язык в профиле — его выбор не трогаем
+    try {
+      if (!localStorage.getItem("lf-lang-ru") && localStorage.getItem("lng") !== "ru") {
+        localStorage.setItem("lf-lang-ru", "1")
+        localStorage.setItem("lng", "ru")
+        // Medusa сначала смотрит cookie «lng», потом localStorage
+        document.cookie = "lng=ru; path=/; max-age=31536000; samesite=lax"
+        window.location.reload()
+        return
+      }
+      localStorage.setItem("lf-lang-ru", "1")
+    } catch { /* без хранилища — язык как есть */ }
     loadMe().then((me) => {
       if (me.owner || document.getElementById("lf-nav-filter")) return
       const hide = NAV.filter(([, secs]) => secs.every((s) => !canSee(me, s))).map(([href]) => `nav a[href="${href}"], aside a[href="${href}"]`)

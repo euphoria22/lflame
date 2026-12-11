@@ -478,7 +478,7 @@ const DeliveryPage = () => {
   )
 }
 
-// В меню — вкладка «Доставка и оплата» раздела «Настройки магазина»
+// В меню — вкладка «Доставка и оплата» раздела «Настройки сайта»
 export const config = defineRouteConfig({})
 
 export default DeliveryPage

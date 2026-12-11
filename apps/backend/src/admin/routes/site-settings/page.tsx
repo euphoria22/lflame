@@ -101,6 +101,6 @@ const SettingsPage = () => (
   ]} />
 )
 
-export const config = defineRouteConfig({ label: "Настройки магазина", icon: CogSixTooth, rank: 90 })
+export const config = defineRouteConfig({ label: "Настройки сайта", icon: CogSixTooth, rank: 90 })
 
 export default SettingsPage
