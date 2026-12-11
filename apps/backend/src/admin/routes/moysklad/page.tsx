@@ -95,7 +95,7 @@ const MoyskladPage = () => {
   return (
     <div className="flex flex-col gap-y-3">
       <Container className="divide-y p-0">
-        <div className="flex items-center justify-between px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
           <div>
             <Heading level="h1">МойСклад</Heading>
             <Text size="small" className="text-ui-fg-subtle">
@@ -103,7 +103,7 @@ const MoyskladPage = () => {
               {meta?.schedule_enabled ? "включена (каталог — 30 мин, остатки — 10 мин)" : "выключена"}
             </Text>
           </div>
-          <div className="flex gap-x-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="small" variant="secondary" disabled={busy} onClick={() => start("stock")}>
               Обновить остатки
             </Button>

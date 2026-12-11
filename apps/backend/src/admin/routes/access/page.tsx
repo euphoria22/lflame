@@ -1,5 +1,5 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { Plus, ShieldCheck, Trash } from "@medusajs/icons"
+import { Plus, Trash } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, IconButton, Input, Select, Text, toast } from "@medusajs/ui"
 import { Fragment, useCallback, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
@@ -92,14 +92,14 @@ function Roles({ d, onSaved }: { d: Data; onSaved: (d: Data) => void }) {
           <Button size="small" variant="secondary" onClick={() => setRoles([...roles, { id: `role${Date.now().toString(36)}`, name: "Новая роль", sections: {} }])}><Plus />Роль</Button>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full text-sm sm:min-w-[640px]">
             <thead>
               <tr className="border-b border-ui-border-base text-left text-ui-fg-subtle">
-                <th className="px-5 py-2 font-normal">Раздел</th>
+                <th className="sticky left-0 z-[1] bg-ui-bg-base px-5 py-2 font-normal">Раздел</th>
                 {roles.map((r, i) => (
                   <th key={i} className="px-2 py-2 font-normal">
                     <div className="flex items-center gap-1">
-                      <Input size="small" className="w-32" value={r.name} onChange={(e) => setRoles(roles.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                      <Input size="small" className="w-28 sm:w-32" value={r.name} onChange={(e) => setRoles(roles.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                       <IconButton size="small" variant="transparent" title="Удалить роль" onClick={() => { if (confirm(`Удалить роль «${r.name}»? У людей с ней будет полный доступ.`)) setRoles(roles.filter((_, j) => j !== i)) }}><Trash /></IconButton>
                     </div>
                   </th>
@@ -109,7 +109,7 @@ function Roles({ d, onSaved }: { d: Data; onSaved: (d: Data) => void }) {
             <tbody className="divide-y">
               {d.sections.map((s) => (
                 <tr key={s.id}>
-                  <td className="px-5 py-2"><Text size="small" weight="plus">{s.label}</Text><Text size="xsmall" className="text-ui-fg-muted">{s.hint}</Text></td>
+                  <td className="sticky left-0 z-[1] max-w-[150px] bg-ui-bg-base px-5 py-2 sm:max-w-none"><Text size="small" weight="plus">{s.label}</Text><Text size="xsmall" className="hidden text-ui-fg-muted sm:block">{s.hint}</Text></td>
                   {roles.map((r, i) => {
                     const l = r.sections[s.id] ?? "none"
                     const nextL = LEVEL[(LEVEL.findIndex(([k]) => k === l) + 1) % LEVEL.length][0]
@@ -228,6 +228,7 @@ const AccessPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Сотрудники и права", icon: ShieldCheck, rank: 95 })
+// В меню — вкладка «Права и журнал» раздела «Команда»
+export const config = defineRouteConfig({})
 
 export default AccessPage

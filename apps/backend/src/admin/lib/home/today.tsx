@@ -218,7 +218,7 @@ function Orders({ o }: { o: Exclude<Home["orders"], { error: string }> }) {
 function Shift({ h }: { h: Home }) {
   const line = (list: Home["shift"]["today"]) => list.length ? list.map((p) => `${p.name}${p.partial ? ` (${p.from}–${p.to})` : ""}`).join(", ") : "никого нет в графике"
   return (
-    <Block title="Смена" to="/shifts" toLabel="График">
+    <Block title="Смена" to="/team?tab=shifts" toLabel="График">
       <div className="flex flex-col gap-1 px-5 py-3">
         <Text size="small"><span className="text-ui-fg-subtle">Сегодня:</span> {line(h.shift.today)}{h.shift.today[0] ? <span className="text-ui-fg-muted"> · {h.shift.today[0].from}–{h.shift.today[0].to}</span> : null}</Text>
         <Text size="small"><span className="text-ui-fg-subtle">Завтра:</span> {line(h.shift.tomorrow)}</Text>
@@ -273,7 +273,7 @@ function PlanBlock({ owner }: { owner: boolean }) {
   if (!p) return err ? <BlockError title="План месяца" error={err} /> : null
   const pct = p.plan.amount ? Math.min(100, Math.round((p.plan.actual / p.plan.amount) * 100)) : 0
   return (
-    <Block title="План месяца" to="/salary" toLabel={owner ? "Зарплаты" : "Моя зарплата"} help="Свои продажи (магазин и сайт) с начала месяца — как в «Зарплатах». «В день» — сколько продавать каждый день до конца месяца, чтобы выполнить план.">
+    <Block title="План месяца" to="/team?tab=salary" toLabel={owner ? "Зарплаты" : "Моя зарплата"} help="Свои продажи (магазин и сайт) с начала месяца — как в «Зарплатах». «В день» — сколько продавать каждый день до конца месяца, чтобы выполнить план.">
       <div className="flex flex-col gap-2 px-5 py-3">
         {p.plan.amount > 0 ? (
           <>

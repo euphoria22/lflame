@@ -1,5 +1,4 @@
 import { defineRouteConfig } from "@medusajs/admin-sdk"
-import { ChartPie } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, Input, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
@@ -61,7 +60,7 @@ function Dead({ r }: { r: Report }) {
           <tbody className="divide-y">
             {rows.map((p) => (
               <tr key={p.id}>
-                <td className="max-w-[320px] px-5 py-2"><Name p={p} /></td>
+                <td className="sticky left-0 z-[1] max-w-[220px] bg-ui-bg-base px-5 py-2 sm:max-w-[320px]"><Name p={p} /></td>
                 <td className="px-2 text-xs text-ui-fg-subtle">{sizesLine(p.sizes, "stock")}</td>
                 <td className="px-2 text-right">{p.stock}</td>
                 <td className="px-2 text-right">{p.days ?? "—"}</td>
@@ -102,7 +101,7 @@ function Sell({ r }: { r: Report }) {
           <tbody className="divide-y">
             {rows.slice(0, 300).map((p) => (
               <tr key={p.id}>
-                <td className="max-w-[300px] px-5 py-2"><Name p={p} /></td>
+                <td className="sticky left-0 z-[1] max-w-[220px] bg-ui-bg-base px-5 py-2 sm:max-w-[300px]"><Name p={p} /></td>
                 <td className="px-2 text-right">{p.sold}{p.returned ? <span className="text-xs text-ui-fg-muted"> (возвр. {p.returned})</span> : null}</td>
                 <td className="px-2 text-right">{p.stock}</td>
                 <td className={`px-2 text-right ${stCls(p.sell_through)}`}>{p.sell_through}%</td>
@@ -248,6 +247,7 @@ const ReportsPage = () => {
   )
 }
 
-export const config = defineRouteConfig({ label: "Отчёты по товару", icon: ChartPie, rank: 62 })
+// В меню не показывается: открывается вкладкой «Товары» в «Аналитике»
+export const config = defineRouteConfig({})
 
 export default ReportsPage

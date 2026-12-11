@@ -21,9 +21,20 @@ const FIELDS: { key: Text_; label: string; max: number; rows: number; hint: stri
   { key: "seo_description", label: "SEO-описание", max: 160, rows: 3, hint: "Текст под ссылкой в поиске. Пусто — по шаблону" },
   { key: "outlet_note", label: "Дефект (Outlet)", max: 300, rows: 2, hint: "Что не так с вещью — видно покупателю" },
 ]
-const FLAG_LABEL: Record<Flag, string> = { preorder: "Предзаказ", is_new: "Новинка", pinned: "Закреплён", outlet: "Outlet", no_loyalty: "Без Club", no_discounts: "Без скидок" }
+const FLAG_LABEL: Record<Flag, string> = { preorder: "Предзаказ", is_new: "Новинка", pinned: "Наверху", outlet: "Outlet", no_loyalty: "Без Club", no_discounts: "Без скидок" }
 const WARMTH: [string, string][] = [["", "—"], ["warm", "утеплённая"], ["demi", "демисезон"], ["light", "лёгкая"]]
 const PAGE = 50
+const NO_BRAND = "__none"
+const FLAG_ON: Record<Flag, string> = {
+  preorder: "bg-ui-tag-orange-bg text-ui-tag-orange-text", is_new: "bg-ui-tag-green-bg text-ui-tag-green-text", pinned: "bg-ui-tag-blue-bg text-ui-tag-blue-text",
+  outlet: "bg-ui-tag-red-bg text-ui-tag-red-text", no_loyalty: "bg-ui-tag-purple-bg text-ui-tag-purple-text", no_discounts: "bg-ui-tag-neutral-bg text-ui-tag-neutral-text",
+}
+const SORTS = {
+  new: { label: "Сначала новые", cmp: (a: Row, b: Row) => b.created_at.localeCompare(a.created_at) },
+  old: { label: "Сначала старые", cmp: (a: Row, b: Row) => a.created_at.localeCompare(b.created_at) },
+  title: { label: "По названию", cmp: (a: Row, b: Row) => a.title.localeCompare(b.title, "ru") },
+  brand: { label: "По бренду", cmp: (a: Row, b: Row) => (a.brand ?? "яяя").localeCompare(b.brand ?? "яяя", "ru") || a.title.localeCompare(b.title, "ru") },
+}
 
 type Edit = Partial<Record<Text_ | "warmth", string | null>>
 
@@ -34,7 +45,10 @@ const BulkPage = () => {
   const [q, setQ] = useState("")
   const [brand, setBrand] = useState("")
   const [cat, setCat] = useState("")
-  const [empty, setEmpty] = useState<"" | Text_>("")
+  // Заполненность карточки: без фото, мало фото, нет описания, нет поля…
+  const [card, setCard] = useState("")
+  const [flag, setFlag] = useState("") // "preorder" — включён, "-preorder" — выключен
+  const [sort, setSort] = useState<keyof typeof SORTS>("new")
   const [status, setStatus] = useState("")
   const [page, setPage] = useState(0)
   const [cell, setCell] = useState<{ id: string; key: Text_ } | null>(null)
@@ -46,7 +60,7 @@ const BulkPage = () => {
 
   const load = () => fetch("/admin/bulk", { credentials: "include" }).then((r) => r.json()).then((d) => setRows(d.products)).catch((e) => toast.error(e.message))
   useEffect(() => { load() }, [])
-  useEffect(() => { setPage(0) }, [q, brand, cat, empty, status])
+  useEffect(() => { setPage(0) }, [q, brand, cat, card, status, flag, sort])
 
   const val = (r: Row, k: Text_ | "warmth") => (edits[r.id]?.[k] !== undefined ? edits[r.id][k] ?? "" : (r[k] ?? ""))
   const setVal = (id: string, k: Text_ | "warmth", v: string) => {
@@ -59,10 +73,20 @@ const BulkPage = () => {
   }
   const brands = useMemo(() => [...new Set((rows ?? []).map((r) => r.brand).filter(Boolean) as string[])].sort(), [rows])
   const cats = useMemo(() => [...new Set((rows ?? []).map((r) => r.category).filter(Boolean) as string[])].sort(), [rows])
-  const list = useMemo(() => (rows ?? []).filter((r) =>
-    (!q || `${r.title} ${r.handle}`.toLowerCase().includes(q.toLowerCase()))
-    && (!brand || r.brand === brand) && (!cat || r.category === cat) && (!status || r.status === status)
-    && (!empty || !String(val(r, empty)).trim())), [rows, q, brand, cat, status, empty, edits]) // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    const has = (r: Row, k: Text_) => !!String(val(r, k)).trim()
+    return (rows ?? []).filter((r) =>
+      (!words.length || words.every((w) => `${r.title} ${r.brand ?? ""} ${r.handle}`.toLowerCase().includes(w)))
+      && (!brand || (brand === NO_BRAND ? !r.brand : r.brand === brand)) && (!cat || r.category === cat) && (!status || r.status === status)
+      && (!flag || r.flags[flag.replace("-", "") as Flag] === !flag.startsWith("-"))
+      && (!card
+        || (card === "incomplete" && (!has(r, "description") || r.images <= 2))
+        || (card === "no_photos" && r.images === 0)
+        || (card === "few_photos" && r.images >= 1 && r.images <= 2)
+        || (card.startsWith("no:") && !has(r, card.slice(3) as Text_))))
+      .sort(SORTS[sort].cmp)
+  }, [rows, q, brand, cat, status, card, flag, sort, edits]) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = list.slice(page * PAGE, page * PAGE + PAGE)
   const changed = Object.keys(edits).length
 
@@ -79,6 +103,19 @@ const BulkPage = () => {
       toast.error((e as Error).message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  /** Флажок в строке: сразу сохраняется (как переключатель в карточке товара) */
+  const toggleFlag = async (r: Row, k: Flag) => {
+    const value = !r.flags[k]
+    try {
+      const res = await fetch("/admin/bulk", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes: [], flags: { ids: [r.id], set: { [k]: value } } }) })
+      if (!res.ok) throw new Error((await res.json()).message)
+      setRows((all) => all!.map((x) => (x.id === r.id ? { ...x, flags: { ...x.flags, [k]: value } } : x)))
+      toast.success(`«${FLAG_LABEL[k]}» ${value ? "включено" : "выключено"} — на сайте через минуту`)
+    } catch (e) {
+      toast.error((e as Error).message)
     }
   }
 
@@ -108,30 +145,51 @@ const BulkPage = () => {
   return (
     <div className="flex flex-col gap-3 pb-20">
       <div className="px-1">
-        <Heading level="h1">Массовое редактирование</Heading>
-        <Text size="small" className="text-ui-fg-subtle">Описание, характеристики, SEO и флажки — прямо в таблице. Название, цена, бренд и вес приходят из МойСклад, их меняйте там.</Text>
+        <Heading level="h1">Массовое редактирование товаров</Heading>
+        <Text size="small" className="text-ui-fg-subtle">Описание, характеристики, SEO и флажки сайта (предзаказ, новинка, Outlet…) — прямо в таблице или сразу у выбранных. Нажмите на флажок в строке, чтобы включить или выключить. Название, цена, бренд и вес приходят из МойСклад — их меняйте там.</Text>
       </div>
 
       <Container className="flex flex-wrap items-end gap-2 px-5 py-3">
-        <Input className="w-56" placeholder="Поиск по названию" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="w-full sm:w-56" placeholder="Название, бренд" value={q} onChange={(e) => setQ(e.target.value)} />
         {([["Бренд", brand, setBrand, brands], ["Категория", cat, setCat, cats]] as const).map(([l, v, set, opts]) => (
-          <div key={l} className="w-44">
+          <div key={l} className="w-full sm:w-44">
             <Select size="small" value={v || "all"} onValueChange={(x) => set(x === "all" ? "" : x)}>
               <Select.Trigger><Select.Value placeholder={l} /></Select.Trigger>
-              <Select.Content><Select.Item value="all">{l}: все</Select.Item>{opts.map((o) => <Select.Item key={o} value={o}>{o}</Select.Item>)}</Select.Content>
+              <Select.Content><Select.Item value="all">{l}: все</Select.Item>{l === "Бренд" && <Select.Item value={NO_BRAND}>Без бренда</Select.Item>}{opts.map((o) => <Select.Item key={o} value={o}>{o}</Select.Item>)}</Select.Content>
             </Select>
           </div>
         ))}
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <Select size="small" value={status || "all"} onValueChange={(x) => setStatus(x === "all" ? "" : x)}>
             <Select.Trigger><Select.Value /></Select.Trigger>
             <Select.Content><Select.Item value="all">Все статусы</Select.Item><Select.Item value="published">На сайте</Select.Item><Select.Item value="draft">Скрыт</Select.Item></Select.Content>
           </Select>
         </div>
-        <div className="w-48">
-          <Select size="small" value={empty || "all"} onValueChange={(x) => setEmpty(x === "all" ? "" : (x as Text_))}>
+        <div className="w-full sm:w-52">
+          <Select size="small" value={card || "all"} onValueChange={(x) => setCard(x === "all" ? "" : x)}>
             <Select.Trigger><Select.Value /></Select.Trigger>
-            <Select.Content><Select.Item value="all">Любое заполнение</Select.Item>{FIELDS.map((f) => <Select.Item key={f.key} value={f.key}>Нет поля «{f.label}»</Select.Item>)}</Select.Content>
+            <Select.Content>
+              <Select.Item value="all">Любая карточка</Select.Item>
+              <Select.Item value="incomplete">Нужно дополнить</Select.Item>
+              <Select.Item value="no_photos">Без фото</Select.Item>
+              <Select.Item value="few_photos">Мало фото (1–2)</Select.Item>
+              {FIELDS.map((f) => <Select.Item key={f.key} value={`no:${f.key}`}>Нет поля «{f.label}»</Select.Item>)}
+            </Select.Content>
+          </Select>
+        </div>
+        <div className="w-full sm:w-52">
+          <Select size="small" value={flag || "all"} onValueChange={(x) => setFlag(x === "all" ? "" : x)}>
+            <Select.Trigger><Select.Value /></Select.Trigger>
+            <Select.Content>
+              <Select.Item value="all">Любые флажки</Select.Item>
+              {(Object.keys(FLAG_LABEL) as Flag[]).flatMap((k) => [<Select.Item key={k} value={k}>{FLAG_LABEL[k]}: включён</Select.Item>, <Select.Item key={`-${k}`} value={`-${k}`}>{FLAG_LABEL[k]}: выключен</Select.Item>])}
+            </Select.Content>
+          </Select>
+        </div>
+        <div className="w-full sm:w-44">
+          <Select size="small" value={sort} onValueChange={(x) => setSort(x as keyof typeof SORTS)}>
+            <Select.Trigger><Select.Value /></Select.Trigger>
+            <Select.Content>{Object.entries(SORTS).map(([k, v]) => <Select.Item key={k} value={k}>{v.label}</Select.Item>)}</Select.Content>
           </Select>
         </div>
         <Text size="small" className="pb-1.5 text-ui-fg-muted">{num(list.length)} {plural(list.length, "товар", "товара", "товаров")}</Text>
@@ -167,7 +225,7 @@ const BulkPage = () => {
       )}
 
       <Container className="p-0">
-        <div className="overflow-x-auto">
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[1100px] text-sm">
             <thead>
               <tr className="border-b border-ui-border-base text-left text-xs text-ui-fg-subtle">
@@ -175,7 +233,7 @@ const BulkPage = () => {
                 <th className="px-2 font-normal">Товар</th>
                 {FIELDS.map((f) => <th key={f.key} className="px-2 font-normal">{f.label}</th>)}
                 <th className="px-2 font-normal">Утеплённость</th>
-                <th className="px-3 font-normal">Флажки</th>
+                <th className="px-3 font-normal">Флажки на сайте</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -216,13 +274,65 @@ const BulkPage = () => {
                       {WARMTH.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                     </select>
                   </td>
-                  <td className="w-40 px-3 py-2 align-top">
-                    <div className="flex flex-wrap gap-1">{(Object.keys(FLAG_LABEL) as Flag[]).filter((k) => r.flags[k]).map((k) => <Badge key={k} size="2xsmall" color={k === "outlet" ? "orange" : k === "is_new" ? "green" : "grey"}>{FLAG_LABEL[k]}</Badge>)}</div>
+                  <td className="w-56 px-3 py-2 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {(Object.keys(FLAG_LABEL) as Flag[]).map((k) => (
+                        <button key={k} type="button" title={r.flags[k] ? "Нажмите, чтобы выключить" : "Нажмите, чтобы включить"} onClick={() => toggleFlag(r, k)}
+                          className={`rounded px-1.5 py-0.5 text-[11px] leading-4 ${r.flags[k] ? FLAG_ON[k] : "text-ui-fg-disabled hover:bg-ui-bg-base-hover hover:text-ui-fg-subtle"}`}>{FLAG_LABEL[k]}</button>
+                      ))}
+                      {r.images === 0 ? <Badge size="2xsmall" color="red">без фото</Badge> : r.images <= 2 ? <Badge size="2xsmall" color="grey">фото: {r.images}</Badge> : null}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+        {/* Телефон: карточки вместо широкой таблицы — нажмите на поле, чтобы изменить */}
+        <div className="divide-y sm:hidden">
+          {shown.map((r) => (
+            <div key={r.id} className={`flex flex-col gap-2 px-4 py-3 ${edits[r.id] ? "bg-ui-tag-orange-bg/40" : ""}`}>
+              <div className="flex items-start gap-2">
+                <Checkbox className="mt-1" checked={sel.has(r.id)} onCheckedChange={() => { const s = new Set(sel); s.has(r.id) ? s.delete(r.id) : s.add(r.id); setSel(s) }} />
+                {r.thumbnail ? <img src={r.thumbnail} alt="" className="h-14 w-11 shrink-0 rounded object-cover" /> : <div className="h-14 w-11 shrink-0 rounded bg-ui-bg-component" />}
+                <div className="min-w-0 flex-1">
+                  <Link to={`/products/${r.id}`} className="line-clamp-2 text-sm hover:underline">{r.title}</Link>
+                  <Text size="xsmall" className="truncate text-ui-fg-muted">{r.brand ?? "без бренда"} · {r.category ?? "—"}{r.status !== "published" ? " · скрыт" : ""}</Text>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(Object.keys(FLAG_LABEL) as Flag[]).map((k) => (
+                  <button key={k} type="button" onClick={() => toggleFlag(r, k)} className={`rounded px-2 py-1 text-xs ${r.flags[k] ? FLAG_ON[k] : "border border-ui-border-base text-ui-fg-muted"}`}>{FLAG_LABEL[k]}</button>
+                ))}
+                {r.images === 0 ? <Badge size="2xsmall" color="red">без фото</Badge> : r.images <= 2 ? <Badge size="2xsmall" color="grey">фото: {r.images}</Badge> : null}
+              </div>
+              {FIELDS.map((f) => {
+                const v = String(val(r, f.key))
+                const editing = cell?.id === r.id && cell.key === f.key
+                return (
+                  <div key={f.key}>
+                    <Text size="xsmall" className="text-ui-fg-muted">{f.label}</Text>
+                    {editing ? (
+                      <div>
+                        <Textarea autoFocus rows={f.rows} value={v} onChange={(e) => setVal(r.id, f.key, e.target.value)} onBlur={() => setCell(null)} />
+                        <Text size="xsmall" className={v.length > f.max ? "text-ui-fg-error" : "text-ui-fg-muted"}>{v.length}/{f.max}</Text>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setCell({ id: r.id, key: f.key })} className={`block w-full rounded border border-ui-border-base px-2 py-1.5 text-left text-sm ${edits[r.id]?.[f.key] !== undefined ? "ring-1 ring-ui-tag-orange-border" : ""}`}>
+                        {v ? <span className="line-clamp-3 whitespace-pre-line">{v}</span> : <span className="text-ui-fg-muted">не заполнено</span>}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              <div>
+                <Text size="xsmall" className="text-ui-fg-muted">Утеплённость</Text>
+                <select className="w-full rounded border border-ui-border-base bg-ui-bg-field px-2 py-1.5 text-sm" value={String(val(r, "warmth") ?? "")} onChange={(e) => setVal(r.id, "warmth", e.target.value)}>
+                  {WARMTH.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </div>
+            </div>
+          ))}
         </div>
         {list.length > PAGE && (
           <div className="flex items-center gap-2 border-t border-ui-border-base px-5 py-2">

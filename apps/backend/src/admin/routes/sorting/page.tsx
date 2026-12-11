@@ -167,6 +167,7 @@ function SettingsTab({ data, draft, setDraft, reload, toPreview }: { data: Data;
             <Select.Content>{Object.entries(PROFILE).map(([k, v]) => <Select.Item key={k} value={k}>{v}</Select.Item>)}</Select.Content>
           </Select>
         </Field>
+        <div className="overflow-x-auto">
         <table className="mt-2 text-[13px]">
           <thead><tr><th className={th}>Профиль</th>{KEYS.map((k) => <th key={k} className={th}>{COMP[k]}</th>)}<th className={th}>Сумма</th></tr></thead>
           <tbody>
@@ -182,6 +183,7 @@ function SettingsTab({ data, draft, setDraft, reload, toPreview }: { data: Data;
             })}
           </tbody>
         </table>
+        </div>
       </Section>
 
       <Section title="Компоненты балла">
@@ -199,6 +201,7 @@ function SettingsTab({ data, draft, setDraft, reload, toPreview }: { data: Data;
       </Section>
 
       <Section title="Разведение соседей" hint="Итог = балл × штраф^(сколько похожих соседей выше). Окно — сколько позиций выше смотреть.">
+        <div className="overflow-x-auto">
         <table className="text-[13px]">
           <thead><tr><th className={th}></th><th className={th}>Бренд</th><th className={th}>Цвет</th><th className={th}>Категория</th><th className={th}>Ценовой сегмент</th></tr></thead>
           <tbody>
@@ -208,6 +211,7 @@ function SettingsTab({ data, draft, setDraft, reload, toPreview }: { data: Data;
             ))}
           </tbody>
         </table>
+        </div>
         <Heading level="h3" className="mt-4 text-[13px]">Жёсткие ограничения</Heading>
         <Field label="Бренд: подряд не больше; не больше X из Y подряд идущих"><div className="flex gap-2"><Num value={draft.limits.brand_run} step={1} onChange={(v) => set(["limits", "brand_run"], v)} /><Num value={draft.limits.brand_in_window} step={1} onChange={(v) => set(["limits", "brand_in_window"], v)} /><Num value={draft.limits.brand_window} step={1} onChange={(v) => set(["limits", "brand_window"], v)} /></div></Field>
         <Field label="Цвет: подряд не больше; чёрных не больше X из Y"><div className="flex gap-2"><Num value={draft.limits.color_run} step={1} onChange={(v) => set(["limits", "color_run"], v)} /><Num value={draft.limits.black_in_window} step={1} onChange={(v) => set(["limits", "black_in_window"], v)} /><Num value={draft.limits.black_window} step={1} onChange={(v) => set(["limits", "black_window"], v)} /></div></Field>
@@ -235,6 +239,7 @@ function SettingsTab({ data, draft, setDraft, reload, toPreview }: { data: Data;
       </Section>
 
       <Section title="Матрица сезонности" hint="Сезон = вес категории в сезоне × коэффициент коллекции, от 0.1 до 1. Если у товара указана утеплённость, вместо строки категории берётся строка утеплённости.">
+        <div className="overflow-x-auto">
         <table className="text-[13px]">
           <thead><tr><th className={th}>Категория</th>{SEASONS.map((s) => <th key={s} className={th}>{SEASON[s]}</th>)}</tr></thead>
           <tbody>
@@ -243,6 +248,7 @@ function SettingsTab({ data, draft, setDraft, reload, toPreview }: { data: Data;
             {Object.keys(draft.warmth).map((r) => <tr key={r}><td className="px-2 py-1">{WARMTH[r] ?? r}</td>{SEASONS.map((s) => <td key={s} className="px-2 py-1"><Num value={draft.warmth[r][s]} onChange={(v) => set(["warmth", r, s], v)} /></td>)}</tr>)}
           </tbody>
         </table>
+        </div>
         <Heading level="h3" className="mt-4 text-[13px]">Коэффициент коллекции</Heading>
         <Field label="Текущая (FW26 зимой 2026/27)"><Num value={draft.collection.current} onChange={(v) => set(["collection", "current"], v)} /></Field>
         <Field label="Вне сезона, постоянный ассортимент"><Num value={draft.collection.none} onChange={(v) => set(["collection", "none"], v)} /></Field>

@@ -246,9 +246,9 @@ const People = ({ data, onSaved }: { data: Shifts; onSaved: () => void }) => {
       </div>
       <div className="flex flex-col gap-2 px-6 py-4">
         {list.map((p, i) => (
-          <div key={p.id || i} className="flex items-center gap-2">
-            <Input className="w-48" placeholder="Имя" value={p.name} onChange={(e) => set(i, { name: e.target.value })} />
-            <Input className="w-56" placeholder="@ник в Telegram" value={p.tg ? `@${p.tg.replace(/^@/, "")}` : ""} onChange={(e) => set(i, { tg: e.target.value.replace(/^@/, "") })} />
+          <div key={p.id || i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+            <Input className="w-full sm:w-48" placeholder="Имя" value={p.name} onChange={(e) => set(i, { name: e.target.value })} />
+            <Input className="min-w-0 flex-1 sm:w-56 sm:flex-none" placeholder="@ник в Telegram" value={p.tg ? `@${p.tg.replace(/^@/, "")}` : ""} onChange={(e) => set(i, { tg: e.target.value.replace(/^@/, "") })} />
             <IconButton size="small" variant="transparent" title="Удалить" onClick={() => {
               if (window.confirm(`Удалить «${p.name || "сотрудника"}» из графика? Его отметки в таблице пропадут.`)) setList((l) => l.filter((_, j) => j !== i))
             }}><Trash /></IconButton>

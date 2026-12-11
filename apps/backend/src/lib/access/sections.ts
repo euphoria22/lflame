@@ -14,12 +14,12 @@ export const SECTIONS: Section[] = [
       "/admin/fulfillments", "/admin/payments", "/admin/payment-collections", "/admin/reservations", "/admin/cdek", "/admin/order-shipment", "/admin/tbank"],
   },
   {
-    id: "products", label: "Товары", hint: "карточки, фото, флажки, бренды, продажа на сайте, остатки",
+    id: "products", label: "Товары", hint: "карточки, фото, флажки, бренды, массовое редактирование, остатки",
     prefixes: ["/admin/products", "/admin/product-variants", "/admin/product-categories", "/admin/product-tags", "/admin/product-types", "/admin/product-options",
       "/admin/collections", "/admin/inventory-items", "/admin/uploads", "/admin/site-brands", "/admin/site-products", "/admin/product-flags", "/admin/photo-bg",
       "/admin/restock", "/admin/sort", "/admin/bulk"],
   },
-  { id: "reports", label: "Отчёты по товару", hint: "мёртвый остаток, продаваемость, ABC, размеры", prefixes: ["/admin/reports"] },
+  { id: "reports", label: "Аналитика: товары", hint: "мёртвый остаток, продаваемость, ABC, размеры", prefixes: ["/admin/reports"] },
   {
     id: "customers", label: "Клиенты", hint: "покупатели, карточка клиента, сегменты, лояльность, подарочные карты, рассылка",
     prefixes: ["/admin/customers", "/admin/customer-groups", "/admin/customer-card", "/admin/segments", "/admin/loyalty", "/admin/gift-cards", "/admin/newsletter", "/admin/abandoned"],
@@ -29,9 +29,9 @@ export const SECTIONS: Section[] = [
     prefixes: ["/admin/promotions", "/admin/campaigns", "/admin/price-lists", "/admin/sale-campaigns", "/admin/affiliate"],
   },
   { id: "wholesale", label: "Опт", hint: "партнёры, заявки, дропшиппинг", prefixes: ["/admin/wholesale"] },
-  { id: "merch", label: "Мерчендайзинг", hint: "выкладка, чек-листы, задания", prefixes: ["/admin/merch"] },
-  { id: "shifts", label: "Смены", hint: "график смен, бот", prefixes: ["/admin/shifts"] },
-  { id: "stats", label: "Статистика", hint: "статистика заказов и сайта", prefixes: ["/admin/stats"] },
+  { id: "merch", label: "Шоурум", hint: "план зала, выкладка, задания с фотоотчётом", prefixes: ["/admin/merch"] },
+  { id: "shifts", label: "График смен", hint: "график продавцов, бот смен", prefixes: ["/admin/shifts"] },
+  { id: "stats", label: "Аналитика: продажи и сайт", hint: "заказы сайта, посещаемость, конверсия", prefixes: ["/admin/stats"] },
   { id: "social", label: "Соцсети", hint: "публикации в Telegram и ВКонтакте", prefixes: ["/admin/telegram", "/admin/vk"] },
   { id: "moysklad", label: "МойСклад", hint: "синхронизация, проблемы товаров", prefixes: ["/admin/moysklad"] },
   {

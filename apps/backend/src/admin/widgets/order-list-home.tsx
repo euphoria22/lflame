@@ -1,6 +1,7 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import { useEffect } from "react"
 import { useNavigate } from "react-router-dom"
+import { useNavFilter } from "../lib/tabbed"
 
 /**
  * После входа Medusa открывает «Заказы». Первый раз за сеанс браузера переводим на «Главную» (ТЗ, п. 9.2);
@@ -9,6 +10,7 @@ import { useNavigate } from "react-router-dom"
 const KEY = "home-landed"
 
 const OrderListHome = () => {
+  useNavFilter()
   const navigate = useNavigate()
   useEffect(() => {
     let seen = true
