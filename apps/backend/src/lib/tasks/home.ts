@@ -141,7 +141,9 @@ export async function ownerSales(c: MedusaContainer) {
 
 /** Сайт: посетители и конверсия сегодня и за 7 дней, брошенные корзины за 30 дней */
 export async function ownerSite(c: MedusaContainer) {
-  const today = omskNow().date
+  // Посещаемость считается по Москве (как в «Аналитике»): число и начало дня — московские. Омское число здесь давало
+  // с 21:00 по Москве «сегодня» с завтрашней полуночи — и ноль посетителей
+  const today = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10)
   const dayFrom = new Date(Date.parse(`${today}T00:00:00+03:00`))
   const [day, week, carts] = await Promise.all([
     siteReport(c, dayFrom, new Date()).catch(() => null),

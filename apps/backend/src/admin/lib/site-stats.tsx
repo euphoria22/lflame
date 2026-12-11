@@ -1,4 +1,5 @@
 import { Container, Heading, Text } from "@medusajs/ui"
+import { useState } from "react"
 
 /** Раздел «Посещаемость» на странице «Статистика»: данные из /admin/stats/site */
 type Row = { key: string; visits: number; visitors: number; bounce: number; orders: number; revenue: number; conversion: number }
@@ -12,6 +13,7 @@ export type SiteReport = {
   by_day: { key: string; visits: number; visitors: number; orders: number }[]
   by_hour: number[]
   channels: Row[]; sources: Row[]; campaigns: Row[]; devices: Row[]; os: Row[]; browsers: Row[]; landings: Row[]
+  countries?: Row[]; source_countries?: { source: string; rows: Row[] }[]
   pages: { key: string; views: number; entries: number }[]
   products: { key: string; title: string; views: number; carts: number }[]
   searches: { key: string; count: number }[]
@@ -96,6 +98,34 @@ function Table({ title, note, rows, first }: { title: string; note?: string; row
         </div>
       )}
     </Box>
+  )
+}
+
+const regionNames = (() => { try { return new Intl.DisplayNames(["ru"], { type: "region" }) } catch { return null } })()
+/** «RU» → «🇷🇺 Россия»; «—» — страна не определилась */
+function countryName(code: string) {
+  if (!/^[A-Z]{2}$/.test(code)) return "Не определена"
+  const flag = String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
+  return `${flag} ${regionNames?.of(code) ?? code}`
+}
+
+/** Страны по IP: все визиты или один источник — например, откуда пришёл трафик рекламы Facebook */
+function Countries({ all, bySource }: { all: Row[]; bySource: { source: string; rows: Row[] }[] }) {
+  const [src, setSrc] = useState("")
+  const rows = (src ? bySource.find((s) => s.source === src)?.rows ?? [] : all).map((r) => ({ ...r, key: countryName(r.key) }))
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Text size="small" className="text-ui-fg-subtle">Источник:</Text>
+        <select value={src} onChange={(e) => setSrc(e.target.value)}
+          className="rounded-md border border-ui-border-base bg-ui-bg-field px-2 py-1 text-sm text-ui-fg-base">
+          <option value="">Все источники</option>
+          {bySource.map((s) => <option key={s.source} value={s.source}>{s.source}</option>)}
+        </select>
+      </div>
+      <Table title={src ? `Страны — ${src}` : "Страны"} rows={rows} first="Страна"
+        note="По IP-адресу посетителя (база GeoLite2 от MaxMind); сам адрес не сохраняется. Через VPN страна — та, где сервер VPN" />
+    </div>
   )
 }
 
@@ -214,6 +244,7 @@ export function SiteSection({ data }: { data: SiteReport }) {
       <Daily rows={data.by_day} />
       <Table title="Источники" note="Конкретные сайты и метки utm. Заказ засчитывается источнику, если оформлен в том же визите" rows={data.sources} first="Источник" />
       {data.campaigns.length > 0 && <Table title="Рекламные кампании (utm_campaign)" rows={data.campaigns} first="Кампания" />}
+      {data.countries && <Countries all={data.countries} bySource={data.source_countries ?? []} />}
       <div className="grid gap-3 xl:grid-cols-2">
         <Table title="Устройства" rows={data.devices} first="Устройство" />
         <Hours hours={data.by_hour} />

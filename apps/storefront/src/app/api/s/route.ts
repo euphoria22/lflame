@@ -2,14 +2,16 @@ import { createHash } from "node:crypto"
 
 import { NextRequest, NextResponse } from "next/server"
 
+import { countryOf } from "@/lib/geo"
 import { clientIp, rateLimit } from "@/lib/rate-limit"
 import { storeFetch } from "@/lib/store-api"
 
 /**
  * Статистика посещаемости: события из браузера → сервер магазина. Здесь же — устройство, система и браузер по User-Agent,
- * отсев роботов и номер посетителя без cookie: хеш IP и браузера с секретом, меняется каждые сутки. IP никуда не сохраняется.
+ * отсев роботов и номер посетителя без cookie: хеш IP и браузера с секретом, меняется каждые сутки. Страна — по IP (lib/geo.ts).
+ * IP никуда не сохраняется.
  */
-const BOT = /bot|crawl|spider|slurp|lighthouse|headless|pagespeed|preview|facebookexternalhit|python|curl|wget|phantom|monitor/i
+const BOT = /bot|crawl|spider|slurp|lighthouse|headless|pagespeed|preview|facebookexternalhit|facebot|meta-externalagent|python|curl|wget|phantom|monitor/i
 
 function device(ua: string) {
   if (/iPad|Tablet|Android(?!.*Mobile)/i.test(ua)) return "tablet"
@@ -48,7 +50,7 @@ export async function POST(req: NextRequest) {
     : "h" + createHash("sha256").update(`${process.env.REVALIDATE_SECRET ?? ""}|${day}|${clientIp(req)}|${ua}`).digest("hex").slice(0, 31)
   await storeFetch("/store/site-stats", {
     method: "POST",
-    body: { sid: body.sid, vid, device: device(ua), os: os(ua), browser: browser(ua), start: body.start ?? {}, events: body.events.slice(0, 100) },
+    body: { sid: body.sid, vid, device: device(ua), os: os(ua), browser: browser(ua), country: countryOf(clientIp(req)), start: body.start ?? {}, events: body.events.slice(0, 100) },
   }).catch(() => null)
   return new NextResponse(null, { status: 204 })
 }

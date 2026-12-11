@@ -24,6 +24,10 @@ export type SiteReport = {
   os: Row[]
   browsers: Row[]
   landings: Row[]
+  /** Страны по IP: «—» — не определилась (визиты до 12.12.2026 и адреса без страны) */
+  countries: Row[]
+  /** Страны по каждому из главных источников: откуда, например, пришёл трафик рекламы Facebook */
+  source_countries: { source: string; rows: Row[] }[]
   pages: { key: string; views: number; entries: number }[]
   products: { key: string; title: string; views: number; carts: number }[]
   searches: { key: string; count: number }[]
@@ -31,7 +35,7 @@ export type SiteReport = {
 
 type Session = {
   visitor_id: string; started_at: Date; last_at: Date; source: string; channel: string; utm_campaign: string | null
-  landing: string; device: string; os: string | null; browser: string | null; pageviews: number; product_views: number
+  landing: string; device: string; os: string | null; browser: string | null; country: string | null; pageviews: number; product_views: number
   carts: number; checkout: boolean; order_display_id: number | null
 }
 
@@ -49,7 +53,7 @@ const isBounce = (s: Session) => s.pageviews <= 1 && new Date(s.last_at).getTime
 async function sessions(container: MedusaContainer, from: Date, to: Date): Promise<Session[]> {
   const pg = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   return (await pg.raw(
-    `select visitor_id, started_at, last_at, source, channel, utm_campaign, landing, device, os, browser, pageviews, product_views, carts, checkout, order_display_id
+    `select visitor_id, started_at, last_at, source, channel, utm_campaign, landing, device, os, browser, country, pageviews, product_views, carts, checkout, order_display_id
      from site_session where started_at >= ? and started_at < ? and deleted_at is null`, [from, to]
   )).rows as Session[]
 }
@@ -141,6 +145,8 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
   ])
 
   const prevVisits = prev.length
+  const sources = group(list, (s) => s.source, rev, 30)
+  const country = (s: Session) => s.country ?? "—"
   return {
     summary: {
       visits: list.length,
@@ -169,12 +175,14 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
     by_day: [...byDay.values()].map((d) => ({ key: d.key, visits: d.visits, visitors: d.v.size, orders: d.orders })),
     by_hour: hours,
     channels: group(list, (s) => CHANNEL_LABEL[s.channel as Channel] ?? s.channel, rev),
-    sources: group(list, (s) => s.source, rev, 30),
+    sources,
     campaigns: group(list, (s) => s.utm_campaign, rev),
     devices: group(list, (s) => DEVICE[s.device] ?? s.device, rev),
     os: group(list, (s) => s.os ?? "Другие", rev, 10),
     browsers: group(list, (s) => s.browser ?? "Другие", rev, 10),
     landings: group(list, (s) => s.landing, rev, 15),
+    countries: group(list, country, rev, 30),
+    source_countries: sources.slice(0, 15).map((r) => ({ source: r.key, rows: group(list.filter((s) => s.source === r.key), country, rev, 20) })),
     pages: pages.rows,
     products: products.rows,
     searches: searches.rows,

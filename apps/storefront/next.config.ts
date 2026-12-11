@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   trailingSlash: false,
   skipTrailingSlashRedirect: true,
   poweredByHeader: false,
+  // Страна посетителя для статистики (src/lib/geo.ts): пакет читает свою базу с диска — его не собираем в бандл
+  serverExternalPackages: ["geoip-country"],
   // Номер сборки (BUILD_ID из deploy.sh): открытая вкладка после обновления сайта сама перезагружается,
   // а не падает на файлах, которых в новой сборке уже нет
   deploymentId: process.env.BUILD_ID || undefined,
