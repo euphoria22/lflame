@@ -24,11 +24,14 @@ type Order = {
   payedSum?: number
   state?: { name?: string }
   salesChannel?: { meta: Meta }
-  positions?: { rows?: { quantity: number; shipped?: number; assortment?: { meta: Meta; product?: { meta: Meta } } }[] }
+  positions?: { rows?: { quantity: number; shipped?: number; price?: number; discount?: number; assortment?: { meta: Meta; name?: string; product?: { meta: Meta } } }[] }
 }
 
-export type OpenOrder = { id: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean }
-type Group = { docs: number; sum: number; shipped: number; unshipped: number }
+/** Неотгруженная позиция заказа: id товара МС (у модификации — id товара), сколько штук ещё не отгружено и на какую сумму */
+export type OpenItem = { id: string; name: string; qty: number; sum: number }
+export type OpenOrder = { id: string; name: string; moment: string; channel: string; state: string; sum: number; shipped: number; payed: number; preorder: boolean; items?: OpenItem[] }
+/** prepaid — оплачено, но ещё не отгружено (деньги покупателей, товар ещё не выдан) */
+type Group = { docs: number; sum: number; shipped: number; unshipped: number; prepaid?: number }
 export type Orders = {
   total: Group
   cancelled: { docs: number; sum: number }
@@ -40,7 +43,7 @@ export type Orders = {
 }
 
 const CANCELLED = /отмен|отказ|cancel/i
-const group = (): Group => ({ docs: 0, sum: 0, shipped: 0, unshipped: 0 })
+const group = (): Group => ({ docs: 0, sum: 0, shipped: 0, unshipped: 0, prepaid: 0 })
 
 export async function loadMonthOrders(container: MedusaContainer, settings: Settings, month: string): Promise<Orders> {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
@@ -56,8 +59,9 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
   const out: Orders = { total: group(), cancelled: { docs: 0, sum: 0 }, preorder: group(), by_state: [], by_channel: [], open: [] }
   const states = new Map<string, Orders["by_state"][number]>()
   const chans = new Map<string, Orders["by_channel"][number]>()
-  const addTo = (g: Group, sum: number, shipped: number, unshipped: number) => {
+  const addTo = (g: Group, sum: number, shipped: number, unshipped: number, prepaid = 0) => {
     g.docs++
+    g.prepaid = (g.prepaid ?? 0) + prepaid
     g.sum += sum
     g.shipped += shipped
     g.unshipped += unshipped
@@ -73,6 +77,8 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
       const stateName = o.state?.name ?? "Без статуса"
       const cancelled = CANCELLED.test(stateName)
       const unshipped = cancelled ? 0 : Math.max(0, sum - shipped)
+      const payed = (o.payedSum ?? 0) / 100
+      const prepaid = cancelled ? 0 : Math.max(0, Math.min(payed, sum) - shipped)
       const href = o.salesChannel?.meta.href
       const channel = (href ? channels.get(idFromHref(href) ?? "") : "") || "Без канала"
       const preorder = wasPreorder.has(o.id) || /предзаказ|pre-?order/i.test(stateName) || (o.positions?.rows ?? []).some((p) => {
@@ -85,26 +91,36 @@ export async function loadMonthOrders(container: MedusaContainer, settings: Sett
       if (preorder && !wasPreorder.has(o.id)) seenPreorder.push(o.id)
       let st = states.get(stateName)
       if (!st) states.set(stateName, (st = { name: stateName, cancelled, ...group() }))
-      addTo(st, sum, shipped, unshipped)
+      addTo(st, sum, shipped, unshipped, prepaid)
       if (cancelled) {
         out.cancelled.docs++
         out.cancelled.sum += sum
         continue
       }
-      addTo(out.total, sum, shipped, unshipped)
+      addTo(out.total, sum, shipped, unshipped, prepaid)
       let ch = chans.get(channel)
       if (!ch) chans.set(channel, (ch = { name: channel, type: typeOfChannel(settings, channel === "Без канала" ? "" : channel), ...group() }))
-      addTo(ch, sum, shipped, unshipped)
-      if (preorder) addTo(out.preorder, sum, shipped, unshipped)
+      addTo(ch, sum, shipped, unshipped, prepaid)
+      if (preorder) addTo(out.preorder, sum, shipped, unshipped, prepaid)
       if (unshipped > 0) {
-        out.open.push({ id: o.id, name: o.name, moment: o.moment, channel, state: stateName, sum, shipped, payed: (o.payedSum ?? 0) / 100, preorder })
+        const items: OpenItem[] = []
+        for (const p of o.positions?.rows ?? []) {
+          const left = p.quantity - (p.shipped ?? 0)
+          const a = p.assortment
+          if (left <= 0 || !a) continue
+          const id = (a.meta.type === "variant" ? idFromHref(a.product?.meta.href ?? "") : idFromHref(a.meta.href)) ?? ""
+          if (a.meta.type === "service") continue
+          const unit = ((p.price ?? 0) / 100) * (1 - (p.discount ?? 0) / 100)
+          items.push({ id, name: a.name ?? "Без названия", qty: left, sum: Math.round(unit * left) })
+        }
+        out.open.push({ id: o.id, name: o.name, moment: o.moment, channel, state: stateName, sum, shipped, payed, preorder, items })
       }
     }
     if (offset + 100 >= page.meta.size || !page.rows.length) break
   }
 
   if (seenPreorder.length) await notePreorders(container, month, new Set(), seenPreorder)
-  const r = (g: Group) => { g.sum = Math.round(g.sum); g.shipped = Math.round(g.shipped); g.unshipped = Math.round(g.unshipped) }
+  const r = (g: Group) => { g.prepaid = Math.round(g.prepaid ?? 0); g.sum = Math.round(g.sum); g.shipped = Math.round(g.shipped); g.unshipped = Math.round(g.unshipped) }
   r(out.total)
   r(out.preorder)
   out.cancelled.sum = Math.round(out.cancelled.sum)
