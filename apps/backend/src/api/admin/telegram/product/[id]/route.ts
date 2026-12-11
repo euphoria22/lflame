@@ -24,7 +24,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
 
 /**
  * Фото для постов (Telegram и ВКонтакте): выбранные вручную, по порядку, до 10. Пустой список — все фото в порядке сайта.
- * Хранится в metadata.social_photos; синхронизация с МоимСкладом его не трогает.
+ * Хранится в metadata.social_photos; синхронизация с МойСклад его не трогает.
  */
 export async function POST(req: MedusaRequest<{ photos?: string[] }>, res: MedusaResponse) {
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)

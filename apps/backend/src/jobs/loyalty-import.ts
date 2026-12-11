@@ -4,7 +4,7 @@ import { getLoyaltySettings, importSinceLast } from "../lib/loyalty/engine"
 import { MOYSKLAD_MODULE } from "../modules/moysklad"
 import MoyskladModuleService from "../modules/moysklad/service"
 
-/** Раз в час: продажи и возвраты из МоегоСклада (офлайн-магазин и отгрузки) в журнал лояльности. */
+/** Раз в час: продажи и возвраты из МойСклад (офлайн-магазин и отгрузки) в журнал лояльности. */
 export default async function loyaltyImport(container: MedusaContainer) {
   // Как и синхронизация каталога: работает, только когда включено расписание МС
   if (!container.resolve<MoyskladModuleService>(MOYSKLAD_MODULE).options.scheduleEnabled) return

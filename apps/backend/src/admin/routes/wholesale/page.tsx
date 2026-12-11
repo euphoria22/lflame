@@ -4,7 +4,7 @@ import { Badge, Button, Container, Heading, Input, Label, Select, Text, Textarea
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 /**
- * Опт: заявки партнёров (одобрение → резерв в МоёмСкладе → согласование → оплата → отгрузка),
+ * Опт: заявки партнёров (одобрение → резерв в МойСклад → согласование → оплата → отгрузка),
  * партнёры (проверка анкет, индивидуальные наценки) и общие правила цен.
  */
 type Status = "new" | "approved" | "confirmed" | "paid" | "shipped" | "canceled"
@@ -48,7 +48,7 @@ const NEXT: Partial<Record<Status, { to: Status; label: string }>> = {
 const PAY: Record<Pay, string> = { cash: "Физлицо", transfer: "Юрлицо, перевод" }
 const SCOPE: Record<Scope, string> = { wholesale: "только опт", dropship: "только дроп" }
 const DROP_STATUS: Record<Status, string> = { new: "Новый", approved: "Принят, резерв", confirmed: "Принят, резерв", paid: "Оплачен", shipped: "Отправлен", canceled: "Отменён" }
-/** Себестоимости нет или 0 — нужно уточнить в МоёмСкладе (графа «Себестоимость» в остатках) */
+/** Себестоимости нет или 0 — нужно уточнить в МойСклад (графа «Себестоимость» в остатках) */
 const NoCost = () => <Badge size="2xsmall" color="orange" className="ml-2 align-middle">Требуется уточнение себестоимости</Badge>
 /** Деньги дроп-заказа (как на сервере, lib/wholesale/settlement.ts): розница, цена партнёра, комиссия, кто сколько платит */
 function dropMoney(o: Order, items: Item[]) {
@@ -148,7 +148,7 @@ function Rules({ partnerId }: { partnerId: string | null }) {
       </div>
       <Text size="xsmall" className="text-ui-fg-muted">
         Действует самое точное правило: {partnerId ? "правила партнёра важнее общих; " : ""}«только опт» или «только дроп» важнее общего для обоих; для товаров на предзаказ правило «только предзаказ» важнее остальных; дальше бренд + категория → бренд → категория → все товары. Цена не ниже себестоимости и не выше розницы.
-        Себестоимость — из МоегоСклада, графа «Себестоимость» в остатках. Если её нет, партнёр видит «Требует уточнения» и не может заказать этот товар.
+        Себестоимость — из МойСклад, графа «Себестоимость» в остатках. Если её нет, партнёр видит «Требует уточнения» и не может заказать этот товар.
       </Text>
     </div>
   )
@@ -497,7 +497,7 @@ function ReturnPanel({ order, items, busy, act }: {
             <Button size="small" variant="secondary" disabled={busy || !sum} onClick={() => confirm(`Оформить возврат на ${rub(sum)}?`) && send(false)}>Вернуть выбранное{sum ? ` · ${rub(sum)}` : ""}</Button>
             <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Оформить полный возврат всего заказа?") && send(true)}>Полный возврат</Button>
           </div>
-          <Text size="xsmall" className="text-ui-fg-muted">Сумма возврата уменьшает долг партнёра; если заказ уже оплачен — появится «партнёру вернуть». В МоёмСкладе возврат допишется в комментарий заказа, документ «Возврат покупателя» оформите там.</Text>
+          <Text size="xsmall" className="text-ui-fg-muted">Сумма возврата уменьшает долг партнёра; если заказ уже оплачен — появится «партнёру вернуть». В МойСклад возврат допишется в комментарий заказа, документ «Возврат покупателя» оформите там.</Text>
         </div>
       )}
     </div>
@@ -575,7 +575,7 @@ function OrderView({ id, onChanged, onDeleted }: { id: string; onChanged: () => 
   const save = () => act(() => api(`/admin/wholesale/orders/${id}`, { method: "POST", body: { items: rows.map((r) => ({ id: r.id, variant_id: r.variant_id, qty: r.qty, price: r.id ? r.price : undefined })), manager_note: note } }), "Сохранено")
   const status = (to: Status) => act(() => api(`/admin/wholesale/orders/${id}/status`, { method: "POST", body: { status: to } }), STATUS[to].label)
   const payment = (p: Pay) => act(() => api(`/admin/wholesale/orders/${id}`, { method: "POST", body: { payment: p } }), "Способ оплаты изменён")
-  const ms = (action: "push" | "pull") => act(() => api(`/admin/wholesale/orders/${id}/ms`, { method: "POST", body: { action } }), action === "push" ? "Отправлено в МойСклад" : "Изменения из МоегоСклада забраны")
+  const ms = (action: "push" | "pull") => act(() => api(`/admin/wholesale/orders/${id}/ms`, { method: "POST", body: { action } }), action === "push" ? "Отправлено в МойСклад" : "Изменения из МойСклад забраны")
   const search = async () => setFound((await api<{ items: Found[] }>(`/admin/wholesale/search?q=${encodeURIComponent(q)}&partner_id=${order.partner_id}`)).items)
   const drop = order.kind === "dropship"
   // Дроп: предоплата — принять → оплата → отправка; отсрочка — принять → отправка, оплата потом
@@ -594,14 +594,14 @@ function OrderView({ id, onChanged, onDeleted }: { id: string; onChanged: () => 
         </div>
         <div className="flex flex-wrap gap-2">
           {next && <Button size="small" isLoading={busy} onClick={() => status(next.to)}>{next.label}</Button>}
-          {order.status !== "canceled" && order.status !== "shipped" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Отменить заявку? Резерв в МоёмСкладе снимется.") && status("canceled")}>Отменить</Button>}
+          {order.status !== "canceled" && order.status !== "shipped" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm("Отменить заявку? Резерв в МойСклад снимется.") && status("canceled")}>Отменить</Button>}
           <Button size="small" variant="transparent" disabled={busy} onClick={async () => {
-            if (!confirm(`Удалить ${drop ? "дроп-заказ" : "заявку"} № ${order.number} совсем? ${order.ms_order_id && order.status !== "canceled" ? "Заказ в МоёмСкладе отменится, резерв снимется. " : ""}Отменить удаление нельзя.`)) return
+            if (!confirm(`Удалить ${drop ? "дроп-заказ" : "заявку"} № ${order.number} совсем? ${order.ms_order_id && order.status !== "canceled" ? "Заказ в МойСклад отменится, резерв снимется. " : ""}Отменить удаление нельзя.`)) return
             try { await api(`/admin/wholesale/orders/${id}`, { method: "DELETE" }); toast.success("Заказ удалён"); onDeleted ? onDeleted() : onChanged() } catch (e) { toast.error((e as Error).message) }
           }}>Удалить</Button>
           {order.fake
             ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку «Фейк»? Статус заказа не вернётся — поменяйте его сами, если нужно.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: false } }), "Отметка снята")}>Снять «Фейк»</Button>
-            : order.status !== "canceled" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm(order.status === "shipped" ? "Пометить как фейк? Заказ уже отправлен — отметка об оплате снимется, партнёр будет должен." : "Пометить как фейк (поддельный чек)? Заказ отменится, резерв в МоёмСкладе снимется.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: true } }), "Помечен как фейк")}>Фейк (поддельный чек)</Button>}
+            : order.status !== "canceled" && <Button size="small" variant="danger" disabled={busy} onClick={() => confirm(order.status === "shipped" ? "Пометить как фейк? Заказ уже отправлен — отметка об оплате снимется, партнёр будет должен." : "Пометить как фейк (поддельный чек)? Заказ отменится, резерв в МойСклад снимется.") && act(() => api(`/admin/wholesale/orders/${id}/fake`, { method: "POST", body: { fake: true } }), "Помечен как фейк")}>Фейк (поддельный чек)</Button>}
         </div>
       </div>
       {drop && <DropPanel order={order} items={d.items} partner={partner} label={d.label ?? null} busy={busy} act={act} />}
@@ -805,7 +805,7 @@ function ImportView({ partnerId }: { partnerId: string }) {
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.settled} onChange={(e) => setF({ ...f, settled: e.target.checked })} />Уже рассчитаны — не включать во взаимозачёт</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.refresh} onChange={(e) => setF({ ...f, refresh: e.target.checked })} />Пересчитать уже загруженные — по отгрузкам и возвратам (номер и отметки расчёта останутся)</label>
       <Text size="xsmall" className="text-ui-fg-muted">Состав — по отгрузкам заказа минус возвраты покупателя к ним. Заказ без отгрузок (предзаказ) — по позициям заказа, статус «принят».</Text>
-      <div className="flex items-center gap-3"><Button size="small" variant="secondary" isLoading={busy} onClick={run}>Загрузить из МоегоСклада</Button>{res && <Text size="small">{res}</Text>}</div>
+      <div className="flex items-center gap-3"><Button size="small" variant="secondary" isLoading={busy} onClick={run}>Загрузить из МойСклад</Button>{res && <Text size="small">{res}</Text>}</div>
     </div>
   )
 }
@@ -962,11 +962,11 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
           )}
           {check("deposit_enabled", "Депозит на выкуп: пополняется с заказов по распродаже, партнёр видит его в кабинете. Выключен — не начисляется и не показывается")}
           {f.sale_enabled && f.deposit_enabled && <div className="w-64"><Label size="small">Депозит с распродажи: сумма заказа ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => setF({ ...f, deposit_k: e.target.value.replace(/[^\d.,]/g, "") })} /></div>}
-          {check("drop_auto", "Принимать заказы автоматически: сразу резерв и заказ в МоёмСкладе, без ручной проверки")}
+          {check("drop_auto", "Принимать заказы автоматически: сразу резерв и заказ в МойСклад, без ручной проверки")}
           {check("drop_cdek", "Можно заказать отправку СДЭК от магазина (иначе партнёр прикладывает свою накладную)")}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {f.drop_cdek && <div><Label size="small">Отправитель в накладной СДЭК</Label><Input className="mt-1" placeholder={p.company} value={f.drop_sender} onChange={(e) => setF({ ...f, drop_sender: e.target.value })} /></div>}
-            <div><Label size="small">Канал продаж в МоёмСкладе</Label><Input className="mt-1" placeholder={p.company} value={f.ms_channel} onChange={(e) => setF({ ...f, ms_channel: e.target.value })} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Как в МоёмСкладе (Справочники → Каналы продаж)</Text></div>
+            <div><Label size="small">Канал продаж в МойСклад</Label><Input className="mt-1" placeholder={p.company} value={f.ms_channel} onChange={(e) => setF({ ...f, ms_channel: e.target.value })} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Как в МойСклад (Справочники → Каналы продаж)</Text></div>
           </div>
           <Text size="xsmall" className="text-ui-fg-muted">Цены дропа — в «Индивидуальных ценах» ниже: правило «Только дроп», например «Все товары — скидка от розницы 22%».</Text>
         </>
@@ -1052,8 +1052,8 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
       )}
       {p.dropship && (
         <div className="px-6 py-4">
-          <Heading level="h3">Старые заказы из МоегоСклада</Heading>
-          <Text size="small" className="mb-3 text-ui-fg-subtle">Заказы покупателей с каналом продаж «{p.ms_channel || p.company}» за период — в дроп-заказы, расчёты и статистику. Цена в МС считается розницей покупателя, цена партнёра — по его правилу. Уже загруженные не повторяются; в МоёмСкладе эти заказы сайт не меняет.</Text>
+          <Heading level="h3">Старые заказы из МойСклад</Heading>
+          <Text size="small" className="mb-3 text-ui-fg-subtle">Заказы покупателей с каналом продаж «{p.ms_channel || p.company}» за период — в дроп-заказы, расчёты и статистику. Цена в МС считается розницей покупателя, цена партнёра — по его правилу. Уже загруженные не повторяются; в МойСклад эти заказы сайт не меняет.</Text>
           <ImportView partnerId={p.id} />
         </div>
       )}
@@ -1110,7 +1110,7 @@ function Partners() {
 
 // ——— Общие цены и настройки ———
 
-/** Себестоимость из МоегоСклада — по кнопке сейчас (иначе обновляется ночью вместе с сортировкой) */
+/** Себестоимость из МойСклад — по кнопке сейчас (иначе обновляется ночью вместе с сортировкой) */
 function CostRefresh() {
   const [busy, setBusy] = useState(false)
   const [res, setRes] = useState<string | null>(null)
@@ -1118,13 +1118,13 @@ function CostRefresh() {
     setBusy(true); setRes(null)
     try {
       const r = await api<{ products: number; with_cost: number }>("/admin/wholesale/costs", { method: "POST" })
-      setRes(`Товаров в МоёмСкладе: ${r.products}, с себестоимостью: ${r.with_cost}`)
+      setRes(`Товаров в МойСклад: ${r.products}, с себестоимостью: ${r.with_cost}`)
     } catch (e) { setRes((e as Error).message) } finally { setBusy(false) }
   }
   return (
     <Container className="flex flex-wrap items-center justify-between gap-3 p-6">
       <div>
-        <Heading level="h3">Себестоимость из МоегоСклада</Heading>
+        <Heading level="h3">Себестоимость из МойСклад</Heading>
         <Text size="small" className="text-ui-fg-subtle">Графа «Себестоимость» в остатках. Обновляется каждую ночь; кнопка — обновить сейчас.</Text>
         {res && <Text size="small" className="mt-1">{res}</Text>}
       </div>
@@ -1312,7 +1312,7 @@ const WholesalePage = () => {
       <Container className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
         <div>
           <Heading level="h1">Опт и дропшиппинг</Heading>
-          <Text size="small" className="text-ui-fg-subtle">Кабинет партнёров — b2b.laflamme.ru. Опт: заявка → резерв в МоёмСкладе → согласование → оплата → отгрузка. Дроп: заказ с адресом покупателя → резерв → оплата (или отсрочка) → отправка.</Text>
+          <Text size="small" className="text-ui-fg-subtle">Кабинет партнёров — b2b.laflamme.ru. Опт: заявка → резерв в МойСклад → согласование → оплата → отгрузка. Дроп: заказ с адресом покупателя → резерв → оплата (или отсрочка) → отправка.</Text>
         </div>
         <div className="flex gap-2">
           <Button size="small" variant={tab === "orders" ? "primary" : "secondary"} onClick={() => setTab("orders")}>Заявки</Button>

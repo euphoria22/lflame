@@ -1,7 +1,7 @@
 import { fixLatinLookalikes, slugify } from "./translit"
 
 /**
- * Бренды (ТЗ, п. 2.2). Бренд определяется по полю «Бренд» в МоемСкладе,
+ * Бренды (ТЗ, п. 2.2). Бренд определяется по полю «Бренд» в МойСклад,
  * а если оно пустое — по названию товара. Справочник хранится в модуле brand;
  * BRAND_SEED — стартовое наполнение, собранное по каталогу LAFLAMME (08.11.2026).
  * Новые бренды и написания (aliases) сотрудник добавляет в админке.
@@ -25,7 +25,7 @@ export const BRAND_SEED: BrandSeed[] = [
   { name: "MISBHV", handle: "misbhv" },
   { name: "Diesel" },
   { name: "Stone Island" },
-  // Cactus Jack — отдельный бренд (как в МоёмСкладе), не написание Travis Scott
+  // Cactus Jack — отдельный бренд (как в МойСклад), не написание Travis Scott
   { name: "Travis Scott" },
   { name: "Polo Ralph Lauren" },
   { name: "Lauren Ralph Lauren" },

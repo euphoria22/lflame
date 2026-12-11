@@ -4,7 +4,7 @@ import { OrderStatus, setStatus } from "../../../../../../lib/wholesale/orders"
 
 const ALLOWED: OrderStatus[] = ["new", "approved", "confirmed", "paid", "shipped", "canceled"]
 
-/** Сменить статус: одобрение — резерв в МоёмСкладе, отмена — снять резерв */
+/** Сменить статус: одобрение — резерв в МойСклад, отмена — снять резерв */
 export async function POST(req: MedusaRequest<{ status: OrderStatus }>, res: MedusaResponse) {
   const s = req.body?.status
   if (!s || !ALLOWED.includes(s)) { res.status(400).json({ message: "Неизвестный статус" }); return }

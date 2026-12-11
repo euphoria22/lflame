@@ -60,7 +60,7 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
           <Switch id="lf-preorder" className="mt-0.5 shrink-0" checked={preorder} disabled={busy} onCheckedChange={(v) => save({ preorder: v })} />
           <div className="min-w-0 flex-1">
             <Label htmlFor="lf-preorder" weight="plus">Предзаказ</Label>
-            <Text size="small" className="text-ui-fg-subtle">Товар в пути: продаётся по остатку из МоегоСклада, как обычно. На сайте — пометка «Предзаказ» и кнопка «Оформить предзаказ».</Text>
+            <Text size="small" className="text-ui-fg-subtle">Товар в пути: продаётся по остатку из МойСклад, как обычно. На сайте — пометка «Предзаказ» и кнопка «Оформить предзаказ».</Text>
             {preorder && (
               <div className="mt-3">
                 <Label htmlFor="lf-preorder-date" size="small">Ожидаемая дата поступления</Label>
@@ -86,7 +86,7 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
           <div className="min-w-0 flex-1">
             <Label htmlFor="lf-new" weight="plus">Новинка</Label>
             <Text size="small" className="text-ui-fg-subtle">
-              Товар в разделе «Новинки» и с пометкой New — 45 дней с момента отметки, потом флажок снимается сам, а над списком товаров появится оповещение. Новые поступления из МоегоСклада попадают в новинки сами на 45 дней.
+              Товар в разделе «Новинки» и с пометкой New — 45 дней с момента отметки, потом флажок снимается сам, а над списком товаров появится оповещение. Новые поступления из МойСклад попадают в новинки сами на 45 дней.
               {isNew && newUntil && <b className="font-medium text-ui-fg-base"> Новинка до {newUntil.split("-").reverse().join(".")}.</b>}
             </Text>
           </div>
@@ -95,7 +95,7 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
           <Switch id="lf-outlet" className="mt-0.5 shrink-0" checked={outlet} disabled={busy} onCheckedChange={(v) => save({ outlet: v })} />
           <div className="min-w-0 flex-1">
             <Label htmlFor="lf-outlet" weight="plus">Outlet</Label>
-            <Text size="small" className="text-ui-fg-subtle">Вещь с небольшим дефектом: попадает в раздел Outlet, на сайте — пометка и описание дефекта. Цену со скидкой задайте в МоёмСкладе, как обычно.</Text>
+            <Text size="small" className="text-ui-fg-subtle">Вещь с небольшим дефектом: попадает в раздел Outlet, на сайте — пометка и описание дефекта. Цену со скидкой задайте в МойСклад, как обычно.</Text>
             {outlet && (
               <div className="mt-3">
                 <Label htmlFor="lf-outlet-note" size="small">Что за дефект</Label>
@@ -108,7 +108,7 @@ const ProductFlagsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
         </div>
         <div>
           <Label weight="plus">Утеплённость</Label>
-          <Text size="small" className="mb-2 text-ui-fg-subtle">Для сортировки каталога по сезону — верхняя одежда и обувь. Обычно берётся из поля «Утеплённость» товара в МоёмСкладе; здесь — запасной вариант, если в МС поле пустое. Утеплённая куртка зимой выше демисезонной, даже если обе в разделе «Куртки».</Text>
+          <Text size="small" className="mb-2 text-ui-fg-subtle">Для сортировки каталога по сезону — верхняя одежда и обувь. Обычно берётся из поля «Утеплённость» товара в МойСклад; здесь — запасной вариант, если в МС поле пустое. Утеплённая куртка зимой выше демисезонной, даже если обе в разделе «Куртки».</Text>
           <Select value={warmth || "none"} disabled={busy} onValueChange={(v) => save({ warmth: v === "none" ? null : v })}>
             <Select.Trigger><Select.Value /></Select.Trigger>
             <Select.Content>

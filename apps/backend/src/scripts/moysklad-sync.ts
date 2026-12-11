@@ -2,7 +2,7 @@ import { ExecArgs } from "@medusajs/framework/types"
 import { runMoyskladSync } from "../lib/moysklad/run"
 
 /**
- * Ручной запуск синхронизации с МоимСкладом.
+ * Ручной запуск синхронизации с МойСклад.
  *
  *   npx medusa exec ./src/scripts/moysklad-sync.ts            # изменения с прошлого раза
  *   npx medusa exec ./src/scripts/moysklad-sync.ts full       # весь каталог

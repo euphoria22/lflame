@@ -5,7 +5,7 @@ import { importPartnerOrders } from "../../../../../../lib/wholesale/import"
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
-/** Загрузить старые заказы партнёра из МоегоСклада (по его каналу продаж) за период */
+/** Загрузить старые заказы партнёра из МойСклад (по его каналу продаж) за период */
 export async function POST(req: MedusaRequest<{ from?: string; to?: string; deferred?: boolean; settled?: boolean; refresh?: boolean }>, res: MedusaResponse) {
   const [p] = (await ws(req.scope).listWholesalePartners({ id: (req.params as { id: string }).id })) as unknown as PartnerRow[]
   if (!p) { res.status(404).json({ message: "Партнёр не найден" }); return }

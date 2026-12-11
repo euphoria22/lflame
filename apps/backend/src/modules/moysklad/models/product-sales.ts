@@ -2,7 +2,7 @@ import { model } from "@medusajs/framework/utils"
 
 /**
  * Продажи товара за последние 60 дней — для сортировки «Популярные».
- * store_qty — продажи в МоёмСкладе (розница магазина и отгрузки), site_qty — заказы сайта.
+ * store_qty — продажи в МойСклад (розница магазина и отгрузки), site_qty — заказы сайта.
  * Пересчитывается раз в сутки (job moysklad-sales).
  */
 const MoyskladProductSales = model.define("moysklad_product_sales", {

@@ -4,14 +4,14 @@ import { recomputeScores, refreshCardData } from "../lib/sort/engine"
 import { resetWholesaleCatalog } from "../lib/wholesale/catalog"
 
 /**
- * Ночной пересчёт умной сортировки, 03:00 по Москве (ТЗ сортировки, раздел 7): себестоимость (из остатков) и коллекции из МоегоСклада,
+ * Ночной пересчёт умной сортировки, 03:00 по Москве (ТЗ сортировки, раздел 7): себестоимость (из остатков) и коллекции из МойСклад,
  * события за 30 дней, баллы всех карточек. Упал — сайт работает на вчерашних баллах, в админке видно предупреждение.
  */
 export default async function sortNightlyJob(container: MedusaContainer) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   try {
     const data = await refreshCardData(container)
-    if (data) logger.info(`Сортировка: данные из МоегоСклада — ${JSON.stringify(data)}`)
+    if (data) logger.info(`Сортировка: данные из МойСклад — ${JSON.stringify(data)}`)
     // Новая себестоимость — новые цены партнёров
     resetWholesaleCatalog()
   } catch (e) {

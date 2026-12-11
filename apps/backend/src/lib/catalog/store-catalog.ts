@@ -51,7 +51,7 @@ export type CatalogItem = {
   /** Точный остаток товара и модели, шт. — только внутри сервера (Telegram), из ответа витрине убирается */
   stock_units?: number
   model_units?: number
-  /** Только внутри сервера: товар МоегоСклада, продано за SALES_DAYS дней (сайт и розница, штук) */
+  /** Только внутри сервера: товар МойСклад, продано за SALES_DAYS дней (сайт и розница, штук) */
   external_id?: string | null
   sales_units?: number
   /** Модель без цвета (для разведения цветов одной модели в листинге) */
@@ -247,7 +247,7 @@ async function salesChannelId(container: MedusaContainer): Promise<string> {
 const INITIAL_IMPORT_WINDOW = 24 * 3600 * 1000
 let catalogStartCache: number | null = null
 
-/** Когда на сайте появился первый товар (начало первой загрузки из МоегоСклада). */
+/** Когда на сайте появился первый товар (начало первой загрузки из МойСклад). */
 async function catalogStart(container: MedusaContainer): Promise<number> {
   if (catalogStartCache !== null) return catalogStartCache
   const { data } = await resolveQuery(container).graph({

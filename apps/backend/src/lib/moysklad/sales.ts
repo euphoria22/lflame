@@ -12,7 +12,7 @@ type Position = { quantity: number; assortment?: { meta: { href: string; type: s
 type SaleDoc = { positions?: { rows?: Position[]; meta?: { size: number; href: string } } }
 
 /**
- * Продажи магазина из МоегоСклада за SALES_DAYS дней: розничные чеки (магазин в Омске) и отгрузки.
+ * Продажи магазина из МойСклад за SALES_DAYS дней: розничные чеки (магазин в Омске) и отгрузки.
  * Только чтение. Нет прав на документ — этот источник пропускается, остальные считаются.
  */
 async function storeSales(ms: MoyskladModuleService, log: { warn: (m: string) => void }): Promise<Map<string, number>> {
@@ -45,13 +45,13 @@ async function storeSales(ms: MoyskladModuleService, log: { warn: (m: string) =>
         if (offset + 100 >= page.meta.size || !page.rows.length) break
       }
     } catch (e) {
-      log.warn(`Продажи: «${entity}» из МоегоСклада не прочитаны (${(e as Error).message}) — без них`)
+      log.warn(`Продажи: «${entity}» из МойСклад не прочитаны (${(e as Error).message}) — без них`)
     }
   }
   return qty
 }
 
-/** Заказы сайта за SALES_DAYS дней (без отменённых), по товару МоегоСклада (external_id). */
+/** Заказы сайта за SALES_DAYS дней (без отменённых), по товару МойСклад (external_id). */
 async function siteSales(container: MedusaContainer): Promise<Map<string, number>> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const since = new Date(Date.now() - SALES_DAYS * 86400 * 1000)
@@ -104,14 +104,14 @@ export async function refreshSales(container: MedusaContainer): Promise<{ produc
   return result
 }
 
-/** Продажи по товару МоегоСклада: магазин + сайт (заказ сайта весит вдвое: это прямой сигнал для витрины). */
+/** Продажи по товару МойСклад: магазин + сайт (заказ сайта весит вдвое: это прямой сигнал для витрины). */
 export async function salesByMoyskladId(container: MedusaContainer): Promise<Map<string, number>> {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   const rows = await ms.listMoyskladProductSales({}, { take: 100000 })
   return new Map(rows.map((r) => [r.moysklad_product_id, r.store_qty + 2 * r.site_qty]))
 }
 
-/** Продано штук по товару МоегоСклада: сайт и розница вместе, без весов (orders_30d) */
+/** Продано штук по товару МойСклад: сайт и розница вместе, без весов (orders_30d) */
 export async function salesUnitsByMoyskladId(container: MedusaContainer): Promise<Map<string, number>> {
   const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
   const rows = await ms.listMoyskladProductSales({}, { take: 100000 })

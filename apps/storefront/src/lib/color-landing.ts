@@ -36,7 +36,7 @@ const FEMININE = new Set(["obuv"])
 export function colorTitle(c: ColorLanding, categoryHandle: string, categoryName: string, genderPlural: string): string {
   const fem = FEMININE.has(categoryHandle)
   const gender = fem ? genderPlural.replace(/ие$/, "ая") : genderPlural
-  // Названия групп из МоегоСклада бывают с заглавными внутри («Худи и Свитшоты») — в заголовке всё строчными
+  // Названия групп из МойСклад бывают с заглавными внутри («Худи и Свитшоты») — в заголовке всё строчными
   const cat = categoryName.toLowerCase()
   if (c.phrase) return `${cat.charAt(0).toUpperCase()}${cat.slice(1)} ${c.phrase} ${gender}`
   return `${fem ? c.fem : c.plural} ${cat} ${gender}`

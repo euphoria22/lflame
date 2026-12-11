@@ -17,7 +17,7 @@ const WholesalePartner = model.define("wholesale_partner", {
   status: model.enum(["pending", "approved", "rejected", "blocked"]).default("pending"),
   manager_note: model.text().nullable(),
   approved_at: model.dateTime().nullable(),
-  /** Контрагент в МоёмСкладе (создаётся при первой одобренной заявке) */
+  /** Контрагент в МойСклад (создаётся при первой одобренной заявке) */
   ms_counterparty_id: model.text().nullable(),
   /** Дропшиппинг: партнёр продаёт у себя, мы отправляем его покупателям */
   dropship: model.boolean().default(false),
@@ -48,7 +48,7 @@ const WholesalePartner = model.define("wholesale_partner", {
   drop_cdek: model.boolean().default(false),
   /** Отправитель в накладной СДЭК (по умолчанию — название партнёра) */
   drop_sender: model.text().nullable(),
-  /** Канал продаж в МоёмСкладе для дроп-заказов (по умолчанию — название партнёра) */
+  /** Канал продаж в МойСклад для дроп-заказов (по умолчанию — название партнёра) */
   ms_channel: model.text().nullable(),
   /** Условия заказа по брендам: пусто — шаблон по умолчанию, "none" — без условий, иначе id шаблона */
   terms_template_id: model.text().nullable(),

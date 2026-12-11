@@ -19,7 +19,7 @@ const ProductRestockWidget = ({ data: product }: DetailWidgetProps<AdminProduct>
     <Container className="divide-y p-0">
       <div className="px-6 py-4">
         <Heading level="h2">Ждут поступления</Heading>
-        <Text size="small" className="text-ui-fg-subtle">Покупатели нажали «Сообщить о поступлении». Письмо уйдёт само, когда размер появится в МоёмСкладе.</Text>
+        <Text size="small" className="text-ui-fg-subtle">Покупатели нажали «Сообщить о поступлении». Письмо уйдёт само, когда размер появится в МойСклад.</Text>
       </div>
       <div className="flex flex-col gap-2 px-6 py-4">
         {sizes.map((s) => (

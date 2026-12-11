@@ -177,7 +177,7 @@ export async function onOrderCanceled(c: MedusaContainer, orderId: string): Prom
   await recalcMember(c, e.phone)
 }
 
-/* ---------- Офлайн: документы МоегоСклада ---------- */
+/* ---------- Офлайн: документы МойСклад ---------- */
 
 type MsDoc = {
   id: string; name: string; moment: string; sum: number; updated: string
@@ -304,7 +304,7 @@ async function accountsByPhone(c: MedusaContainer): Promise<Map<string, Set<stri
 
 /**
  * Номер из профиля — действительно этого покупателя (иначе по чужому номеру можно получить чужую скидку).
- * Подтверждён, если: был заказ на сайте с этим номером; или email в МоёмСкладе совпадает с email аккаунта;
+ * Подтверждён, если: был заказ на сайте с этим номером; или email в МойСклад совпадает с email аккаунта;
  * или у покупателя из магазина в МС email не указан и этот номер не указан ни в одном другом аккаунте сайта.
  * Номер в любой записи: 8…, +7…, со скобками и пробелами.
  */

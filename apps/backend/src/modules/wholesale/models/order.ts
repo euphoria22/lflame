@@ -47,7 +47,7 @@ export const WholesaleOrder = model.define("wholesale_order", {
   /** Распродажа: скидка покупателю от розницы, %; множитель депозита на момент заказа */
   /** Без комиссии партнёру: он должен полную цену (ставится по условиям партнёра, можно поменять в заказе) */
   no_commission: model.boolean().default(false),
-  /** Загружен из МоегоСклада (старый заказ): сайт его в МС не меняет и правки оттуда не забирает */
+  /** Загружен из МойСклад (старый заказ): сайт его в МС не меняет и правки оттуда не забирает */
   imported: model.boolean().default(false),
   sale_pct: model.float().nullable(),
   deposit_k: model.float().nullable(),

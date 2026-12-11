@@ -127,7 +127,7 @@ export async function eventSums(container: MedusaContainer, now = new Date(), da
   }
 }
 
-// ——— Данные из МоегоСклада: закупка и коллекция ———
+// ——— Данные из МойСклад: закупка и коллекция ———
 
 const collectionAttr = () => process.env.MOYSKLAD_ATTR_COLLECTION?.trim() || "Коллекция"
 const warmthAttr = () => process.env.MOYSKLAD_ATTR_WARMTH?.trim() || "Утеплённость"
@@ -236,7 +236,7 @@ export function buildCards(items: CatalogItem[], extra: CardExtra, events: Event
     const ev = events.byProduct.get(i.id)
     return {
       id: i.id, category: i.category?.handle ?? null, brand: i.brand?.handle ?? null,
-      row: matrixRow(i.category?.handle ?? null, i.title), // Утеплённость: из поля товара в МоёмСкладе; не заполнено — из карточки товара в админке
+      row: matrixRow(i.category?.handle ?? null, i.title), // Утеплённость: из поля товара в МойСклад; не заполнено — из карточки товара в админке
       warmth: ((extra.warmth.get(i.id) ?? i.warmth) as Warmth | null) ?? null, collection,
       // Стартовый ассортимент пришёл одной загрузкой: дата приёмки неизвестна — новизны нет. Флажок «Новинка» — как только что принятый
       age_days: i.new_manual ? 0 : i.initial_import ? null : Math.max(0, (now.getTime() - Date.parse(i.created_at)) / DAY),

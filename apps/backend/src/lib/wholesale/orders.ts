@@ -10,7 +10,7 @@ import { addDeposit, orderMoney } from "./settlement"
 import { assertBrandTerms } from "./terms"
 
 /**
- * Оптовые заявки: партнёр собирает корзину → заявка (Telegram + админка) → одобрение и резерв в МоёмСкладе →
+ * Оптовые заявки: партнёр собирает корзину → заявка (Telegram + админка) → одобрение и резерв в МойСклад →
  * финальная правка → оплата → отгрузка. Править можно в админке и в МС: изменения расходятся в обе стороны.
  */
 export type OrderStatus = "new" | "approved" | "confirmed" | "paid" | "shipped" | "canceled"
@@ -127,7 +127,7 @@ export async function buildItems(container: MedusaContainer, partnerId: string, 
     const { p, v } = hit
     // Скрытое от партнёра в кабинете не заказать; менеджер в админке (checkStock = false) добавить может
     if (checkStock && isHidden(p, hidden)) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title} больше недоступен для заказа — обновите страницу`)
-    // Только то, что есть на остатке в МоёмСкладе (предзаказ без остатка тоже нельзя)
+    // Только то, что есть на остатке в МойСклад (предзаказ без остатка тоже нельзя)
     if (checkStock && v.stock < qty) {
       throw new MedusaError(MedusaError.Types.INVALID_DATA, `${p.title}, ${v.size}: в наличии ${v.stock} шт.`)
     }
@@ -409,7 +409,7 @@ export const isPaid = (o: OrderRow) => (o.kind === "dropship" ? Boolean(o.paid_a
 /**
  * Возврат: частичный (выбранные позиции и количество) или полный (всё, что ещё не вернули).
  * Сумма возврата уменьшает долг партнёра; если заказ уже оплачен — партнёру надо вернуть деньги (отметка «Деньги вернули»).
- * В МоёмСкладе возврат дописывается в комментарий заказа; документ «Возврат покупателя» оформляется там, как обычно.
+ * В МойСклад возврат дописывается в комментарий заказа; документ «Возврат покупателя» оформляется там, как обычно.
  */
 export async function makeReturn(container: MedusaContainer, id: string, who: string, input: { items?: { id: string; qty: number }[]; full?: boolean; reason?: string | null }) {
   const cur = await orderWithItems(container, id)
@@ -476,7 +476,7 @@ export async function cancelByPartner(container: MedusaContainer, partner: Partn
 
 /**
  * Удалить заказ (по ошибке, тестовый, дубль). Заказ во взаимозачёте не удаляется.
- * Резерв в МоёмСкладе снимается (заказ там отменяется), депозит, начисленный за заказ, откатывается.
+ * Резерв в МойСклад снимается (заказ там отменяется), депозит, начисленный за заказ, откатывается.
  */
 export async function deleteOrder(container: MedusaContainer, id: string, who: string) {
   const cur = await orderWithItems(container, id)

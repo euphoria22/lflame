@@ -25,7 +25,7 @@ export function SizeChips({ item, compact = false }: { item: B2bItem; compact?: 
     <div className={`flex flex-wrap ${compact ? "gap-1" : "gap-1.5"}`}>
       {item.sizes.map((s) => {
         const inCart = cart.qty(s.variant_id)
-        // Только то, что есть на остатке в МоёмСкладе (предзаказ без остатка не берём)
+        // Только то, что есть на остатке в МойСклад (предзаказ без остатка не берём)
         const can = s.stock > inCart && !s.ask
         return (
           <button key={s.variant_id} type="button" disabled={!can} onClick={() => cart.add(lineOf(item, s))}
