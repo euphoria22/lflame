@@ -1,11 +1,17 @@
 import { authenticate, configureStoreSearch, defineMiddlewares, validateAndTransformBody } from "@medusajs/framework/http"
 import { MoyskladSyncBodySchema } from "./admin/moysklad/validators"
 import { adminLoginGuard } from "../lib/admin/login-guard"
+import { accessGuard } from "../lib/access/guard"
 
 // The product index declares filterable `status` and `sales_channel_ids`, so
 // the route narrows it to published products in the key's sales channels.
 export default defineMiddlewares({
   routes: [
+    {
+      // Права сотрудников и журнал действий (ТЗ, п. 9.3)
+      matcher: "/admin*",
+      middlewares: [accessGuard],
+    },
     {
       // Вход в админку: лимит попыток с одного адреса и сообщение в Telegram о каждом входе
       method: ["POST"],

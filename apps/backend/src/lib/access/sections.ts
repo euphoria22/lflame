@@ -1,0 +1,101 @@
+/**
+ * Разделы прав админки (ТЗ, п. 9.3). Раздел — набор адресов API: смотреть (GET) и менять (всё остальное).
+ * Адрес относится к разделу с самым длинным подходящим префиксом.
+ */
+
+export type Level = "none" | "view" | "edit"
+
+export type Section = { id: string; label: string; hint: string; prefixes: string[] }
+
+export const SECTIONS: Section[] = [
+  {
+    id: "orders", label: "Заказы", hint: "заказы сайта, отправления, возвраты, оплаты, СДЭК",
+    prefixes: ["/admin/orders", "/admin/returns", "/admin/exchanges", "/admin/claims", "/admin/draft-orders", "/admin/order-edits", "/admin/order-changes",
+      "/admin/fulfillments", "/admin/payments", "/admin/payment-collections", "/admin/reservations", "/admin/cdek", "/admin/order-shipment", "/admin/tbank"],
+  },
+  {
+    id: "products", label: "Товары", hint: "карточки, фото, флажки, бренды, продажа на сайте, остатки",
+    prefixes: ["/admin/products", "/admin/product-variants", "/admin/product-categories", "/admin/product-tags", "/admin/product-types", "/admin/product-options",
+      "/admin/collections", "/admin/inventory-items", "/admin/uploads", "/admin/site-brands", "/admin/site-products", "/admin/product-flags", "/admin/photo-bg",
+      "/admin/restock", "/admin/sort", "/admin/bulk"],
+  },
+  { id: "reports", label: "Отчёты по товару", hint: "мёртвый остаток, продаваемость, ABC, размеры", prefixes: ["/admin/reports"] },
+  {
+    id: "customers", label: "Клиенты", hint: "покупатели, карточка клиента, сегменты, лояльность, подарочные карты, рассылка",
+    prefixes: ["/admin/customers", "/admin/customer-groups", "/admin/customer-card", "/admin/segments", "/admin/loyalty", "/admin/gift-cards", "/admin/newsletter", "/admin/abandoned"],
+  },
+  {
+    id: "promo", label: "Акции и цены", hint: "промокоды, акции, прайс-листы, партнёрская программа",
+    prefixes: ["/admin/promotions", "/admin/campaigns", "/admin/price-lists", "/admin/sale-campaigns", "/admin/affiliate"],
+  },
+  { id: "wholesale", label: "Опт", hint: "партнёры, заявки, дропшиппинг", prefixes: ["/admin/wholesale"] },
+  { id: "merch", label: "Мерчендайзинг", hint: "выкладка, чек-листы, задания", prefixes: ["/admin/merch"] },
+  { id: "shifts", label: "Смены", hint: "график смен, бот", prefixes: ["/admin/shifts"] },
+  { id: "stats", label: "Статистика", hint: "статистика заказов и сайта", prefixes: ["/admin/stats"] },
+  { id: "social", label: "Соцсети", hint: "публикации в Telegram и ВКонтакте", prefixes: ["/admin/telegram", "/admin/vk"] },
+  { id: "moysklad", label: "МойСклад", hint: "синхронизация, проблемы товаров", prefixes: ["/admin/moysklad"] },
+  {
+    id: "settings", label: "Настройки", hint: "магазин, доставка, оплата, налоги, сотрудники, настройки сайта",
+    prefixes: ["/admin/stores", "/admin/regions", "/admin/shipping-options", "/admin/shipping-profiles", "/admin/shipping-option-types", "/admin/stock-locations",
+      "/admin/fulfillment-sets", "/admin/fulfillment-providers", "/admin/tax-rates", "/admin/tax-regions", "/admin/tax-providers", "/admin/sales-channels",
+      "/admin/api-keys", "/admin/users", "/admin/invites", "/admin/site-settings", "/admin/shop-settings", "/admin/return-reasons", "/admin/refund-reasons",
+      "/admin/price-preferences", "/admin/currencies", "/admin/notices", "/admin/workflows-executions"],
+  },
+]
+
+/**
+ * Всегда можно: «Главная», «Зарплаты» (там свои права), свой профиль, уведомления; и смотреть справочники,
+ * без которых не открываются страницы заказов и товаров (регионы, склады, способы доставки, валюты…).
+ */
+const ALWAYS = ["/admin/home", "/admin/salary", "/admin/users/me", "/admin/notifications", "/admin/feature-flags", "/admin/views", "/admin/locales", "/admin/access/me"]
+const READ_ALWAYS = ["/admin/stores", "/admin/regions", "/admin/shipping-options", "/admin/shipping-profiles", "/admin/shipping-option-types", "/admin/stock-locations",
+  "/admin/fulfillment-sets", "/admin/fulfillment-providers", "/admin/sales-channels", "/admin/currencies", "/admin/price-preferences", "/admin/return-reasons",
+  "/admin/refund-reasons", "/admin/tax-regions", "/admin/product-categories", "/admin/product-tags", "/admin/product-types", "/admin/collections", "/admin/users", "/admin/notices"]
+
+const starts = (path: string, p: string) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}?`)
+const longest = (path: string, list: string[]) => list.filter((p) => starts(path, p)).sort((a, b) => b.length - a.length)[0]
+
+export function sectionOf(path: string): Section | null {
+  let best: { s: Section; len: number } | null = null
+  for (const s of SECTIONS) {
+    const p = longest(path, s.prefixes)
+    if (p && (!best || p.length > best.len)) best = { s, len: p.length }
+  }
+  return best?.s ?? null
+}
+
+export type Role = { id: string; name: string; sections: Record<string, Level> }
+
+/** Нужен ли доступ, и какой: null — можно всем */
+export function need(method: string, path: string): { section: Section; level: Level } | null {
+  if (longest(path, ALWAYS)) return null
+  const read = method === "GET" || method === "HEAD" || method === "OPTIONS"
+  if (read && longest(path, READ_ALWAYS)) return null
+  const section = sectionOf(path)
+  if (!section) return null
+  return { section, level: read ? "view" : "edit" }
+}
+
+export function allowed(role: Role, method: string, path: string): { ok: true } | { ok: false; section: Section; level: Level } {
+  const n = need(method, path)
+  if (!n) return { ok: true }
+  const have = role.sections[n.section.id] ?? "none"
+  const ok = have === "edit" || (have === "view" && n.level === "view")
+  return ok ? { ok: true } : { ok: false, section: n.section, level: n.level }
+}
+
+/** Готовые роли — владелец меняет их в «Сотрудниках и правах» */
+export const PRESETS: Role[] = [
+  {
+    id: "seller", name: "Продавец",
+    sections: { orders: "edit", products: "view", reports: "none", customers: "view", promo: "none", wholesale: "none", merch: "edit", shifts: "view", stats: "none", social: "none", moysklad: "none", settings: "none" },
+  },
+  {
+    id: "backoffice", name: "Бэк-офис",
+    sections: { orders: "edit", products: "edit", reports: "view", customers: "edit", promo: "view", wholesale: "edit", merch: "view", shifts: "view", stats: "view", social: "edit", moysklad: "edit", settings: "none" },
+  },
+  {
+    id: "photo", name: "Фотограф",
+    sections: { orders: "none", products: "edit", reports: "none", customers: "none", promo: "none", wholesale: "none", merch: "view", shifts: "view", stats: "none", social: "edit", moysklad: "view", settings: "none" },
+  },
+]
