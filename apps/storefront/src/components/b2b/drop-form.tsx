@@ -144,6 +144,8 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, saleOwn =
   // Распродажа со своей ценой: продал дороже сайта — заработок во взаимозачёт и без депозита; иначе депозит с суммы
   const soDeposit = so && ownEarn <= 0 ? goods * depositK : 0
   const hasPrice = sale || saleOwn || Boolean(customMode)
+  // Выбранный режим цены — для карточек в блоке «Цена»
+  const mode = so ? "so" : own ? "own" : salePct !== null || custom ? "sale" : "normal"
   const ship = shipping === "cdek" ? quote?.amount ?? 0 : 0
   const deferred = !prepay || (siteDeferred && fromSite)
   // Первый шаг «Откуда заказ» — если партнёру включены заказы с сайта
@@ -276,8 +278,12 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, saleOwn =
           </div>
           {shipping === "own" ? (
             <div className="mt-4">
-              <p className="text-[13px] text-muted">Оформите отправку в своём кабинете службы доставки и приложите накладную (PDF, JPG или PNG). Можно и позже — в списке заказов.</p>
-              <div className="mt-3"><FileDrop title="Накладная" hint="PDF, JPG или PNG до 5 МБ" file={file} onFile={setFile} /></div>
+              <p className="text-[13px] text-muted">Оформите отправку в своём кабинете службы доставки и приложите накладную. Можно и позже — в списке заказов.</p>
+              <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950">
+                <b className="font-medium">СДЭК: только штрихкод формата A6 в PDF.</b> Накладную в другом формате или размере мы не сможем распечатать — заказ не уйдёт.
+              </div>
+              <div className="mt-3"><FileDrop title="Накладная" hint="СДЭК — штрихкод A6, PDF · другие службы — PDF, JPG или PNG · до 5 МБ" file={file} onFile={setFile} /></div>
+              {file && !/\.pdf$/i.test(file.name) && <p className="mt-2 text-[12px] text-sale">Это не PDF. Для СДЭК нужен штрихкод A6 в PDF — иначе отправить не получится.</p>}
             </div>
           ) : (
             <div className="mt-4 space-y-3">
@@ -323,19 +329,40 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, saleOwn =
 
         {hasPrice && (
           <Section n={4 + off} title="Цена">
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => { pick({}); setCustom("") }} className={choice(salePct === null && !own && !so, true)}>Обычная</button>
-              {customMode && <button type="button" onClick={() => { pick({ own: true }); setCustom("") }} className={choice(own, true)}>Своя цена</button>}
-              {saleOwn && <button type="button" onClick={() => { pick({ so: true }); setCustom("") }} className={choice(so, true)}>Распродажа — своя цена</button>}
-              {sale && SALE_STEPS.map((p) => <button key={p} type="button" onClick={() => { pick({ pct: p }); setCustom("") }} className={choice(salePct === p && !custom && !own && !so, true)}>Распродажа −{p}%</button>)}
-              {sale && (
-                <span className="flex items-center gap-1 text-[12px]">
-                  <input value={custom} onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, "").slice(0, 2); setCustom(v); pick({ pct: Number(v) > 0 ? Number(v) : null }) }} placeholder="своя" inputMode="numeric" className={`h-8 w-16 rounded-full border px-3 text-center outline-none ${custom ? "border-foreground" : "border-line"}`} />%
-                </span>
-              )}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {([
+                ["normal", "Обычная", "Покупатель платит розницу, ваша комиссия — во взаимозачёт", true],
+                ["own", "Своя цена", "Вы продали по своей цене и указываете свой процент", Boolean(customMode)],
+                ["so", "Распродажа — своя цена", "Цена продажи ваша, нам — не больше цены на сайте", saleOwn],
+                ["sale", "Распродажа со скидкой", "Скидка покупателю от розницы: 10–30% или своя", sale],
+              ] as const).filter((x) => x[3]).map(([m, t, d]) => {
+                const on = mode === m
+                return (
+                  <button key={m} type="button" onClick={() => { setCustom(""); pick(m === "own" ? { own: true } : m === "so" ? { so: true } : m === "sale" ? { pct: salePct ?? SALE_STEPS[0] } : {}) }}
+                    className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-colors ${on ? "border-foreground bg-black/[0.03]" : "border-line hover:border-foreground/40"}`}>
+                    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${on ? "border-foreground" : "border-line"}`}>{on && <span className="h-2 w-2 rounded-full bg-foreground" />}</span>
+                    <span><span className="block text-[14px]">{t}</span><span className="block text-[12px] text-muted">{d}</span></span>
+                  </button>
+                )
+              })}
             </div>
+            {mode === "sale" && (
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <span className="text-[13px] text-muted">Скидка</span>
+                <div className="inline-flex overflow-hidden rounded-full border border-line">
+                  {SALE_STEPS.map((p) => {
+                    const on = salePct === p && !custom
+                    return <button key={p} type="button" onClick={() => { setCustom(""); pick({ pct: p }) }} className={`border-r border-line px-3.5 py-1.5 font-mono text-[13px] last:border-r-0 ${on ? "bg-foreground text-background" : "hover:bg-black/5"}`}>{p}%</button>
+                  })}
+                </div>
+                <label className="flex items-center gap-1.5 text-[13px] text-muted">
+                  другая
+                  <input value={custom} onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, "").slice(0, 2); setCustom(v); if (Number(v) > 0) pick({ pct: Number(v) }) }} placeholder="—" inputMode="numeric" className={`h-8 w-14 rounded-full border px-2 text-center font-mono text-foreground outline-none ${custom ? "border-foreground" : "border-line"}`} />%
+                </label>
+              </div>
+            )}
             {so ? (
-              <p className="mt-2 text-[12px] text-muted">Цену продажи укажите у каждого товара выше — по ней платит покупатель. Нам — не больше цены на сайте. Продали дороже — разница ваш заработок во взаимозачёт, депозит по такому заказу не начисляется. Без заработка — комиссии нет{depositK ? `, депозит на выкуп пополнится на сумму заказа × ${depositK} после отправки` : ""}.</p>
+              <p className="mt-3 text-[12px] text-muted">Цену продажи укажите у каждого товара выше — по ней платит покупатель. Нам — не больше цены на сайте. Продали дороже — разница ваш заработок во взаимозачёт, депозит по такому заказу не начисляется. Без заработка — комиссии нет{depositK ? `, депозит на выкуп пополнится на сумму заказа × ${depositK} после отправки` : ""}.</p>
             ) : own ? (
               <div className="mt-3 space-y-2">
                 <label className="flex items-center gap-2 text-[13px]">
@@ -351,7 +378,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, saleOwn =
                 <p className="text-[12px] text-muted">Цену продажи укажите у каждого товара выше — по ней платит покупатель. {customMode === "discount" ? "Ваша цена — наша розница минус процент, всё сверху — ваш заработок." : "Ваш заработок — процент от цены продажи."}</p>
               </div>
             ) : (
-              <p className="mt-2 text-[12px] text-muted">{salePct === null ? "Покупатель платит розницу, ваша комиссия — во взаимозачёт." : `Покупатель получает скидку ${salePct}% от розницы. Комиссии нет${depositK ? `, но после отправки ваш депозит на выкуп пополнится на сумму заказа × ${depositK}` : ""}.`}</p>
+              <p className="mt-3 text-[12px] text-muted">{salePct === null ? "Покупатель платит розницу, ваша комиссия — во взаимозачёт." : `Покупатель получает скидку ${salePct}% от розницы. Комиссии нет${depositK ? `, но после отправки ваш депозит на выкуп пополнится на сумму заказа × ${depositK}` : ""}.`}</p>
             )}
           </Section>
         )}
