@@ -2,6 +2,7 @@ import { ArrowUpRightMini, PencilSquare, SquareTwoStack, XMark } from "@medusajs
 import { Badge, Button, Checkbox, IconButton, Input, Label, Select, Text, Textarea, toast } from "@medusajs/ui"
 import { ReactNode, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
+import { ReconHomeBlock } from "../recon"
 import { Home, HomeOrder, Person, Plan, StockData, Task } from "./types"
 import { ago, api, Block, BlockError, dayMonth, isErr, num, plural, rub, stamp, store } from "./ui"
 
@@ -405,6 +406,7 @@ export function TodayView({ h, reload }: { h: Home; reload: Reload }) {
           {isErr(h.wholesale) ? <BlockError title="Опт" error={h.wholesale.error} /> : <Wholesale w={h.wholesale} />}
           {isErr(h.restock) ? <BlockError title="Ждут поступления" error={h.restock.error} /> : <Restock r={h.restock} site={h.site_url} />}
           {isErr(h.reviews) ? null : <Reviews r={h.reviews} />}
+          <ReconHomeBlock Block={Block} />
         </div>
       </div>
     </div>

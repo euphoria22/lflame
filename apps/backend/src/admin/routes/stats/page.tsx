@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react"
 
 import { FinanceView } from "../../lib/salary/finance"
 import { SiteReport, SiteSection } from "../../lib/site-stats"
+import { ReconPage } from "../../lib/recon"
 import { Tabbed } from "../../lib/tabbed"
 import ReportsPage from "../reports/page"
 
@@ -218,6 +219,7 @@ const AnalyticsPage = () => (
     { id: "sales", label: "Продажи и сайт", page: StatsPage, section: "stats" },
     { id: "products", label: "Товары", page: ReportsPage, section: "reports" },
     { id: "finance", label: "Финансы", page: Finance, owner: true },
+    { id: "recon", label: "Сверка МС", page: ReconPage, section: "recon" },
   ]} />
 )
 
