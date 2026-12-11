@@ -236,20 +236,22 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, saleOwn =
           {lines.length > 0 && (
             <div className="mt-4 divide-y divide-line border-y border-line">
               {lines.map((l) => (
-                <div key={l.variant_id} className="flex items-center gap-3 py-2.5">
+                <div key={l.variant_id} className="flex flex-wrap items-center gap-3 py-2.5 sm:flex-nowrap">
                   <div className="h-14 w-10 shrink-0 overflow-hidden rounded bg-[#f2f2f2]">{l.image && <B2bImg src={l.image} sizes="40px" />}</div>
                   <div className="min-w-0 flex-1 text-[13px]">
                     <p className="font-mono text-[11px] uppercase text-muted">{l.brand}</p>
                     <p className="line-clamp-1">{l.title}</p>
                     <p className="font-mono text-[11px] text-muted">размер {l.size} · {`в наличии ${l.stock}`}</p>
                   </div>
+                  {/* На телефоне количество и цена — отдельной строкой под названием */}
+                  <div className="flex w-full items-center justify-between gap-3 pl-[52px] sm:w-auto sm:pl-0">
                   <div className="flex items-center rounded-full border border-line font-mono text-[13px]">
                     <button type="button" onClick={() => setQty(l.variant_id, l.qty - 1)} className="h-8 w-8" aria-label="Меньше">−</button>
                     <span className="w-6 text-center">{l.qty}</span>
                     <button type="button" disabled={l.qty >= l.stock} onClick={() => setQty(l.variant_id, l.qty + 1)} className="h-8 w-8 disabled:opacity-30" aria-label="Больше">+</button>
                   </div>
                   {own || so ? (
-                    <label className="flex w-28 flex-col items-end text-[11px] text-muted">
+                    <label className="flex w-32 flex-col items-end text-[11px] text-muted sm:w-28">
                       цена продажи
                       <input value={ownPrices[l.variant_id] ?? String(defaultSale(l))} onChange={(e) => setOwnPrices({ ...ownPrices, [l.variant_id]: e.target.value.replace(/[^\d]/g, "").slice(0, 7) })} inputMode="numeric" className="mt-0.5 h-8 w-full rounded-full border border-line px-3 text-right font-mono text-[13px] text-foreground outline-none focus:border-foreground" />
                       {so && <span className="mt-0.5 whitespace-nowrap">на сайте {rub(l.site)}{salePriceOf(l) > l.site ? <span className="text-foreground"> · +{rub(l.qty * (salePriceOf(l) - l.site))}</span> : null}</span>}
@@ -257,6 +259,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, sale, saleOwn =
                   ) : (
                   <span className="w-24 text-right font-mono text-[13px]">{salePct !== null && <s className="mr-1 block text-[11px] text-muted">{rub(l.qty * Math.max(l.retail, l.price))}</s>}{rub(l.qty * priceOf(l))}</span>
                   )}
+                  </div>
                 </div>
               ))}
             </div>
