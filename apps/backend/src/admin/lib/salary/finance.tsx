@@ -168,13 +168,13 @@ function MonthView({ current }: { current: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {data && <Text size="xsmall" className="text-ui-fg-muted">обновлено {new Date(data.fetched_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</Text>}
-          <Button size="small" variant="secondary" isLoading={busy} onClick={() => load(true)}>Обновить из МойСклада</Button>
+          <Button size="small" variant="secondary" isLoading={busy} onClick={() => load(true)}>Обновить из МойСклад</Button>
           <Button size="small" variant="secondary" onClick={() => window.open(`/admin/salary/finance/month/${month}/export`, "_blank")}>Месяц в Excel</Button>
         </div>
       </Container>
 
       {error && <Container className="px-6 py-4"><Text className="text-ui-fg-error">{error}</Text></Container>}
-      {!data && !error && <Container className="px-6 py-4"><Text className="text-ui-fg-subtle">Считаю продажи из МойСклада… Первый раз за месяц это может занять минуту.</Text></Container>}
+      {!data && !error && <Container className="px-6 py-4"><Text className="text-ui-fg-subtle">Считаю продажи из МойСклад… Первый раз за месяц это может занять минуту.</Text></Container>}
 
       {data && s && (
         <>
@@ -190,7 +190,7 @@ function MonthView({ current }: { current: string }) {
           <DataChecks data={data} onSaved={() => load(true)} />
 
           <Fold id="types" title="Продажи по типам" sub="Выручка = продажи − возвраты; доставка — сверху, в таблице только товары."
-            help="Как в МойСкладе «Прибыли и убытки»: календарный месяц по Москве, возврат — в месяц, когда оформлен. Маржа = выручка − себестоимость.">
+            help="Как в МойСклад «Прибыли и убытки»: календарный месяц по Москве, возврат — в месяц, когда оформлен. Маржа = выручка − себестоимость.">
             <div className="overflow-x-auto px-6 py-4">
               <SalesTable rows={[...SALE_TYPES.map((t) => ({ name: TYPE_LABEL[t], ...s.by_type[t] })), { name: "Итого", ...s.total }]} />
               <div className="mt-3 grid grid-cols-1 gap-x-8 md:grid-cols-2">
@@ -353,7 +353,7 @@ function DataChecks({ data, onSaved }: { data: Report; onSaved: () => void }) {
   )
 }
 
-/** Товары без себестоимости: себестоимость можно вписать здесь (только для «Финансов») или исправить в МойСкладе */
+/** Товары без себестоимости: себестоимость можно вписать здесь (только для «Финансов») или исправить в МойСклад */
 function NoCost({ rows, active, onSaved }: { rows: Report["sales"]["no_cost_products"]; active: boolean; onSaved: () => void }) {
   const [vals, setVals] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -371,7 +371,7 @@ function NoCost({ rows, active, onSaved }: { rows: Report["sales"]["no_cost_prod
   return (
     <>
       <Text size="small" className="mb-3 text-ui-fg-subtle">
-        Красные документы справа — где цена 0 ₽: исправьте их в МойСкладе и нажмите «Обновить из МойСклада». Или впишите себестоимость за 1 шт. здесь — она учтётся только в «Финансах», в МойСклад ничего не записывается.
+        Красные документы справа — где цена 0 ₽: исправьте их в МойСклад и нажмите «Обновить из МойСклад». Или впишите себестоимость за 1 шт. здесь — она учтётся только в «Финансах», в МойСклад ничего не записывается.
       </Text>
       <div className="overflow-x-auto">
         <table className="w-full text-sm tabular-nums">
@@ -426,16 +426,16 @@ function PartialCost({ rows, checked }: { rows: Report["partial_cost"]; checked:
           </tr>
         ))}</tbody>
       </table>
-      {checked && <Text size="xsmall" className="mt-3 text-ui-fg-muted">Партии проверены {new Date(checked).toLocaleString("ru-RU")}. Проверка — каждую ночь и по кнопке «Обновить из МойСклада» (не чаще раза в 6 часов).</Text>}
+      {checked && <Text size="xsmall" className="mt-3 text-ui-fg-muted">Партии проверены {new Date(checked).toLocaleString("ru-RU")}. Проверка — каждую ночь и по кнопке «Обновить из МойСклад» (не чаще раза в 6 часов).</Text>}
     </div>
   )
 }
 
-/** Товары, у которых себестоимость взята из закупочной цены в карточке (их нет в отчёте МойСклада «Прибыльность») */
+/** Товары, у которых себестоимость взята из закупочной цены в карточке (их нет в отчёте МойСклад «Прибыльность») */
 function BuyPriceList({ rows }: { rows: Report["sales"]["buyprice_products"] }) {
   return (
     <div className="overflow-x-auto">
-      <Text size="small" className="mb-3 text-ui-fg-subtle">Этих товаров нет в приёмках и оприходованиях, поэтому взята закупочная цена из карточки. Цена в валюте переведена в рубли по курсу из справочника валют МойСклада на сегодня.</Text>
+      <Text size="small" className="mb-3 text-ui-fg-subtle">Этих товаров нет в приёмках и оприходованиях, поэтому взята закупочная цена из карточки. Цена в валюте переведена в рубли по курсу из справочника валют МойСклад на сегодня.</Text>
       <table className="w-full text-sm tabular-nums">
         <thead><tr><th className={th}>Товар</th><th className={`${th} text-right`}>Продано, шт.</th><th className={`${th} text-right`}>Закупочная цена</th><th className={`${th} text-right`}>В рублях за шт.</th><th className={th} /></tr></thead>
         <tbody>{rows.map((p) => (
@@ -470,7 +470,7 @@ function Receipts({ id }: { id: string }) {
   }, [id])
   const card = <a className="text-ui-fg-interactive hover:underline" href={MS_GOOD(id)} target="_blank" rel="noreferrer">карточка товара</a>
   if (error) return <Text size="xsmall" className="text-ui-fg-error">{error} · {card}</Text>
-  if (!list) return <Text size="xsmall" className="text-ui-fg-muted">ищу в МойСкладе…</Text>
+  if (!list) return <Text size="xsmall" className="text-ui-fg-muted">ищу в МойСклад…</Text>
   if (!list.length) return <Text size="xsmall" className="text-ui-fg-subtle">Нет оприходований и приёмок — товар продан без поступления. Оприходуйте его с ценой или поставьте закупочную цену: {card}</Text>
   return (
     <div className="flex flex-col gap-1">
@@ -517,9 +517,9 @@ function Sub({ title, children }: { title: ReactNode; children: ReactNode }) {
   )
 }
 
-/** Заказы покупателей из МойСклада: созданные в месяце, отгружено / не отгружено на сейчас */
+/** Заказы покупателей из МойСклад: созданные в месяце, отгружено / не отгружено на сейчас */
 function OrdersBlock({ orders: o, error }: { orders: Orders | null; error: string | null }) {
-  if (!o) return <Container className="px-6 py-4"><Heading level="h2">Заказы покупателей</Heading><Text size="small" className="text-ui-fg-error">Не удалось загрузить заказы из МойСклада: {error ?? "нет данных"}</Text></Container>
+  if (!o) return <Container className="px-6 py-4"><Heading level="h2">Заказы покупателей</Heading><Text size="small" className="text-ui-fg-error">Не удалось загрузить заказы из МойСклад: {error ?? "нет данных"}</Text></Container>
   const head = ["", "Заказов", "Сумма", "Отгружено", "Не отгружено"]
   const table = (rows: (OrderGroup & { name: string; sub?: string; muted?: boolean })[]) => (
     <table className="w-full text-sm tabular-nums">
@@ -537,7 +537,7 @@ function OrdersBlock({ orders: o, error }: { orders: Orders | null; error: strin
   )
   return (
     <Fold id="orders" title="Заказы покупателей" sub={`${o.total.docs} заказов на ${rub(o.total.sum)}, созданных в этом месяце.`}
-      help="Заказы из МойСклада, созданные в этом месяце. «Не отгружено» — на сейчас: принятые, ожидающие, предзаказы. Отменённые (статус «Отменён», «Отказ») в суммы не входят. На зарплату не влияет.">
+      help="Заказы из МойСклад, созданные в этом месяце. «Не отгружено» — на сейчас: принятые, ожидающие, предзаказы. Отменённые (статус «Отменён», «Отказ») в суммы не входят. На зарплату не влияет.">
       <div className="grid grid-cols-1 gap-3 px-6 py-4 sm:grid-cols-3">
         <Stat label="Отгружено" value={rub(o.total.shipped)} hint={`${P(o.total.sum ? Math.round((o.total.shipped / o.total.sum) * 1000) / 10 : 0)} от суммы заказов`} />
         <Stat label="Не отгружено" value={rub(o.total.unshipped)} hint={`${o.open.length} заказов${o.total.prepaid ? `, из них оплачено ${rub(o.total.prepaid)}` : ""}`} />
@@ -738,7 +738,7 @@ function Summary({ current }: { current: string }) {
   const reload = useCallback(() => api<Year>(`/finance/summary?year=${year}`).then(setData).catch(() => setData(null)), [year])
   useEffect(() => { setData(null); reload() }, [reload])
   const missing = data?.rows.filter((r) => !r.loaded || r.reload).map((r) => r.month) ?? []
-  // Догружаем недостающие месяцы по одному — каждый из МойСклада около минуты
+  // Догружаем недостающие месяцы по одному — каждый из МойСклад около минуты
   const loadAll = async () => {
     for (const [i, m] of missing.entries()) {
       setProgress(`Загружаю ${monthTitle(m)} (${i + 1} из ${missing.length})…`)
@@ -923,7 +923,7 @@ function PreorderMonth({ r }: { r: PreorderRow }) {
 function Preorders() {
   const [d, setD] = useState<PreorderData | null | "loading">("loading")
   useEffect(() => { api<PreorderData>("/finance/preorders").then(setD).catch(() => setD(null)) }, [])
-  if (d === "loading") return <Container className="px-6 py-4"><Text size="small" className="text-ui-fg-muted">Загружаю предзаказы… Если какие-то заказы надо перечитать из МойСклада, это займёт до минуты.</Text></Container>
+  if (d === "loading") return <Container className="px-6 py-4"><Text size="small" className="text-ui-fg-muted">Загружаю предзаказы… Если какие-то заказы надо перечитать из МойСклад, это займёт до минуты.</Text></Container>
   if (!d || !d.rows.length) return <Container className="px-6 py-4"><Text size="small" className="text-ui-fg-muted">Пока нет данных — откройте хотя бы один месяц на вкладке «Месяц».</Text></Container>
   const t = d.total
   const rows = d.rows.filter((r) => r.orders || r.docs)

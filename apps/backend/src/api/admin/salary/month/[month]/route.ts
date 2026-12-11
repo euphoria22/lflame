@@ -3,7 +3,7 @@ import { MonthInput } from "../../../../../lib/salary/calc"
 import { fail, ownerOnly } from "../../../../../lib/salary/http"
 import { assertMonth, ownerReport, saveMonth } from "../../../../../lib/salary/salary"
 
-/** Расчёт месяца для владельца; ?refresh=1 — перечитать продажи из МойСклада */
+/** Расчёт месяца для владельца; ?refresh=1 — перечитать продажи из МойСклад */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
   if (!(await ownerOnly(req, res))) return
   try {

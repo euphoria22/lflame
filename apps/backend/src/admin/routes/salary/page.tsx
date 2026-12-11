@@ -54,7 +54,7 @@ const SalaryPage = () => {
     <div className="flex flex-col gap-4">
       <Container className="px-6 py-4">
         <Heading>Зарплаты</Heading>
-        <Text size="small" className="text-ui-fg-subtle">Считаются сами: продажи — из МойСклада, смены — из «Смен». Суммы «на руки».</Text>
+        <Text size="small" className="text-ui-fg-subtle">Считаются сами: продажи — из МойСклад, смены — из «Смен». Суммы «на руки».</Text>
       </Container>
       <Tabs defaultValue={settings.employees.length ? "month" : "settings"}>
         <Tabs.List>

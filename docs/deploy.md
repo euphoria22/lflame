@@ -21,7 +21,7 @@
 3. **Хранилище для бэкапов у другого провайдера** (ТЗ, п. 8.5): если сервер в Timeweb — бэкапы в Yandex Object Storage, и наоборот.
 4. **Домен** laflamme.ru: в DNS у регистратора — A-записи на IP сервера для
    `laflamme.ru`, `www.laflamme.ru`, `admin.laflamme.ru`, `cms.laflamme.ru`.
-5. Ключи: боевой терминал Т-Банка, СДЭК (ЛК → Интеграция), SMTP почты, Telegram-бот, токен МойСклада, номер счётчика Метрики.
+5. Ключи: боевой терминал Т-Банка, СДЭК (ЛК → Интеграция), SMTP почты, Telegram-бот, токен МойСклад, номер счётчика Метрики.
 6. SSH-ключ на вашем компьютере (Windows: `ssh-keygen` в PowerShell) — его открытую часть (`.pub`) провайдер просит при создании сервера.
 
 ## 2. Настройка сервера (один раз)
@@ -59,7 +59,7 @@ bash infra/scripts/deploy.sh
    (`src/migration-scripts`). Способы доставки и оплаты:
    `... exec backend npx medusa exec ./src/scripts/setup-delivery.js` и `... exec backend npx medusa exec ./src/scripts/setup-payments.js`.
 3. Ключ витрины deploy.sh берёт из базы и записывает в infra/.env сам.
-4. Синхронизация с МойСкладом: админка → «МойСклад» → «Синхронизировать сейчас» (фото уйдут в S3).
+4. Синхронизация с МойСклад: админка → «МойСклад» → «Синхронизировать сейчас» (фото уйдут в S3).
 5. Пользователь CMS: `... exec cms npm run create-user -w @lflame/cms -- почта пароль`.
    Вход в CMS: https://cms.laflamme.ru/cms (не /admin).
 6. Ещё раз `bash infra/scripts/deploy.sh` — витрина соберётся с каталогом.

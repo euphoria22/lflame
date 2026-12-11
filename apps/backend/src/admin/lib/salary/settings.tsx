@@ -131,7 +131,7 @@ export function SettingsView({ settings, options, me, onSaved }: { settings: Set
 
         <Container className="divide-y p-0">
           <div className="px-6 py-4">
-            <Heading level="h2">Каналы продаж МойСклада</Heading>
+            <Heading level="h2">Каналы продаж МойСклад</Heading>
             <Text size="small" className="text-ui-fg-subtle">Продажи без канала и каналы не из списка считаются своими.</Text>
             {options.ms_error && <Text size="small" className="text-ui-fg-error">МойСклад: {options.ms_error}</Text>}
           </div>
