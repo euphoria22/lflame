@@ -8,6 +8,12 @@ const KIND = { sale: "Распродажа", buyout: "Выкуп", adjust: "Пр
 /** Почему по заказу кто-то кому-то должен — одной строкой */
 function why(o: B2bSettlementRow, dep: boolean) {
   const ship = o.delivery ? ` + СДЭК ${rub(o.delivery)}` : ""
+  if (o.sale_own) {
+    const earn = o.commission > 0 ? `ваш заработок ${rub(o.commission)} (дороже цены сайта), депозита нет` : `комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
+    return o.deferred
+      ? `Распродажа, своя цена ${rub(o.retail)}, деньги у вас: вы должны ${rub(o.drop)}${ship}; ${earn}`
+      : `Распродажа, своя цена ${rub(o.retail)}, покупатель заплатил нам; ${earn}`
+  }
   if (o.sale_pct !== null) {
     return o.deferred
       ? `Распродажа −${o.sale_pct}%, деньги у вас: вы должны ${rub(o.drop)}${ship}. Комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
@@ -48,7 +54,15 @@ export function B2bMoneyView({ data }: { data: B2bMoneyPage }) {
         {data.deposit_enabled && <div className="rounded-2xl border border-line p-4">
           <p className="eyebrow text-muted">Депозит на выкуп</p>
           <p className="mt-2 font-mono text-[24px]">{rub(data.deposit.balance)}</p>
-          <p className="mt-1 text-[13px]">{data.sale ? `с распродаж: сумма заказа × ${data.deposit_k}` : "пополняется с заказов по распродаже"}</p>
+          <p className="mt-1 text-[13px]">{data.sale ? `с распродаж: сумма заказа × ${data.plan?.k ?? data.deposit_k}` : "пополняется с заказов по распродаже"}</p>
+          {data.plan && (
+            <div className="mt-2">
+              <div className="h-1.5 overflow-hidden rounded-full bg-black/5"><div className="h-full bg-foreground" style={{ width: `${Math.min(100, (data.plan.total / data.plan.from) * 100)}%` }} /></div>
+              <p className="mt-1 text-[12px] text-muted">{data.plan.total >= data.plan.from
+                ? `План месяца выполнен: ${rub(data.plan.total)} — × ${data.plan.k_high} за весь месяц`
+                : `Распродажа за месяц: ${rub(data.plan.total)} из ${rub(data.plan.from)}. Наберёте план — × ${data.plan.k_high} за весь месяц`}</p>
+            </div>
+          )}
           <p className="mt-2 text-[12px] text-muted">Тратится на выкуп партий для вашего магазина</p>
         </div>}
         <div className="rounded-2xl border border-line p-4">

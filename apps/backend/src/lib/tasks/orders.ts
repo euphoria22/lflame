@@ -16,6 +16,7 @@ type Row = {
   id: string; display_id: number; status: string; created_at: string | Date
   shipping_address?: { first_name?: string | null; last_name?: string | null; city?: string | null } | null
   shipping_methods?: { name?: string | null }[] | null
+  payment_collections?: { captured_amount?: unknown; refunded_amount?: unknown }[] | null
   items?: Item[] | null
   fulfillments?: Fulfillment[] | null
 }
@@ -39,6 +40,14 @@ export const PICKUP_POINT_DAYS = 5
 /** Самовывоз из магазина: заказ лежит дольше стольких дней — позвонить */
 export const PICKUP_SHOP_DAYS = 3
 
+/** Оплата полностью возвращена: вернули не меньше, чем получили (и получали что-то) */
+export function fullyRefunded(o: { payment_collections?: { captured_amount?: unknown; refunded_amount?: unknown }[] | null }): boolean {
+  const pcs = o.payment_collections ?? []
+  const captured = pcs.reduce((a, p) => a + n(p.captured_amount), 0)
+  const refunded = pcs.reduce((a, p) => a + n(p.refunded_amount), 0)
+  return captured > 0 && refunded >= captured
+}
+
 export async function homeOrders(c: MedusaContainer) {
   const query = c.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
@@ -48,6 +57,7 @@ export async function homeOrders(c: MedusaContainer) {
       "shipping_address.first_name", "shipping_address.last_name", "shipping_address.city", "shipping_methods.name",
       "items.title", "items.product_title", "items.variant_title", "items.quantity", "items.detail.fulfilled_quantity", "items.detail.shipped_quantity",
       "items.variant.product.metadata",
+      "payment_collections.amount", "payment_collections.captured_amount", "payment_collections.refunded_amount",
       "fulfillments.id", "fulfillments.created_at", "fulfillments.shipped_at", "fulfillments.delivered_at", "fulfillments.canceled_at", "fulfillments.provider_id", "fulfillments.data",
     ],
     filters: { created_at: { $gte: new Date(Date.now() - 60 * 86400_000) } },
@@ -56,6 +66,8 @@ export async function homeOrders(c: MedusaContainer) {
   const pack: HomeOrder[] = [], ship: HomeOrder[] = [], pickup: HomeOrder[] = [], preorder: HomeOrder[] = [], problems: HomeOrder[] = []
   for (const o of data as unknown as Row[]) {
     if (["canceled", "draft", "archived", "completed"].includes(o.status)) continue
+    // Деньги вернули полностью, а заказ не отменили (возврат через оплату): собирать и отправлять нечего
+    if (fullyRefunded(o)) continue
     const a = o.shipping_address ?? {}
     const delivery = o.shipping_methods?.[0]?.name ?? ""
     const isPickup = /самовывоз/i.test(delivery)

@@ -5,7 +5,7 @@ import { ACCESS_MODULE } from "../../modules/access"
 import AccessModuleService from "../../modules/access/service"
 import { loadSettings } from "../salary/salary"
 import { describe, entityOf, limitBody } from "./describe"
-import { allowed, PRESETS, Role, sectionOf } from "./sections"
+import { allowed, Level, PRESETS, Role, sectionOf } from "./sections"
 
 /**
  * Права сотрудников и журнал действий в админке (ТЗ, п. 9.3).
@@ -20,7 +20,10 @@ export const accessSvc = (c: MedusaContainer) => c.resolve<AccessModuleService>(
 
 export async function loadAccess(c: MedusaContainer): Promise<Access> {
   const raw = await accessSvc(c).getDoc<Partial<Access>>("roles")
-  return { roles: raw?.roles?.length ? raw.roles : PRESETS, users: raw?.users ?? {} }
+  const roles = (raw?.roles?.length ? raw.roles : PRESETS).map((r) =>
+    // Журнал действий добавлен позже (11.12.2026): «Бэк-офису» — смотреть, остальным — нет, пока владелец не поменяет
+    r.sections.journal ? r : { ...r, sections: { ...r.sections, journal: (r.id === "backoffice" || /б[еэ]к.?офис/i.test(r.name) ? "view" : "none") as Level } })
+  return { roles, users: raw?.users ?? {} }
 }
 
 let cache: { at: number; access: Access; owners: string[] } | null = null

@@ -14,7 +14,7 @@ type Partner = {
   about: string | null; status: "pending" | "approved" | "rejected" | "blocked"; manager_note: string | null; created_at: string
   orders?: number; paid_total?: number; ms_counterparty_id: string | null
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean; drop_sender: string | null; ms_channel: string | null
-  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean; sale_own_enabled: boolean; deposit_k_high: number | null; deposit_high_from: number | null
 ; terms_template_id?: string | null }
 type Scope = "wholesale" | "dropship"
 type Rule = { id: string; partner_id: string | null; brand: string | null; category: string | null; mode: "markup_cost" | "discount_retail"; value: number; scope: Scope | null; preorder: boolean }
@@ -28,7 +28,7 @@ type Order = {
   track_number: string | null; cdek_uuid: string | null; paid_at: string | null; due_at: string | null
   returned_total: number; refunded_at: string | null
   deferred: boolean; from_site: boolean; shipped_at: string | null; settled_at: string | null; sale_pct: number | null; deposit_k: number | null; no_commission: boolean; fake: boolean
-  custom_pct: number | null; custom_mode: "commission" | "discount" | null; custom_deposit: boolean
+  custom_pct: number | null; custom_mode: "commission" | "discount" | null; custom_deposit: boolean; sale_own: boolean
 }
 type Config = { transfer_pct: number; no_cost_discount_pct: number; min_order: number; rounding: number }
 type Size = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; cash: number; transfer: number; drop?: number; cost?: number | null; ask?: boolean }
@@ -53,6 +53,12 @@ const NoCost = () => <Badge size="2xsmall" color="orange" className="ml-2 align-
 /** Деньги дроп-заказа (как на сервере, lib/wholesale/settlement.ts): розница, цена партнёра, комиссия, кто сколько платит */
 function dropMoney(o: Order, items: Item[]) {
   let retail = 0, drop = 0
+  // Распродажа со своей ценой: retail_price — цена продажи партнёра, price — наша часть; множитель 0 — был заработок
+  if (o.sale_own) {
+    for (const i of items) { const q = i.qty - (i.returned_qty ?? 0); if (q > 0) { drop += q * i.price; retail += q * Math.max(i.retail_price ?? i.price, i.price) } }
+    const delivery = drop > 0 ? o.delivery_cost : 0
+    return { retail, drop, commission: retail - drop, delivery, due: (o.deferred ? drop : retail) + delivery, deposit: drop * (o.deposit_k ?? 0) }
+  }
   for (const i of items) {
     const q = i.qty - (i.returned_qty ?? 0)
     if (q <= 0) continue
@@ -290,12 +296,17 @@ function DropPanel({ order, items, partner, label, busy, act }: {
         </div>
       </div>
       <div>
-        <Text size="small" weight="plus">Оплата{order.from_site ? " · заказ с сайта" : ""}{order.sale_pct !== null ? ` · распродажа −${order.sale_pct}%` : ""}{order.custom_pct !== null ? ` · своя цена` : ""}</Text>
+        <Text size="small" weight="plus">Оплата{order.from_site ? " · заказ с сайта" : ""}{order.sale_pct !== null ? ` · распродажа −${order.sale_pct}%` : ""}{order.sale_own ? " · распродажа, своя цена" : ""}{order.custom_pct !== null ? ` · своя цена` : ""}</Text>
         {order.custom_pct !== null ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
             Цена продажи партнёра {rub(m.retail)}; {order.custom_mode === "discount" ? `его цена — наша розница −${order.custom_pct}%` : `его комиссия ${order.custom_pct}% от цены продажи`}.{" "}
             {order.deferred ? "Деньги у партнёра: он должен" : "Покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}.{" "}
             {order.custom_deposit ? <>Заработок партнёра {rub(m.deposit)} — на депозит после отправки</> : <>Заработок партнёра {rub(m.commission)} — во взаимозачёт</>}
+          </Text>
+        ) : order.sale_own ? (
+          <Text size="small" className="mt-1 text-ui-fg-subtle">
+            Партнёр продал за {rub(m.retail)}, нам — не больше цены сайта: {order.deferred ? "он должен" : "покупатель платит нам"} <b className="text-ui-fg-base">{rub(m.due)}</b>{m.delivery ? ` (в т. ч. доставка ${rub(m.delivery)})` : ""}.{" "}
+            {m.commission > 0 ? <>Продал дороже сайта: заработок партнёра {rub(m.commission)} — во взаимозачёт, депозита нет</> : <>Заработка нет — депозит партнёра +{rub(m.deposit)} (× {order.deposit_k ?? 0}) после отправки</>}
           </Text>
         ) : order.sale_pct !== null ? (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
@@ -314,13 +325,13 @@ function DropPanel({ order, items, partner, label, busy, act }: {
             Предоплата: покупатель платит нам розницу {rub(m.retail)}{m.delivery ? ` + доставка ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Комиссия партнёру {rub(m.commission)} — во взаимозачёт
           </Text>
         )}
-        {order.sale_pct === null && order.custom_pct === null && !order.settled_at && order.status !== "canceled" && (
+        {order.sale_pct === null && !order.sale_own && order.custom_pct === null && !order.settled_at && order.status !== "canceled" && (
           <label className="mt-1 flex items-center gap-2 text-xs">
             <input type="checkbox" checked={!order.no_commission} disabled={busy} onChange={(e) => act(() => api(`${base}/commission`, { method: "POST", body: { no_commission: !e.target.checked } }), e.target.checked ? "С комиссией" : "Без комиссии")} />
             Комиссия партнёру{order.no_commission ? " не начисляется" : ""}
           </label>
         )}
-        {order.sale_pct === null && !order.settled_at && order.status !== "canceled" && !(order.custom_deposit && order.status === "shipped") && (
+        {order.sale_pct === null && !order.sale_own && !order.settled_at && order.status !== "canceled" && !(order.custom_deposit && order.status === "shipped") && (
           <DropPricing order={order} items={items} busy={busy} act={act} />
         )}
         {order.settled_at && <Badge size="2xsmall" color="grey" className="mt-1">Во взаимозачёте {new Date(order.settled_at).toLocaleDateString("ru-RU")}</Badge>}
@@ -841,7 +852,7 @@ function MembersView({ partnerId }: { partnerId: string }) {
   )
 }
 
-type SRow = { sale_pct: number | null; deposit: number; id: string; number: number; partner_ref: string | null; created_at: string; shipped_at: string | null; from_site: boolean; deferred: boolean; recipient: string | null; units: number; retail: number; drop: number; commission: number; delivery: number; due: number }
+type SRow = { sale_pct: number | null; sale_own?: boolean; deposit: number; id: string; number: number; partner_ref: string | null; created_at: string; shipped_at: string | null; from_site: boolean; deferred: boolean; recipient: string | null; units: number; retail: number; drop: number; commission: number; delivery: number; due: number }
 type SData = { to: string; orders: SRow[]; site_owed: number; commission: number; net: number; history?: { id: string; period_to: string; site_owed: number; commission: number; net: number; orders: number; created_at: string }[] }
 
 /** Взаиморасчёт за период: по какую дату, список заказов, итог и кнопка «Провести взаимозачёт» */
@@ -875,7 +886,7 @@ function SettlementView({ partnerId }: { partnerId: string }) {
                 <tr key={o.id} className={`border-t border-ui-border-base ${off.has(o.id) ? "opacity-40" : ""}`}>
                   <td className="py-1.5 pr-2"><input type="checkbox" checked={!off.has(o.id)} onChange={() => { const n = new Set(off); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); setOff(n) }} /></td>
                   <td className="py-1.5">№ {o.number}{o.partner_ref ? <span className="text-ui-fg-subtle"> · {o.partner_ref}</span> : null}<span className="text-ui-fg-subtle"> · {o.shipped_at ? new Date(o.shipped_at).toLocaleDateString("ru-RU") : ""}</span></td>
-                  <td className="py-1.5">{o.deferred ? <Badge size="2xsmall" color="purple">с сайта</Badge> : <Badge size="2xsmall" color="blue">предоплата</Badge>}{o.sale_pct !== null && <Badge size="2xsmall" color="orange" className="ml-1">распродажа −{o.sale_pct}%</Badge>}</td>
+                  <td className="py-1.5">{o.deferred ? <Badge size="2xsmall" color="purple">с сайта</Badge> : <Badge size="2xsmall" color="blue">предоплата</Badge>}{o.sale_pct !== null && <Badge size="2xsmall" color="orange" className="ml-1">распродажа −{o.sale_pct}%</Badge>}{o.sale_own && <Badge size="2xsmall" color="orange" className="ml-1">распродажа, своя цена</Badge>}</td>
                   <td className="py-1.5 text-right">{rub(o.retail)}</td>
                   <td className="py-1.5 text-right">{rub(o.drop)}</td>
                   <td className="py-1.5 text-right">{o.delivery ? rub(o.delivery) : "—"}</td>
@@ -910,74 +921,157 @@ function SettlementView({ partnerId }: { partnerId: string }) {
   )
 }
 
-/** Условия дропшиппинга партнёра: включён ли, оплата, отсрочка и лимит, отправка СДЭК от магазина, канал в МС */
-function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
-  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_enabled: p.deposit_enabled, custom_price_enabled: p.custom_price_enabled, custom_price_mode: p.custom_price_mode, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred })
-  const [f, setF] = useState(init)
-  const dirty = JSON.stringify(f) !== JSON.stringify(init())
-  const save = async () => {
-    try {
-      await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body: { ...f, deposit_k: Number(f.deposit_k.replace(",", ".")) || 0, drop_days: Number(f.drop_days) || 0, drop_limit: f.drop_limit ? Number(f.drop_limit.replace(/\s/g, "")) : null } })
-      onSaved(); toast.success("Условия сохранены")
-    } catch (e) { toast.error((e as Error).message) }
-  }
-  const check = (k: "dropship" | "drop_cdek" | "drop_auto" | "drop_site_deferred" | "sale_enabled" | "deposit_enabled" | "custom_price_enabled" | "site_no_commission", label: string) => (
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />{label}</label>
-  )
+/** Блок настроек: заголовок, пояснение, содержимое */
+function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-3">
-      {check("dropship", "Дропшиппинг включён: в кабинете появятся раздел «Дроп», фид товаров и заказы с адресом покупателя")}
-      {f.dropship && (
-        <>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <div>
-              <Label size="small">Оплата</Label>
-              <Select value={f.drop_payment} onValueChange={(v) => setF({ ...f, drop_payment: v as Partner["drop_payment"] })}>
-                <Select.Trigger className="mt-1"><Select.Value /></Select.Trigger>
-                <Select.Content><Select.Item value="prepay">Предоплата — отправляем после оплаты</Select.Item><Select.Item value="deferred">Отсрочка — все заказы</Select.Item></Select.Content>
-              </Select>
-            </div>
-            {(f.drop_payment === "deferred" || f.drop_site_deferred) && <>
-              <div><Label size="small">Оплатить в течение, дней</Label><Input className="mt-1" inputMode="numeric" value={f.drop_days} onChange={(e) => setF({ ...f, drop_days: e.target.value.replace(/\D/g, "") })} /></div>
-              <div><Label size="small">Лимит неоплаченного, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без лимита" value={f.drop_limit} onChange={(e) => setF({ ...f, drop_limit: e.target.value.replace(/[^\d]/g, "") })} /></div>
-            </>}
-          </div>
-          {f.drop_payment === "prepay" && check("drop_site_deferred", "Галочка «Заказ с сайта» в заказе: такие заказы — с отсрочкой (деньги у партнёра, во взаимозачёт), остальные — по предоплате")}
-          {(f.drop_site_deferred || f.drop_payment === "deferred") && (
-            <div className="ml-6 flex flex-col gap-1">
-              <Text size="xsmall" className="text-ui-fg-subtle">Заказы с сайта (деньги у партнёра):</Text>
-              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={!f.site_no_commission} onChange={() => setF({ ...f, site_no_commission: false })} />С комиссией — партнёр должен свою цену дропа (розница минус его скидка)</label>
-              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={f.site_no_commission} onChange={() => setF({ ...f, site_no_commission: true })} />Без комиссии — партнёр должен полную цену, которую заплатил покупатель</label>
-            </div>
-          )}
-          {check("sale_enabled", "Распродажа: партнёр может дать покупателю скидку 10–30% или свою. Комиссии нет")}
-          {check("custom_price_enabled", "Своя цена: партнёр указывает в заказе цену продажи (например, 11 000 ₽ вместо 9 990 ₽) и процент")}
-          {f.custom_price_enabled && (
-            <div className="ml-6 flex flex-col gap-1">
-              <Text size="xsmall" className="text-ui-fg-subtle">Процент партнёра означает:</Text>
-              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={f.custom_price_mode === "commission"} onChange={() => setF({ ...f, custom_price_mode: "commission" })} />Его комиссию от цены продажи (11 000 ₽, 10% — партнёру 1 100 ₽, нам 9 900 ₽)</label>
-              <label className="flex items-center gap-2 text-sm"><input type="radio" checked={f.custom_price_mode === "discount"} onChange={() => setF({ ...f, custom_price_mode: "discount" })} />Скидку от нашей розницы (9 990 ₽ −10% = 8 991 ₽ нам, всё сверху до 11 000 ₽ — партнёру)</label>
-              <Text size="xsmall" className="text-ui-fg-muted">Если включён депозит — партнёр может отправить свой заработок с заказа на депозит вместо взаимозачёта.</Text>
-            </div>
-          )}
-          {check("deposit_enabled", "Депозит на выкуп: пополняется с заказов по распродаже, партнёр видит его в кабинете. Выключен — не начисляется и не показывается")}
-          {f.sale_enabled && f.deposit_enabled && <div className="w-64"><Label size="small">Депозит с распродажи: сумма заказа ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => setF({ ...f, deposit_k: e.target.value.replace(/[^\d.,]/g, "") })} /></div>}
-          {check("drop_auto", "Принимать заказы автоматически: сразу резерв и заказ в МойСклад, без ручной проверки")}
-          {check("drop_cdek", "Можно заказать отправку СДЭК от магазина (иначе партнёр прикладывает свою накладную)")}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {f.drop_cdek && <div><Label size="small">Отправитель в накладной СДЭК</Label><Input className="mt-1" placeholder={p.company} value={f.drop_sender} onChange={(e) => setF({ ...f, drop_sender: e.target.value })} /></div>}
-            <div><Label size="small">Канал продаж в МойСклад</Label><Input className="mt-1" placeholder={p.company} value={f.ms_channel} onChange={(e) => setF({ ...f, ms_channel: e.target.value })} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Как в МойСклад (Справочники → Каналы продаж)</Text></div>
-          </div>
-          <Text size="xsmall" className="text-ui-fg-muted">Цены дропа — в «Индивидуальных ценах» ниже: правило «Только дроп», например «Все товары — скидка от розницы 22%».</Text>
-        </>
-      )}
-      <div className="flex justify-end"><Button size="small" disabled={!dirty} onClick={save}>Сохранить условия</Button></div>
+    <div className="rounded-lg border border-ui-border-base bg-ui-bg-base p-4">
+      <Text size="small" weight="plus">{title}</Text>
+      {hint && <Text size="xsmall" className="text-ui-fg-subtle">{hint}</Text>}
+      <div className="mt-3 flex flex-col gap-3">{children}</div>
     </div>
   )
 }
 
+/** Галочка с названием и пояснением под ним */
+function Opt({ on, set, title, hint, children }: { on: boolean; set: (v: boolean) => void; title: string; hint?: string; children?: React.ReactNode }) {
+  return (
+    <div>
+      <label className="flex cursor-pointer items-start gap-2">
+        <input type="checkbox" className="mt-0.5" checked={on} onChange={(e) => set(e.target.checked)} />
+        <span><Text size="small" as="span" className="block">{title}</Text>{hint && <Text size="xsmall" as="span" className="block text-ui-fg-subtle">{hint}</Text>}</span>
+      </label>
+      {on && children && <div className="ml-6 mt-2 flex flex-col gap-1.5">{children}</div>}
+    </div>
+  )
+}
+
+const Radio = ({ on, set, children }: { on: boolean; set: () => void; children: React.ReactNode }) => (
+  <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" checked={on} onChange={set} />{children}</label>
+)
+
+/** Число с пробелами по тысячам в поле ввода */
+const spaced = (v: string) => (v ? Number(v).toLocaleString("ru-RU") : "")
+
+/** Условия дропа одной строкой — в шапке карточки партнёра */
+function dropSummary(p: Partner): string[] {
+  if (!p.dropship) return []
+  const out = [p.drop_payment === "deferred" ? `отсрочка ${p.drop_days} дн.` : p.drop_site_deferred ? `предоплата, с сайта — отсрочка ${p.drop_days} дн.` : "предоплата"]
+  if (p.drop_auto) out.push("автоприём")
+  if (p.sale_enabled) out.push("распродажа −%")
+  if (p.sale_own_enabled) out.push("распродажа со своей ценой")
+  if (p.custom_price_enabled) out.push("своя цена")
+  if (p.deposit_enabled) out.push(`депозит × ${p.deposit_k ?? 2}${p.deposit_k_high && p.deposit_high_from ? ` (от ${rub(p.deposit_high_from)} в месяц — × ${p.deposit_k_high})` : ""}`)
+  if (p.drop_cdek) out.push("СДЭК от магазина")
+  return out
+}
+
+/** Условия дропшиппинга партнёра: оплата, что можно в цене заказа, депозит, отправка и МойСклад */
+function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
+  const init = () => ({ site_no_commission: p.site_no_commission, sale_enabled: p.sale_enabled, deposit_enabled: p.deposit_enabled, custom_price_enabled: p.custom_price_enabled, custom_price_mode: p.custom_price_mode, deposit_k: String(p.deposit_k ?? 2), dropship: p.dropship, drop_payment: p.drop_payment, drop_days: String(p.drop_days ?? 7), drop_limit: p.drop_limit ? String(p.drop_limit) : "", drop_cdek: p.drop_cdek, drop_sender: p.drop_sender ?? "", ms_channel: p.ms_channel ?? "", drop_auto: p.drop_auto, drop_site_deferred: p.drop_site_deferred, sale_own_enabled: p.sale_own_enabled, deposit_k_high: p.deposit_k_high ? String(p.deposit_k_high) : "", deposit_high_from: p.deposit_high_from ? String(p.deposit_high_from) : "" })
+  const [f, setF] = useState(init)
+  const [busy, setBusy] = useState(false)
+  const dirty = JSON.stringify(f) !== JSON.stringify(init())
+  const put = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => setF((cur) => ({ ...cur, [k]: v }))
+  const save = async () => {
+    setBusy(true)
+    try {
+      await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body: { ...f, deposit_k: Number(f.deposit_k.replace(",", ".")) || 0, drop_days: Number(f.drop_days) || 0, drop_limit: f.drop_limit ? Number(f.drop_limit) : null, deposit_k_high: Number(f.deposit_k_high.replace(",", ".")) || null, deposit_high_from: Number(f.deposit_high_from) || null } })
+      onSaved(); toast.success("Условия сохранены")
+    } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
+  }
+  const deferredAny = f.drop_payment === "deferred" || f.drop_site_deferred
+  const anySale = f.sale_enabled || f.sale_own_enabled
+  return (
+    <div className="flex flex-col gap-3">
+      <Opt on={f.dropship} set={put("dropship")} title="Дропшиппинг включён" hint="В кабинете партнёра появятся раздел «Дроп», фид товаров и заказы с адресом покупателя" />
+      {f.dropship && (
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          <Group title="Оплата" hint="Кто и когда платит за заказ">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="md:col-span-2">
+                <Label size="small">Как платит</Label>
+                <Select value={f.drop_payment} onValueChange={(v) => put("drop_payment")(v as Partner["drop_payment"])}>
+                  <Select.Trigger className="mt-1"><Select.Value /></Select.Trigger>
+                  <Select.Content><Select.Item value="prepay">Предоплата — отправляем после оплаты</Select.Item><Select.Item value="deferred">Отсрочка — все заказы</Select.Item></Select.Content>
+                </Select>
+              </div>
+              {deferredAny && <>
+                <div><Label size="small">Срок оплаты, дней</Label><Input className="mt-1" inputMode="numeric" value={f.drop_days} onChange={(e) => put("drop_days")(e.target.value.replace(/\D/g, ""))} /></div>
+                <div><Label size="small">Лимит долга, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без лимита" value={spaced(f.drop_limit)} onChange={(e) => put("drop_limit")(e.target.value.replace(/\D/g, ""))} /></div>
+              </>}
+            </div>
+            {f.drop_payment === "prepay" && (
+              <Opt on={f.drop_site_deferred} set={put("drop_site_deferred")} title="Галочка «Заказ с сайта» в заказе" hint="Покупатель уже заплатил партнёру: такие заказы — с отсрочкой, во взаимозачёт" />
+            )}
+            {deferredAny && (
+              <div className="flex flex-col gap-1.5">
+                <Text size="xsmall" className="text-ui-fg-subtle">Когда деньги у партнёра, он должен нам:</Text>
+                <Radio on={!f.site_no_commission} set={() => put("site_no_commission")(false)}>свою цену дропа (розница минус его скидка)</Radio>
+                <Radio on={f.site_no_commission} set={() => put("site_no_commission")(true)}>полную цену, которую заплатил покупатель (без комиссии)</Radio>
+              </div>
+            )}
+          </Group>
+
+          <Group title="Цена в заказе" hint="Что партнёр может выбрать в блоке «Цена». «Обычная» — всегда">
+            <Opt on={f.sale_enabled} set={put("sale_enabled")} title="Распродажа −10…30%" hint="Скидка покупателю от розницы. Комиссии нет, депозит пополняется" />
+            <Opt on={f.sale_own_enabled} set={put("sale_own_enabled")} title="Распродажа со своей ценой" hint="Партнёр сам ставит цену. Нам — не больше цены на сайте. Продал дороже — разница его заработок во взаимозачёт и без депозита; не дороже — депозит с суммы продажи" />
+            <Opt on={f.custom_price_enabled} set={put("custom_price_enabled")} title="Своя цена с процентом" hint="Партнёр указывает цену продажи (11 000 ₽ вместо 9 990 ₽) и свой процент">
+              <Text size="xsmall" className="text-ui-fg-subtle">Процент партнёра — это:</Text>
+              <Radio on={f.custom_price_mode === "commission"} set={() => put("custom_price_mode")("commission")}>комиссия от цены продажи (11 000 ₽, 10% → партнёру 1 100 ₽)</Radio>
+              <Radio on={f.custom_price_mode === "discount"} set={() => put("custom_price_mode")("discount")}>скидка от нашей розницы (9 990 ₽ −10% = 8 991 ₽ нам, остальное — ему)</Radio>
+            </Opt>
+            <Text size="xsmall" className="text-ui-fg-muted">Цены дропа задаются во вкладке «Цены» карточки: правило «Только дроп», например «Все товары — скидка от розницы 22%».</Text>
+          </Group>
+
+          <Group title="Депозит на выкуп" hint="Пополняется с заказов по распродаже после отправки, тратится на выкуп партий">
+            <Opt on={f.deposit_enabled} set={put("deposit_enabled")} title="Депозит включён" hint="Выключен — не начисляется и партнёр его не видит">
+              {anySale ? (
+                <div className="flex flex-col gap-2 text-sm">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    <div><Label size="small">Обычно: сумма ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => put("deposit_k")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
+                    <div><Label size="small">План за месяц, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без плана" value={spaced(f.deposit_high_from)} onChange={(e) => put("deposit_high_from")(e.target.value.replace(/\D/g, ""))} /></div>
+                    <div><Label size="small">План выполнен: ×</Label><Input className="mt-1" inputMode="decimal" placeholder="—" disabled={!f.deposit_high_from} value={f.deposit_k_high} onChange={(e) => put("deposit_k_high")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
+                  </div>
+                  {f.deposit_high_from && f.deposit_k_high ? <Text size="small">Продал за месяц на {spaced(f.deposit_high_from)} ₽ и больше — весь месяц × {f.deposit_k_high}, иначе × {f.deposit_k || 0}.</Text> : null}
+                  <Text size="xsmall" className="text-ui-fg-subtle">План — по отправленным заказам распродажи за календарный месяц (сколько заплатили покупатели). Набрали — прошлым заказам месяца доначисляем. Партнёр видит прогресс в «Расчётах».</Text>
+                </div>
+              ) : <Text size="xsmall" className="text-ui-fg-subtle">Включите распродажу в блоке «Цена в заказе» — депозит пополняется с неё.</Text>}
+            </Opt>
+          </Group>
+
+          <Group title="Отправка и МойСклад">
+            <Opt on={f.drop_auto} set={put("drop_auto")} title="Принимать заказы автоматически" hint="Сразу резерв и заказ в МойСклад, без ручной проверки" />
+            <Opt on={f.drop_cdek} set={put("drop_cdek")} title="СДЭК от магазина" hint="Иначе партнёр прикладывает свою накладную">
+              <div><Label size="small">Отправитель в накладной</Label><Input className="mt-1" placeholder={p.company} value={f.drop_sender} onChange={(e) => put("drop_sender")(e.target.value)} /></div>
+            </Opt>
+            <div><Label size="small">Канал продаж в МойСклад</Label><Input className="mt-1" placeholder={p.company} value={f.ms_channel} onChange={(e) => put("ms_channel")(e.target.value)} /><Text size="xsmall" className="mt-1 text-ui-fg-muted">Как в МойСклад: Справочники → Каналы продаж</Text></div>
+          </Group>
+        </div>
+      )}
+      {dirty && (
+        <div className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-lg border border-ui-border-base bg-ui-bg-base px-4 py-2 shadow-elevation-card-rest">
+          <Text size="small">Есть несохранённые изменения</Text>
+          <div className="flex gap-2">
+            <Button size="small" variant="secondary" disabled={busy} onClick={() => setF(init())}>Отменить</Button>
+            <Button size="small" isLoading={busy} onClick={save}>Сохранить условия</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+type PTab = "terms" | "prices" | "money" | "team" | "ms"
+let lastPTab: PTab = "terms"
+
 function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
   const [note, setNote] = useState(p.manager_note ?? "")
+  // Вкладка карточки запоминается между партнёрами
+  const [tab, setTabState] = useState<PTab>(lastPTab)
+  const setTab = (t: PTab) => { lastPTab = t; setTabState(t) }
+  const tabs: [PTab, string][] = [["terms", "Условия"], ["prices", "Цены"], ...(p.dropship ? [["money", "Расчёты и депозит"]] as [PTab, string][] : []), ["team", "Сотрудники"], ...(p.dropship ? [["ms", "Старые заказы МС"]] as [PTab, string][] : [])]
+  const cur = tabs.some(([t]) => t === tab) ? tab : "terms"
+  const summary = dropSummary(p)
   const set = async (body: Record<string, unknown>, ok: string) => {
     try { await api(`/admin/wholesale/partners/${p.id}`, { method: "POST", body }); onChanged(); toast.success(ok) } catch (e) { toast.error((e as Error).message) }
   }
@@ -986,9 +1080,17 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
       <div className="flex flex-wrap items-start justify-between gap-3 px-6 py-4">
         <div>
           <Heading level="h2">{p.company} <Badge size="2xsmall" color={PSTATUS[p.status].color} className="ml-2 align-middle">{PSTATUS[p.status].label}</Badge></Heading>
-          <Text size="small" className="text-ui-fg-subtle">{p.inn ? `ИНН ${p.inn} · ` : "Без ИНН · "}{p.contact_name}, {p.phone}, {p.email} · {p.city} · анкета от {date(p.created_at)}</Text>
-          {p.links && <Text size="small">Ссылки: {p.links}</Text>}
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-ui-fg-subtle">
+            <span>{p.contact_name}</span><span>{p.phone}</span><span>{p.email}</span><span>{p.city}</span><span>{p.inn ? `ИНН ${p.inn}` : "без ИНН"}</span><span>анкета от {date(p.created_at)}</span>
+          </div>
+          {p.links && <Text size="small" className="mt-1">Ссылки: {p.links}</Text>}
           {p.about && <Text size="small">О себе: {p.about}</Text>}
+          {summary.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <Badge size="2xsmall" color="purple">Дроп</Badge>
+              {summary.map((x) => <Badge key={x} size="2xsmall" color="grey">{x}</Badge>)}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {p.status !== "approved" && <Button size="small" onClick={() => set({ status: "approved" }, "Доступ открыт, партнёру ушло письмо")}>Одобрить</Button>}
@@ -1023,59 +1125,47 @@ function PartnerView({ p, onChanged }: { p: Partner; onChanged: () => void }) {
           {p.status === "approved" && <Button size="small" variant="danger" onClick={() => confirm("Закрыть доступ к опту?") && set({ status: "blocked" }, "Доступ закрыт")}>Закрыть доступ</Button>}
         </div>
       </div>
-      <div className="px-6 py-4">
-        <Label size="small">Заметка менеджера</Label>
-        <div className="mt-1 flex gap-2"><Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} /><Button variant="secondary" disabled={note === (p.manager_note ?? "")} onClick={() => set({ manager_note: note }, "Сохранено")}>Сохранить</Button></div>
+      <div className="px-6 py-3">
+        <div className="flex items-start gap-2"><Textarea placeholder="Заметка менеджера — видят только сотрудники" value={note} onChange={(e) => setNote(e.target.value)} rows={1} />{note !== (p.manager_note ?? "") && <Button size="small" variant="secondary" onClick={() => set({ manager_note: note }, "Сохранено")}>Сохранить</Button>}</div>
       </div>
-      <div className="px-6 py-4">
-        <Heading level="h3">Условия заказа по брендам</Heading>
-        <Text size="small" className="mb-2 text-ui-fg-subtle">Шаблоны настраиваются во вкладке «Условия».</Text>
-        <PartnerTerms p={p} onChanged={onChanged} />
+      <div className="flex flex-wrap gap-1 px-6 pt-3">
+        {tabs.map(([t, label]) => (
+          <button key={t} type="button" onClick={() => setTab(t)} className={`rounded-t-md border-b-2 px-3 py-2 text-sm ${cur === t ? "border-ui-fg-base font-medium text-ui-fg-base" : "border-transparent text-ui-fg-subtle hover:text-ui-fg-base"}`}>{label}</button>
+        ))}
       </div>
-      <div className="px-6 py-4">
-        <Heading level="h3">Дропшиппинг</Heading>
-        <div className="mt-3"><DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.custom_price_enabled}-${p.custom_price_mode}-${p.deposit_k}-${p.site_no_commission}`} p={p} onSaved={onChanged} /></div>
-      </div>
-      {p.dropship && (
-        <div className="px-6 py-4">
-          <Heading level="h3">Взаиморасчёт по дропу</Heading>
-          <Text size="small" className="mb-3 text-ui-fg-subtle">Заказы с сайта (деньги у партнёра) минус комиссия партнёру по обычным заказам (деньги у нас). Отправленные и ещё не закрытые заказы.</Text>
-          <SettlementView partnerId={p.id} />
+      {cur === "terms" && (
+        <div className="flex flex-col gap-4 bg-ui-bg-subtle px-6 py-4">
+          <DropSettings key={`${p.id}-${p.dropship}-${p.drop_payment}-${p.drop_days}-${p.drop_limit}-${p.drop_cdek}-${p.drop_sender}-${p.ms_channel}-${p.drop_auto}-${p.drop_site_deferred}-${p.sale_enabled}-${p.deposit_enabled}-${p.custom_price_enabled}-${p.custom_price_mode}-${p.deposit_k}-${p.site_no_commission}-${p.sale_own_enabled}-${p.deposit_k_high}-${p.deposit_high_from}`} p={p} onSaved={onChanged} />
+          <Group title="Опт: условия заказа по брендам" hint="Минимум на бренд и пропорции. Шаблоны — во вкладке «Условия» вверху страницы">
+            <PartnerTerms p={p} onChanged={onChanged} />
+          </Group>
         </div>
       )}
-      {p.dropship && p.deposit_enabled && (
-        <div className="px-6 py-4">
-          <Heading level="h3">Депозит на выкуп</Heading>
-          <Text size="small" className="mb-3 text-ui-fg-subtle">Пополняется с заказов по распродаже (сумма × {p.deposit_k ?? 2}) после отправки. Тратится на выкуп партий для магазина партнёра.</Text>
-          <DepositView partnerId={p.id} />
+      {cur === "prices" && (
+        <div className="flex flex-col gap-4 bg-ui-bg-subtle px-6 py-4">
+          <Group title="Какие цены увидит партнёр" hint="Проверьте товар — покажем опт и дроп для этого партнёра"><PriceCheck partnerId={p.id} /></Group>
+          <Group title="Индивидуальные цены" hint="Наценка или скидка только для этого партнёра: на всё, бренд, категорию или бренд в категории"><Rules partnerId={p.id} /></Group>
+          <Group title="Скрыто только для этого партнёра" hint="Бренды, категории и товары, которых он не увидит. Скрытое для всех — во вкладке «Каталог»"><HiddenList partnerId={p.id} /></Group>
         </div>
       )}
-      {p.dropship && (
-        <div className="px-6 py-4">
-          <Heading level="h3">Старые заказы из МойСклад</Heading>
-          <Text size="small" className="mb-3 text-ui-fg-subtle">Заказы покупателей с каналом продаж «{p.ms_channel || p.company}» за период — в дроп-заказы, расчёты и статистику. Цена в МС считается розницей покупателя, цена партнёра — по его правилу. Уже загруженные не повторяются; в МойСклад эти заказы сайт не меняет.</Text>
-          <ImportView partnerId={p.id} />
+      {cur === "money" && (
+        <div className="flex flex-col gap-4 bg-ui-bg-subtle px-6 py-4">
+          <Group title="Взаиморасчёт по дропу" hint="Заказы с сайта (деньги у партнёра) минус комиссия партнёру по обычным заказам (деньги у нас). Отправленные и ещё не закрытые заказы"><SettlementView partnerId={p.id} /></Group>
+          {p.deposit_enabled
+            ? <Group title="Депозит на выкуп" hint={`Пополняется с заказов по распродаже (сумма × ${p.deposit_k ?? 2}${p.deposit_k_high && p.deposit_high_from ? `, от ${rub(p.deposit_high_from)} в месяц — × ${p.deposit_k_high}` : ""}) после отправки. Тратится на выкуп партий`}><DepositView partnerId={p.id} /></Group>
+            : <Text size="small" className="text-ui-fg-subtle">Депозит выключен — включается во вкладке «Условия».</Text>}
         </div>
       )}
-      <div className="px-6 py-4">
-        <Heading level="h3">Сотрудники</Heading>
-        <Text size="small" className="mb-3 text-ui-fg-subtle">Входят по коду на свою почту в кабинет этого партнёра. Владелец кабинета — {p.email}, он тоже может добавлять сотрудников.</Text>
-        <MembersView partnerId={p.id} />
-      </div>
-      <div className="px-6 py-4">
-        <Heading level="h3">Индивидуальные цены</Heading>
-        <Text size="small" className="mb-3 text-ui-fg-subtle">Наценка или скидка только для этого партнёра: на всё, на бренд, на категорию или на бренд в категории.</Text>
-        <Rules partnerId={p.id} />
-      </div>
-      <div className="px-6 py-4">
-        <Heading level="h3">Скрыто только для этого партнёра</Heading>
-        <Text size="small" className="mb-3 text-ui-fg-subtle">Бренды, категории и товары, которых он не увидит в кабинете. Скрытое для всех — на вкладке «Каталог».</Text>
-        <HiddenList partnerId={p.id} />
-      </div>
-      <div className="px-6 py-4">
-        <Heading level="h3">Какие цены увидит партнёр</Heading>
-        <div className="mt-2"><PriceCheck partnerId={p.id} /></div>
-      </div>
+      {cur === "team" && (
+        <div className="bg-ui-bg-subtle px-6 py-4">
+          <Group title="Сотрудники партнёра" hint={`Входят по коду на свою почту в кабинет этого партнёра. Владелец кабинета — ${p.email}, он тоже может добавлять сотрудников`}><MembersView partnerId={p.id} /></Group>
+        </div>
+      )}
+      {cur === "ms" && (
+        <div className="bg-ui-bg-subtle px-6 py-4">
+          <Group title="Старые заказы из МойСклад" hint={`Заказы покупателей с каналом «${p.ms_channel || p.company}» за период — в дроп-заказы, расчёты и статистику. Уже загруженные не повторяются; в МойСклад сайт их не меняет`}><ImportView partnerId={p.id} /></Group>
+        </div>
+      )}
     </Container>
   )
 }
@@ -1087,18 +1177,34 @@ function Partners() {
   const load = useCallback(() => { api<{ partners: Partner[] }>("/admin/wholesale/partners").then((d) => setList(d.partners)).catch((e) => toast.error(e.message)) }, [])
   useEffect(load, [load])
   const cur = list.find((p) => p.id === open)
+  const [q, setQ] = useState("")
+  const [st, setSt] = useState<Partner["status"] | "all" | "drop">("all")
+  const shown = list.filter((p) => (st === "all" || (st === "drop" ? p.dropship : p.status === st)) && `${p.company} ${p.city} ${p.contact_name} ${p.email} ${p.phone} ${p.inn ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const count = (k: typeof st) => (k === "all" ? list.length : k === "drop" ? list.filter((p) => p.dropship).length : list.filter((p) => p.status === k).length)
   return (
     <div className="flex flex-col gap-3">
       <Container className="p-0">
+        {list.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-ui-border-base px-6 py-3">
+            <Input size="small" type="search" className="w-64" placeholder="Название, город, почта, ИНН" value={q} onChange={(e) => setQ(e.target.value)} />
+            {(["all", "pending", "approved", "drop", "blocked"] as const).map((k) => count(k) > 0 || k === "all" ? (
+              <button key={k} type="button" onClick={() => setSt(k)} className={`rounded-full border px-3 py-1 text-xs ${st === k ? "border-ui-fg-base bg-ui-fg-base text-ui-bg-base" : "border-ui-border-base text-ui-fg-subtle hover:text-ui-fg-base"}`}>
+                {k === "all" ? "Все" : k === "drop" ? "С дропом" : PSTATUS[k].label} · {count(k)}
+              </button>
+            ) : null)}
+          </div>
+        )}
         {!list.length && <div className="px-6 py-6"><Text size="small" className="text-ui-fg-subtle">Анкет пока нет. Партнёры регистрируются на b2b.laflamme.ru</Text></div>}
-        {list.map((p) => (
+        {list.length > 0 && !shown.length && <div className="px-6 py-6"><Text size="small" className="text-ui-fg-subtle">Никого не нашли</Text></div>}
+        {shown.map((p) => (
           <Fragment key={p.id}>
           <button id={`row-${p.id}`} type="button" onClick={() => toggle(p.id)} className={`flex w-full items-center gap-4 border-b border-ui-border-base px-6 py-3 text-left text-sm last:border-0 hover:bg-ui-bg-base-hover ${open === p.id ? "bg-ui-bg-base-hover" : ""}`}>
             <Badge size="2xsmall" color={PSTATUS[p.status].color}>{PSTATUS[p.status].label}</Badge>
             <span className="flex-1 truncate font-medium">{p.company} <span className="font-normal text-ui-fg-subtle">· {p.city} · {p.contact_name}</span></span>
             {p.dropship && <Badge size="2xsmall" color="purple">Дроп</Badge>}
-            <span className="text-ui-fg-subtle">{p.orders ?? 0} заявок</span>
-            <span className="w-32 text-right">{p.paid_total ? rub(p.paid_total) : "—"}</span>
+            <span className="w-24 text-right text-ui-fg-subtle">{p.orders ?? 0} заявок</span>
+            <span className="w-32 text-right" title="Оплачено всего">{p.paid_total ? rub(p.paid_total) : "—"}</span>
+            <span className="w-4 text-ui-fg-muted">{open === p.id ? "▴" : "▾"}</span>
           </button>
           {cur?.id === p.id && <div className="border-b border-ui-border-base bg-ui-bg-subtle p-3"><PartnerView p={cur} onChanged={load} /></div>}
           </Fragment>

@@ -140,6 +140,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                 <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${o.fake ? "bg-red-100 text-red-900" : (TONE[o.status] ?? "")}`}>{o.status_label}</span>
                 <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
                 {d.money.sale_pct !== null && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа −{d.money.sale_pct}%</span>}
+                {d.money.sale_own && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа, своя цена</span>}
                 {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
                 <span className="ml-auto font-mono text-[14px]">{rub(d.money.due)}</span>
                 <span className="text-[12px] text-muted">{payState(o)}</span>
@@ -157,7 +158,9 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                       <p className="mt-1">{d.shipping === "cdek" ? `СДЭК от магазина · ${rub(d.delivery_cost)}` : d.carrier ? `${d.carrier} от магазина · ${rub(d.delivery_cost)}` : "По вашей накладной"}</p>
                       {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
-                      {d.money.sale_pct !== null
+                      {d.money.sale_own
+                        ? <p className="mt-1">Распродажа, своя цена {rub(d.money.retail)}: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. {d.money.commission > 0 ? <>Ваш заработок {rub(d.money.commission)} — во взаимозачёт, депозита нет</> : <>Комиссии нет{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : null}</>}</p>
+                        : d.money.sale_pct !== null
                         ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : null}</p>
                         : d.money.deposit > 0
                         ? <p className="mt-1">Своя цена: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Ваш заработок {rub(d.money.deposit)} — на депозит после отправки</p>

@@ -2,6 +2,7 @@ import { defineRouteConfig } from "@medusajs/admin-sdk"
 import { Users } from "@medusajs/icons"
 import { Tabbed } from "../../lib/tabbed"
 import AccessPage from "../access/page"
+import { AuditLog } from "../../lib/audit-log"
 import SalaryPage from "../salary/page"
 import ShiftsPage from "../shifts/page"
 
@@ -14,6 +15,8 @@ const TeamPage = () => (
     { id: "shifts", label: "График смен", page: ShiftsPage, section: "shifts" },
     { id: "salary", label: "Зарплаты", page: SalaryPage },
     { id: "access", label: "Права и журнал действий", page: AccessPage, owner: true },
+    // Журнал — ролям, которым его открыл владелец (например, «Бэк-офис»)
+    { id: "log", label: "Журнал действий", page: AuditLog, section: "journal", notOwner: true },
   ]} />
 )
 

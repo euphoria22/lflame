@@ -33,6 +33,7 @@ export const SECTIONS: Section[] = [
   { id: "shifts", label: "График смен", hint: "график продавцов, бот смен", prefixes: ["/admin/shifts"] },
   { id: "stats", label: "Аналитика: продажи и сайт", hint: "заказы сайта, посещаемость, конверсия", prefixes: ["/admin/stats"] },
   { id: "social", label: "Соцсети", hint: "публикации в Telegram и ВКонтакте", prefixes: ["/admin/telegram", "/admin/vk"] },
+  { id: "journal", label: "Журнал действий", hint: "кто, когда и что менял в админке (только смотреть)", prefixes: ["/admin/access/log"] },
   { id: "moysklad", label: "МойСклад", hint: "синхронизация, проблемы товаров", prefixes: ["/admin/moysklad"] },
   {
     id: "settings", label: "Настройки", hint: "магазин, доставка, оплата, налоги, сотрудники, настройки сайта",
@@ -91,14 +92,14 @@ export function allowed(role: Role, method: string, path: string): { ok: true } 
 export const PRESETS: Role[] = [
   {
     id: "seller", name: "Продавец",
-    sections: { orders: "edit", products: "view", reports: "none", customers: "view", promo: "none", wholesale: "none", merch: "edit", shifts: "view", stats: "none", social: "none", moysklad: "none", settings: "none" },
+    sections: { orders: "edit", products: "view", reports: "none", customers: "view", promo: "none", wholesale: "none", merch: "edit", shifts: "view", stats: "none", social: "none", moysklad: "none", settings: "none", journal: "none" },
   },
   {
     id: "backoffice", name: "Бэк-офис",
-    sections: { orders: "edit", products: "edit", reports: "view", customers: "edit", promo: "view", wholesale: "edit", merch: "view", shifts: "view", stats: "view", social: "edit", moysklad: "edit", settings: "none" },
+    sections: { orders: "edit", products: "edit", reports: "view", customers: "edit", promo: "view", wholesale: "edit", merch: "view", shifts: "view", stats: "view", social: "edit", moysklad: "edit", settings: "none", journal: "view" },
   },
   {
     id: "photo", name: "Фотограф",
-    sections: { orders: "none", products: "edit", reports: "none", customers: "none", promo: "none", wholesale: "none", merch: "view", shifts: "view", stats: "none", social: "edit", moysklad: "view", settings: "none" },
+    sections: { orders: "none", products: "edit", reports: "none", customers: "none", promo: "none", wholesale: "none", merch: "view", shifts: "view", stats: "none", social: "edit", moysklad: "view", settings: "none", journal: "none" },
   },
 ]

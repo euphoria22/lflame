@@ -9,6 +9,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   res.json({
     owner,
     role: role ? { id: role.id, name: role.name } : null,
-    sections: Object.fromEntries(SECTIONS.map((s) => [s.id, role ? role.sections[s.id] ?? "none" : "edit"])),
+    // Без роли — всё, кроме журнала действий: его видит владелец и роли, которым он разрешён
+    sections: Object.fromEntries(SECTIONS.map((s) => [s.id, role ? role.sections[s.id] ?? "none" : s.id === "journal" && !owner ? "none" : "edit"])),
   })
 }

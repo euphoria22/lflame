@@ -27,6 +27,29 @@ export type DropInput = { items: ItemInput[]; recipient: Partial<Recipient>; shi
   sale_pct?: number | null
   /** Своя цена (если партнёру включено): цена продажи каждого размера, процент, заработок — на депозит */
   custom?: { pct: number; deposit?: boolean; prices: Record<string, number> } | null
+  /** Распродажа со своей ценой (если партнёру включено): цена продажи каждого размера */
+  sale_own?: { prices: Record<string, number> } | null
+}
+
+type SaleOwnItem = { variant_id: string | null; title: string; qty: number; price: number; retail_price: number | null }
+
+/**
+ * Распродажа со своей ценой (ТЗ, п. 9.10): нам — цена продажи партнёра, но не больше цены на сайте сейчас; всё сверху — его заработок
+ * во взаимозачёт. Пример: на сайте 10 500 ₽, продал за 12 000 ₽ — нам 10 500 ₽, ему 1 500 ₽; продал за 10 000 ₽ — нам 10 000 ₽.
+ * Есть заработок — депозит с заказа не начисляется (множитель 0), нет — сумма × множитель партнёра.
+ */
+export function saleOwnItems<T extends SaleOwnItem>(items: T[], prices: Record<string, number>, sites: Map<string, number>, depositK: number) {
+  let earn = 0
+  const out = items.map((i) => {
+    const sale = Math.round(Number(prices?.[i.variant_id ?? ""]) * 100) / 100
+    const site = sites.get(i.variant_id ?? "") ?? i.retail_price ?? i.price
+    if (!Number.isFinite(sale) || sale <= 0) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: укажите цену продажи`)
+    if (sale > site * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
+    const price = Math.min(sale, site)
+    earn += i.qty * (sale - price)
+    return { ...i, price, retail_price: sale }
+  })
+  return { items: out, earn: Math.round(earn * 100) / 100, deposit_k: earn > 0 ? 0 : depositK }
 }
 
 /**
@@ -100,18 +123,21 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     if (!partner.sale_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Распродажа для вас не подключена — напишите менеджеру")
     if (!Number.isFinite(salePct) || salePct <= 0 || salePct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Скидка распродажи — от 1 до 90%")
   }
+  const saleOwn = body.sale_own && salePct === null ? body.sale_own : null
+  if (saleOwn && !partner.sale_own_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Распродажа со своей ценой для вас не подключена — напишите менеджеру")
   // Проверка остатка и запись заказа — по очереди с другими заказами (иначе два заказа «видят» одну последнюю штуку)
   const { order, items } = await withStockLock(container, async () => {
     const built = await buildItems(container, partner.id, "cash", body.items ?? [], true, "dropship")
+    const own = saleOwn ? saleOwnItems(built.items, saleOwn.prices, built.sites, partner.deposit_enabled ? partner.deposit_k ?? 2 : 0) : null
     // Своя цена: партнёр продал по своей цене и указал процент (как считается — задано ему в админке)
-    const custom = body.custom && salePct === null ? body.custom : null
+    const custom = body.custom && salePct === null && !saleOwn ? body.custom : null
     let customPct: number | null = null
     if (custom) {
       if (!partner.custom_price_enabled) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Своя цена для вас не подключена — напишите менеджеру")
       customPct = Math.round(Number(custom.pct) * 10) / 10
       if (!Number.isFinite(customPct) || customPct < 0 || customPct > 90) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Процент — от 0 до 90")
     }
-    const items = salePct !== null
+    const items = own ? own.items : salePct !== null
       // Распродажа: цена — розница со скидкой (её платит покупатель), комиссии нет
       ? built.items.map((i) => ({ ...i, price: salePrice(i.retail_price ?? i.price, salePct) }))
       : custom
@@ -145,12 +171,13 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
       comment: str(body.comment, 2000) || null, total: t.total, units: t.units,
       recipient: recipient as never, shipping, partner_ref: ref, delivery_cost: delivery, deferred, from_site: fromSite,
       // Заказ с сайта у партнёра «без комиссии» — должен полную цену покупателя
-      no_commission: fromSite && partner.site_no_commission && salePct === null && !custom,
+      no_commission: fromSite && partner.site_no_commission && salePct === null && !custom && !own,
       custom_pct: customPct, custom_mode: custom ? partner.custom_price_mode : null,
       // Заработок — на депозит, только если депозит партнёру включён
       custom_deposit: Boolean(custom?.deposit) && partner.deposit_enabled,
       // Депозит выключен у партнёра — распродажа его не пополняет (множитель 0)
-      sale_pct: salePct, deposit_k: salePct === null ? null : partner.deposit_enabled ? partner.deposit_k ?? 2 : 0,
+      sale_pct: salePct, deposit_k: own ? own.deposit_k : salePct === null ? null : partner.deposit_enabled ? partner.deposit_k ?? 2 : 0,
+      sale_own: Boolean(own),
       history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
     })
     await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))

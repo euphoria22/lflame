@@ -1,12 +1,12 @@
 /** Оптовый кабинет: типы данных (общие для сервера и браузера) */
 export type B2bDropTerms = { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; deposit?: boolean; deposit_k: number; site_no_commission: boolean; feed: boolean }
 /** Деньги дроп-заказа: розница, цена партнёра, комиссия, доставка; due — сколько платит покупатель (обычный) или партнёр (с сайта) */
-export type B2bMoney = { retail: number; drop: number; commission: number; delivery: number; due: number; sale_pct: number | null; deposit: number }
+export type B2bMoney = { retail: number; drop: number; commission: number; delivery: number; due: number; sale_pct: number | null; deposit: number; /** Распродажа со своей ценой */ sale_own?: boolean }
 export type B2bPartner = { company: string; inn: string | null; contact_name: string; phone: string; city: string; email: string; status: "pending" | "approved" | "rejected" | "blocked"; owner: boolean; dropship: B2bDropTerms | null }
 export type B2bConfig = { transfer_pct: number; min_order: number; brand_terms?: import("./b2b-terms").BrandTerm[] }
 /** drop — цена дропшиппинга (есть только у партнёров с дропом) */
 /** ask / drop_ask — цена требует уточнения (нет себестоимости): не показываем и не даём заказать */
-export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean }
+export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; /** Цена на сайте сейчас (в акцию — цена акции) */ site?: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean }
 export type B2bItem = {
   id: string; handle: string; title: string; brand: { handle: string; name: string } | null; category: { handle: string; name: string } | null
   gender: string; color_name: string | null; image: string | null; images_count: number; preorder: boolean; preorder_date: string | null; outlet: boolean
@@ -36,7 +36,7 @@ export const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 
 /** Раздел «Дроп» в кабинете: условия, неоплаченное, секрет ссылки на фид */
 export type B2bDrop = {
-  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; custom: "commission" | "discount" | null; deposit: boolean; deposit_k: number; site_no_commission: boolean }
+  terms: { payment: "prepay" | "deferred"; days: number; limit: number | null; cdek: boolean; site_deferred: boolean; sale: boolean; sale_own?: boolean; custom: "commission" | "discount" | null; deposit: boolean; deposit_k: number; site_no_commission: boolean }
   /** Остаток депозита на выкуп */
   deposit: number
   debt: { total: number; overdue: number }
@@ -54,6 +54,8 @@ export type B2bMoneyPage = {
   history: { id: string; period_to: string; site_owed: number; commission: number; net: number; orders: number; order_ids: number[] | null; created_at: string }[]
   deposit: { balance: number; entries: B2bDepositEntry[] }
   deposit_k: number; sale: boolean; deposit_enabled: boolean
+  /** План распродажи за месяц: продано, план, множитель сейчас и после плана */
+  plan?: { total: number; from: number; k: number; k_high: number } | null
 }
 export type B2bTeam = { owner: { email: string; name: string }; members: { id: string; email: string; name: string | null; created_at: string }[]; me: string }
 
