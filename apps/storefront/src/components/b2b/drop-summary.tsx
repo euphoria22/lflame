@@ -51,7 +51,7 @@ export function DropSummary({ order, prepay }: { order: B2bOrder; prepay: boolea
             {row(d.deferred ? "Во взаимозачёт" : "Покупатель платит", rub(m.due), true)}
             {m.sale_own && m.commission > 0 ? row("Ваш заработок (дороже сайта)", rub(m.commission)) : m.deposit > 0
               ? row(m.sale_pct !== null || m.sale_own ? "На депозит после отправки" : "Ваш заработок — на депозит", `+${rub(m.deposit)}`)
-              : m.commission > 0 && row(d.deferred ? "Ваша цена" : "Ваша комиссия", d.deferred ? rub(m.drop) : rub(m.commission))}
+              : m.commission > 0 && row("Ваш заработок", rub(m.commission))}
           </dl>
           <p className="mt-3 text-[12px] leading-relaxed text-muted">
             {d.deferred ? "Отправим после подтверждения менеджером." : `Менеджер подтвердит наличие${prepay ? " и пришлёт реквизиты для оплаты покупателем" : ""}, после оплаты отправим.`}

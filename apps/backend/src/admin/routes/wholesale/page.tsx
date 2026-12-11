@@ -322,7 +322,7 @@ function DropPanel({ order, items, partner, label, busy, act }: {
           </Text>
         ) : (
           <Text size="small" className="mt-1 text-ui-fg-subtle">
-            Предоплата: покупатель платит нам розницу {rub(m.retail)}{m.delivery ? ` + доставка ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Комиссия партнёру {rub(m.commission)} — во взаимозачёт
+            Предоплата: покупатель платит нам цену продажи {rub(m.retail)}{m.delivery ? ` + доставка ${rub(m.delivery)}` : ""} = <b className="text-ui-fg-base">{rub(m.due)}</b>. Заработок партнёра {rub(m.commission)} — во взаимозачёт
           </Text>
         )}
         {order.sale_pct === null && !order.sale_own && order.custom_pct === null && !order.settled_at && order.status !== "canceled" && (
@@ -957,9 +957,7 @@ function dropSummary(p: Partner): string[] {
   if (!p.dropship) return []
   const out = [p.drop_payment === "deferred" ? `отсрочка ${p.drop_days} дн.` : p.drop_site_deferred ? `предоплата, с сайта — отсрочка ${p.drop_days} дн.` : "предоплата"]
   if (p.drop_auto) out.push("автоприём")
-  if (p.sale_enabled) out.push("распродажа −%")
-  if (p.sale_own_enabled) out.push("распродажа со своей ценой")
-  if (p.custom_price_enabled) out.push("своя цена")
+  if (p.sale_own_enabled) out.push("распродажа в депозит")
   if (p.deposit_enabled) out.push(`депозит × ${p.deposit_k ?? 2}${p.deposit_k_high && p.deposit_high_from ? ` (от ${rub(p.deposit_high_from)} в месяц — × ${p.deposit_k_high})` : ""}`)
   if (p.drop_cdek) out.push("СДЭК от магазина")
   return out
@@ -980,7 +978,6 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
     } catch (e) { toast.error((e as Error).message) } finally { setBusy(false) }
   }
   const deferredAny = f.drop_payment === "deferred" || f.drop_site_deferred
-  const anySale = f.sale_enabled || f.sale_own_enabled
   return (
     <div className="flex flex-col gap-3">
       <Opt on={f.dropship} set={put("dropship")} title="Дропшиппинг включён" hint="В кабинете партнёра появятся раздел «Дроп», фид товаров и заказы с адресом покупателя" />
@@ -1012,31 +1009,22 @@ function DropSettings({ p, onSaved }: { p: Partner; onSaved: () => void }) {
             )}
           </Group>
 
-          <Group title="Цена в заказе" hint="Что партнёр может выбрать в блоке «Цена». «Обычная» — всегда">
-            <Opt on={f.sale_enabled} set={put("sale_enabled")} title="Распродажа −10…30%" hint="Скидка покупателю от розницы. Комиссии нет, депозит пополняется" />
-            <Opt on={f.sale_own_enabled} set={put("sale_own_enabled")} title="Распродажа со своей ценой" hint="Партнёр сам ставит цену. Нам — не больше цены на сайте. Продал дороже — разница его заработок во взаимозачёт и без депозита; не дороже — депозит с суммы продажи" />
-            <Opt on={f.custom_price_enabled} set={put("custom_price_enabled")} title="Своя цена с процентом" hint="Партнёр указывает цену продажи (11 000 ₽ вместо 9 990 ₽) и свой процент">
-              <Text size="xsmall" className="text-ui-fg-subtle">Процент партнёра — это:</Text>
-              <Radio on={f.custom_price_mode === "commission"} set={() => put("custom_price_mode")("commission")}>комиссия от цены продажи (11 000 ₽, 10% → партнёру 1 100 ₽)</Radio>
-              <Radio on={f.custom_price_mode === "discount"} set={() => put("custom_price_mode")("discount")}>скидка от нашей розницы (9 990 ₽ −10% = 8 991 ₽ нам, остальное — ему)</Radio>
-            </Opt>
-            <Text size="xsmall" className="text-ui-fg-muted">Цены дропа задаются во вкладке «Цены» карточки: правило «Только дроп», например «Все товары — скидка от розницы 22%».</Text>
+          <Group title="Цена продажи" hint="Партнёр сам ставит цену продажи у каждого товара (по умолчанию — розница)">
+            <Text size="small">Нам — его цена дропа, всё, что выше, — его заработок во взаимозачёт. Ниже своей цены продать нельзя.</Text>
+            <Text size="xsmall" className="text-ui-fg-muted">Цена дропа задаётся во вкладке «Цены»: правило «Только дроп», например «Все товары — скидка от розницы 20%».</Text>
           </Group>
 
-          <Group title="Депозит на выкуп" hint="Пополняется с заказов по распродаже после отправки, тратится на выкуп партий">
-            <Opt on={f.deposit_enabled} set={put("deposit_enabled")} title="Депозит включён" hint="Выключен — не начисляется и партнёр его не видит">
-              {anySale ? (
-                <div className="flex flex-col gap-2 text-sm">
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                    <div><Label size="small">Обычно: сумма ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => put("deposit_k")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
-                    <div><Label size="small">План за месяц, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без плана" value={spaced(f.deposit_high_from)} onChange={(e) => put("deposit_high_from")(e.target.value.replace(/\D/g, ""))} /></div>
-                    <div><Label size="small">План выполнен: ×</Label><Input className="mt-1" inputMode="decimal" placeholder="—" disabled={!f.deposit_high_from} value={f.deposit_k_high} onChange={(e) => put("deposit_k_high")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
-                  </div>
-                  {f.deposit_high_from && f.deposit_k_high ? <Text size="small">Продал за месяц на {spaced(f.deposit_high_from)} ₽ и больше — весь месяц × {f.deposit_k_high}, иначе × {f.deposit_k || 0}.</Text> : null}
-                  <Text size="xsmall" className="text-ui-fg-subtle">План — по отправленным заказам распродажи за календарный месяц (сколько заплатили покупатели). Набрали — прошлым заказам месяца доначисляем. Партнёр видит прогресс в «Расчётах».</Text>
-                </div>
-              ) : <Text size="xsmall" className="text-ui-fg-subtle">Включите распродажу в блоке «Цена в заказе» — депозит пополняется с неё.</Text>}
+          <Group title="Распродажа в депозит" hint="Для партнёров, которые распродают остатки за депозит на выкуп">
+            <Opt on={f.sale_own_enabled} set={(v) => setF((cur) => ({ ...cur, sale_own_enabled: v, deposit_enabled: v ? true : cur.deposit_enabled }))} title="Включена" hint="В заказе появится выбор «Обычная продажа / Распродажа в депозит». Нам — цена на сайте. Продал не дороже сайта — депозит с суммы × множитель; дороже — разница его заработок, без депозита">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div><Label size="small">Депозит: сумма ×</Label><Input className="mt-1" inputMode="decimal" value={f.deposit_k} onChange={(e) => put("deposit_k")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
+                <div><Label size="small">План за месяц, ₽</Label><Input className="mt-1" inputMode="numeric" placeholder="без плана" value={spaced(f.deposit_high_from)} onChange={(e) => put("deposit_high_from")(e.target.value.replace(/\D/g, ""))} /></div>
+                <div><Label size="small">План выполнен: ×</Label><Input className="mt-1" inputMode="decimal" placeholder="—" disabled={!f.deposit_high_from} value={f.deposit_k_high} onChange={(e) => put("deposit_k_high")(e.target.value.replace(/[^\d.,]/g, ""))} /></div>
+              </div>
+              {f.deposit_high_from && f.deposit_k_high ? <Text size="small">Распродал за месяц на {spaced(f.deposit_high_from)} ₽ и больше — весь месяц × {f.deposit_k_high}, иначе × {f.deposit_k || 0}.</Text> : null}
+              <Text size="xsmall" className="text-ui-fg-subtle">В план идут только отправленные заказы «Распродажа в депозит» за календарный месяц; обычные продажи не идут. Набрал план — прошлым заказам месяца доначисляем. Партнёр видит прогресс в «Расчётах».</Text>
             </Opt>
+            {!f.sale_own_enabled && f.deposit_enabled && <Opt on={f.deposit_enabled} set={put("deposit_enabled")} title="Показывать депозит в кабинете" hint="Остаток депозита со старых распродаж" />}
           </Group>
 
           <Group title="Отправка и МойСклад">

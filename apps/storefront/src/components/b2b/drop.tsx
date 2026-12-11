@@ -1,9 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { usePathname, useRouter } from "next/navigation"
+import { useEffect, useState, useTransition } from "react"
 
-import { rub, type B2bDrop, type B2bOrder } from "@/lib/b2b-types"
+import { rub, type B2bDrop, type B2bFound, type B2bOrder } from "@/lib/b2b-types"
 import { ReceiptList, UploadDrop } from "./file-drop"
 import { B2bImg } from "./b2b-img"
 import { DropSummary } from "./drop-summary"
@@ -82,8 +83,61 @@ function payState(o: B2bOrder) {
   return <span>ждёт оплаты покупателя</span>
 }
 
+type Filter = { q: string; month: string; status: string; limit: number }
+const STATUSES = [["", "Все"], ["active", "В работе"], ["label", "Нужна накладная"], ["shipped", "Отправлены"], ["canceled", "Отменены"]] as const
+const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"]
+const monthName = (m: string) => { const [y, mm] = m.split("-"); return `${MONTHS[Number(mm) - 1]} ${y}` }
+const orderWord = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "заказ" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "заказа" : "заказов")
+
+/** Поиск и фильтры заказов: всё в адресе страницы, ищет сервер */
+function OrderFilters({ filter, found }: { filter: Filter; found: B2bFound | null }) {
+  const router = useRouter()
+  const path = usePathname()
+  const [pending, start] = useTransition()
+  const [q, setQ] = useState(filter.q)
+  const go = (patch: Partial<Filter>) => {
+    const f = { ...filter, ...patch, limit: patch.limit ?? 30 }
+    const qs = new URLSearchParams()
+    if (f.q) qs.set("q", f.q)
+    if (f.month) qs.set("month", f.month)
+    if (f.status) qs.set("status", f.status)
+    if (f.limit > 30) qs.set("limit", String(f.limit))
+    start(() => router.replace(`${path}${qs.size ? `?${qs}` : ""}`, { scroll: false }))
+  }
+  // Поиск — через полсекунды после ввода
+  useEffect(() => {
+    if (q === filter.q) return
+    const t = setTimeout(() => go({ q: q.trim() }), 500)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- только при вводе
+  }, [q])
+  const any = filter.q || filter.month || filter.status
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="№ заказа, ваш номер, покупатель, модель или артикул" className="h-10 min-w-0 flex-1 basis-64 rounded-full border border-line bg-transparent px-4 text-[14px] outline-none focus:border-foreground" />
+        <select value={filter.month} onChange={(e) => go({ month: e.target.value })} className="h-10 rounded-full border border-line bg-transparent px-4 text-[14px] outline-none focus:border-foreground">
+          <option value="">Все месяцы</option>
+          {(found?.months ?? []).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
+        </select>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {STATUSES.map(([v, label]) => (
+          <button key={v} type="button" onClick={() => go({ status: v })} className={`rounded-full border px-3 py-1 text-[12px] ${filter.status === v ? "border-foreground bg-foreground text-background" : "border-line hover:border-foreground"}`}>{label}</button>
+        ))}
+        {any && <button type="button" onClick={() => { setQ(""); go({ q: "", month: "", status: "" }) }} className="ml-1 text-[12px] text-muted underline underline-offset-4 hover:text-foreground">Сбросить</button>}
+      </div>
+      {found && (
+        <p className={`text-[13px] ${pending ? "opacity-50" : ""}`}>
+          {found.total ? <>Найдено {found.total} {orderWord(found.total)}{found.sales ? <> · продажи <span className="font-mono">{rub(found.sales)}</span></> : null}{found.earn > 0 ? <> · ваш заработок <span className="font-mono">{rub(found.earn)}</span></> : null}{found.total > 1 && <span className="text-muted"> (без отменённых)</span>}</> : "Ничего не нашлось"}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** Раздел «Дроп»: условия, фид, заказы покупателей */
-export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; orders: B2bOrder[]; origin: string; sent: string | null }) {
+export function B2bDropPage({ drop, orders, found = null, filter = { q: "", month: "", status: "", limit: 30 }, origin, sent }: { drop: B2bDrop; orders: B2bOrder[]; found?: B2bFound | null; filter?: Filter; origin: string; sent: string | null }) {
   const t = drop.terms
   const prepay = t.payment === "prepay"
   const s = drop.settlement
@@ -113,7 +167,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
           <h2 className="eyebrow mt-5 text-muted">Взаиморасчёт сейчас{s.orders ? ` · ${s.orders} заказ.` : ""}</h2>
           <dl className="mt-3 space-y-2 text-[13px]">
             <div className="flex justify-between gap-3"><dt className="text-muted">Заказы с сайта — вы должны</dt><dd className="font-mono">{rub(s.site_owed)}</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-muted">Ваша комиссия — должны вам</dt><dd className="font-mono">{rub(s.commission)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">Ваш заработок — должны вам</dt><dd className="font-mono">{rub(s.commission)}</dd></div>
             <div className="flex justify-between gap-3 border-t border-line pt-2"><dt>{s.net >= 0 ? "Итого вы переводите" : "Итого переводим вам"}</dt><dd className="font-mono">{rub(Math.abs(s.net))}</dd></div>
             {drop.terms.deposit && <div className="flex justify-between gap-3"><dt className="text-muted">Депозит на выкуп</dt><dd className="font-mono">{rub(drop.deposit)}</dd></div>}
             <div><Link href="/money" className="text-[12px] text-muted underline underline-offset-4 hover:text-foreground">Подробно: кто кому должен и почему</Link></div>
@@ -127,7 +181,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
       </div>
 
       <h2 className="mt-10 text-[18px] tracking-tight">Заказы</h2>
-      {!orders.length && <p className="mt-3 text-[14px] text-muted">Заказов пока нет.</p>}
+      <OrderFilters key={`${filter.q}|${filter.month}|${filter.status}`} filter={filter} found={found} />
+      {!orders.length && !found && <p className="mt-3 text-[14px] text-muted">Заказов пока нет.</p>}
       <div className="mt-3 space-y-3">
         {orders.map((o) => {
           const d = o.drop!
@@ -140,7 +195,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                 <span className={`rounded-full px-2.5 py-0.5 text-[12px] ${o.fake ? "bg-red-100 text-red-900" : (TONE[o.status] ?? "")}`}>{o.status_label}</span>
                 <span className="text-[13px] text-muted">{r?.name}{r?.city ? `, ${r.city}` : ""}</span>
                 {d.money.sale_pct !== null && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа −{d.money.sale_pct}%</span>}
-                {d.money.sale_own && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа, своя цена</span>}
+                {d.money.sale_own && <span className="rounded-full bg-sale/10 px-2.5 py-0.5 text-[12px] text-sale">распродажа в депозит</span>}
+                {d.money.commission > 0 && !d.money.sale_pct && <span className="text-[12px] text-emerald-800">заработок {rub(d.money.commission)}</span>}
                 {o.returned_total > 0 && <span className="rounded-full bg-black/5 px-2.5 py-0.5 text-[12px]">возврат {rub(o.returned_total)}</span>}
                 <span className="ml-auto font-mono text-[14px]">{rub(d.money.due)}</span>
                 <span className="text-[12px] text-muted">{payState(o)}</span>
@@ -167,8 +223,8 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                         : d.money.commission === 0 && d.money.retail > 0
                         ? <p className="mt-1">Без комиссии: {d.deferred ? "вы должны" : "покупатель платит"} полную цену {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}</p>
                         : d.deferred
-                        ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + доставка ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт</p>
-                        : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + доставка ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваша комиссия {rub(d.money.commission)} во взаимозачёт</p>}
+                        ? <p className="mt-1">Заказ с сайта: вы должны {rub(d.money.drop)}{d.money.delivery ? ` + доставка ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""} во взаимозачёт{d.money.commission > 0 ? `, ваш заработок ${rub(d.money.commission)} остаётся у вас` : ""}</p>
+                        : <p className="mt-1">Покупатель платит {rub(d.money.retail)}{d.money.delivery ? ` + доставка ${rub(d.money.delivery)} = ${rub(d.money.due)}` : ""}, ваш заработок {rub(d.money.commission)} во взаимозачёт</p>}
                       {d.shipping === "own" && o.status !== "canceled" && o.status !== "shipped" && (
                         <div className="mt-2">
                           {d.has_label ? <p className="mb-1 text-[12px] text-emerald-800">Накладная получена</p> : <p className="mb-1 text-[12px] text-sale">Нужна накладная</p>}
@@ -193,7 +249,7 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
                           {i.size && <span className="text-muted"> · {i.size}</span>}
                           {i.returned_qty > 0 && <span className="text-sale"> · возврат {i.returned_qty} шт</span>}
                         </div>
-                        <span className="font-mono">{i.qty} × {rub(i.price)}</span>
+                        <span className="text-right font-mono">{i.qty} × {rub(Math.max(i.retail_price ?? 0, i.price))}{(i.retail_price ?? 0) > i.price && <span className="block text-[11px] text-muted">{d.money.sale_own ? "нам" : "ваша цена"} {rub(i.price)}</span>}</span>
                       </div>
                     ))}
                   </div>
@@ -205,6 +261,11 @@ export function B2bDropPage({ drop, orders, origin, sent }: { drop: B2bDrop; ord
           )
         })}
       </div>
+      {found && found.total > orders.length && (
+        <div className="mt-4 text-center">
+          <Link scroll={false} href={`?${new URLSearchParams({ ...(filter.q ? { q: filter.q } : {}), ...(filter.month ? { month: filter.month } : {}), ...(filter.status ? { status: filter.status } : {}), limit: String(filter.limit + 30) })}`} className="pill">Показать ещё · {Math.min(30, found.total - orders.length)} из {found.total - orders.length}</Link>
+        </div>
+      )}
     </div>
   )
 }
