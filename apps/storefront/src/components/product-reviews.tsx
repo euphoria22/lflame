@@ -18,13 +18,14 @@ const date = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { day: "
 /** Полоски «сколько каких оценок» — когда отзывов достаточно, иначе это пустые нули */
 const BARS_FROM = 5
 
-/** Подсказка у выбора размера: «Обычно садится в размер · по 4 отзывам». Только если мнение явное (одно преобладает) */
-export function fitHint(s: ReviewSummary): string | null {
+/** Метка у выбора размера: «В размер» / «Маломерит» / «Большемерит» — только если мнение покупателей явное (одно преобладает) */
+export type FitHint = { label: string; title: string }
+export function fitHint(s: ReviewSummary): FitHint | null {
   const list = (Object.entries(s.fit) as [Fit, number][]).sort((a, b) => b[1] - a[1])
   const total = list.reduce((n, [, c]) => n + c, 0)
   if (total < 2 || list[0][1] === list[1][1]) return null
-  const text = { small: "Маломерит — лучше взять на размер больше", ok: "Обычно садится в размер", big: "Большемерит — можно взять на размер меньше" }[list[0][0]]
-  return `${text} · по ${total} ${total % 10 === 1 && total % 100 !== 11 ? "отзыву" : "отзывам"}`
+  const advice = { small: "лучше взять на размер больше", ok: "садится в размер", big: "можно взять на размер меньше" }[list[0][0]]
+  return { label: FIT[list[0][0]], title: `По ${total} ${total % 10 === 1 && total % 100 !== 11 ? "отзыву" : "отзывам"}: ${advice}` }
 }
 
 export function ProductReviews({ productId, data }: { productId: string; data: Reviews }) {

@@ -29,7 +29,7 @@ const ReturnIcon = ({ className }: { className?: string }) => (
  * Без лишнего текста: цвет — в «Характеристиках», условия — тремя короткими ссылками,
  * вопрос в мессенджер — одной строкой.
  */
-export function ProductInfo({ product, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: string | null }) {
+export function ProductInfo({ product, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: { label: string; title: string } | null }) {
   const ask = `${SUPPORT.telegram}?text=${encodeURIComponent(`Здравствуйте! Вопрос по товару «${product.title}»: ${SITE_URL}${routes.product(product.handle)}`)}`
   // Стеклянные плитки — как шапка и плашки на фото: на белом фоне видны по мягкой тени и кромке
   const cond = "glass flex min-w-0 flex-col items-start gap-1.5 break-words rounded-2xl px-2.5 py-3 text-[12px] leading-tight transition-transform duration-300 hover:-translate-y-0.5"
