@@ -8,6 +8,7 @@ import { ProductInfo } from "@/components/product-info"
 import { ProductGallery } from "@/components/product-gallery"
 import { ProductRail } from "@/components/product-rail"
 import { ProductReviews, reviewsWord } from "@/components/product-reviews"
+import { ReviewsLink } from "@/components/reviews-link"
 import { Stars } from "@/components/stars"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
@@ -106,14 +107,14 @@ export default async function ProductPage({ params }: Props) {
 
         {/* Информация: на десктопе закреплена при прокрутке */}
         <div className="md:order-1">
-          <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10">
+          <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10 md:has-[#reviews[open]]:static">
             <ProductInfo product={product} sizeChart={sizeChart} />
 
             {reviews.summary.count > 0 && (
-              <a href="#reviews" className="mt-5 inline-flex items-center gap-2 text-[12px] text-muted hover:text-foreground">
+              <ReviewsLink>
                 <Stars value={reviews.summary.average} className="size-3.5" />
                 <span>{reviews.summary.average.toFixed(1).replace(".", ",")} · {reviews.summary.count} {reviewsWord(reviews.summary.count)}</span>
-              </a>
+              </ReviewsLink>
             )}
 
             <div className="mt-8 divide-y divide-line border-y border-line">
@@ -134,12 +135,11 @@ export default async function ProductPage({ params }: Props) {
                   ))}
                 </dl>
               </Accordion>
+              <ProductReviews productId={product.id} data={reviews} />
             </div>
           </div>
         </div>
       </div>
-
-      <ProductReviews productId={product.id} data={reviews} />
 
       {product.brand && (
         <ProductRail title={`Ещё ${product.brand.name}`} items={sameBrand}
