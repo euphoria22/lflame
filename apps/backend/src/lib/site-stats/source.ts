@@ -1,17 +1,26 @@
 /**
  * Источник визита по адресу, откуда пришёл посетитель, и меткам utm.
  * channel: search — поисковики, ads — реклама, social — соцсети, messenger — мессенджеры,
- * email — рассылки, referral — другие сайты, direct — прямые заходы (закладки, ввод адреса, приложения без адреса).
+ * email — рассылки, ai — нейросети (ChatGPT, Perplexity…), referral — другие сайты,
+ * direct — прямые заходы (закладки, ввод адреса, приложения без адреса).
  */
-export type Channel = "search" | "ads" | "social" | "messenger" | "email" | "referral" | "direct"
+export type Channel = "search" | "ads" | "social" | "messenger" | "email" | "ai" | "referral" | "direct"
 export type Source = { source: string; channel: Channel; referrer: string | null }
 
 export const CHANNEL_LABEL: Record<Channel, string> = {
   search: "Поисковики", ads: "Реклама", social: "Соцсети", messenger: "Мессенджеры",
-  email: "Рассылки", referral: "Другие сайты", direct: "Прямые заходы",
+  email: "Рассылки", ai: "Нейросети", referral: "Другие сайты", direct: "Прямые заходы",
 }
 
 const HOSTS: [RegExp, string, Channel][] = [
+  // Нейросети — раньше поисковиков: gemini.google.com и alice.yandex.ru иначе попали бы в «Google» и «Яндекс»
+  [/(^|\.)(chatgpt\.com|chat\.openai\.com)$/, "ChatGPT", "ai"],
+  [/(^|\.)perplexity\.ai$/, "Perplexity", "ai"],
+  [/(^|\.)gemini\.google\.com$/, "Gemini", "ai"],
+  [/(^|\.)claude\.ai$/, "Claude", "ai"],
+  [/(^|\.)copilot\.microsoft\.com$/, "Copilot", "ai"],
+  [/(^|\.)(chat\.deepseek\.com|deepseek\.com)$/, "DeepSeek", "ai"],
+  [/(^|\.)alice\.yandex\.ru$/, "Алиса", "ai"],
   [/(^|\.)yandex\.[a-z.]+$|(^|\.)ya\.ru$/, "Яндекс", "search"],
   [/(^|\.)google\.[a-z.]+$/, "Google", "search"],
   [/(^|\.)bing\.com$/, "Bing", "search"],
@@ -24,6 +33,7 @@ const HOSTS: [RegExp, string, Channel][] = [
   [/(^|\.)dzen\.ru$/, "Дзен", "social"],
   [/(^|\.)pinterest\.[a-z.]+$/, "Pinterest", "social"],
   [/(^|\.)tiktok\.com$/, "TikTok", "social"],
+  [/(^|\.)(facebook\.com|fb\.com|fb\.me)$/, "Facebook", "social"],
   [/(^|\.)(t\.me|telegram\.org|telegram\.me)$/, "Telegram", "messenger"],
   [/(^|\.)(whatsapp\.com|wa\.me)$/, "WhatsApp", "messenger"],
   [/(^|\.)avito\.ru$/, "Авито", "referral"],
@@ -34,6 +44,8 @@ const UTM_SOURCES: [RegExp, string][] = [
   [/^(vk|vkontakte|vk[_-]?ads)$/, "ВКонтакте"], [/^(tg|telegram)$/, "Telegram"],
   [/^(ig|instagram|insta)$/, "Instagram"], [/^(email|mail|newsletter|unisender|sendpulse)$/, "Рассылка"],
   [/^avito$/, "Авито"],
+  [/^(fb|facebook|meta)$/, "Facebook"],
+  [/^(chatgpt(\.com)?|openai)$/, "ChatGPT"], [/^perplexity(\.ai)?$/, "Perplexity"],
 ]
 
 function hostOf(ref: string | null | undefined): string | null {

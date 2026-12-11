@@ -22,6 +22,7 @@ export type CollectInput = {
   device: string
   os?: string | null
   browser?: string | null
+  country?: string | null
   start: { ref?: string | null; landing?: string | null; utm_source?: string | null; utm_medium?: string | null; utm_campaign?: string | null; yclid?: boolean }
   events: SiteEvent[]
 }
@@ -80,16 +81,17 @@ export async function collect(container: MedusaContainer, input: CollectInput, n
   const device = DEVICES.has(input.device) ? input.device : "desktop"
 
   const res = await pg.raw(
-    `insert into site_session (id, sid, visitor_id, day, started_at, last_at, source, channel, utm_campaign, referrer, landing, device, os, browser,
+    `insert into site_session (id, sid, visitor_id, day, started_at, last_at, source, channel, utm_campaign, referrer, landing, device, os, browser, country,
        pageviews, product_views, carts, checkout, order_display_id)
-     values ('ss_' || md5(random()::text || clock_timestamp()::text), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     values ('ss_' || md5(random()::text || clock_timestamp()::text), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      on conflict (sid) do update set last_at = greatest(site_session.last_at, excluded.last_at),
        pageviews = site_session.pageviews + excluded.pageviews, product_views = site_session.product_views + excluded.product_views,
        carts = site_session.carts + excluded.carts, checkout = site_session.checkout or excluded.checkout,
-       order_display_id = coalesce(excluded.order_display_id, site_session.order_display_id), updated_at = now()
+       order_display_id = coalesce(excluded.order_display_id, site_session.order_display_id),
+       country = coalesce(site_session.country, excluded.country), updated_at = now()
      returning (xmax = 0) as inserted`,
     [input.sid, input.vid, day, now, now, src.source, src.channel, short(s.utm_campaign, 100), src.referrer, landing, device,
-      short(input.os, 40), short(input.browser, 40), pageviews, productViews, carts, checkout, order]
+      short(input.os, 40), short(input.browser, 40), typeof input.country === "string" && /^[A-Z]{2}$/.test(input.country) ? input.country : null, pageviews, productViews, carts, checkout, order]
   )
   const inserted = Boolean(res.rows?.[0]?.inserted)
 

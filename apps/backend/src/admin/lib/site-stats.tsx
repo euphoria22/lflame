@@ -1,4 +1,5 @@
 import { Container, Heading, Text } from "@medusajs/ui"
+import { Fragment, useState } from "react"
 
 /** Раздел «Посещаемость» на странице «Статистика»: данные из /admin/stats/site */
 type Row = { key: string; visits: number; visitors: number; bounce: number; orders: number; revenue: number; conversion: number }
@@ -12,6 +13,7 @@ export type SiteReport = {
   by_day: { key: string; visits: number; visitors: number; orders: number }[]
   by_hour: number[]
   channels: Row[]; sources: Row[]; campaigns: Row[]; devices: Row[]; os: Row[]; browsers: Row[]; landings: Row[]
+  countries?: Row[]; source_countries?: Record<string, Row[]>; channel_countries?: Record<string, Row[]>
   pages: { key: string; views: number; entries: number }[]
   products: { key: string; title: string; views: number; carts: number }[]
   searches: { key: string; count: number }[]
@@ -57,9 +59,28 @@ function Box({ title, note, children }: { title: string; note?: string; children
 
 const Empty = () => <Text size="small" className="text-ui-fg-muted">Нет данных за период</Text>
 
-/** Таблица источников, устройств, страниц входа: визиты, посетители, отказы, конверсия, заказы, выручка */
-function Table({ title, note, rows, first }: { title: string; note?: string; rows: Row[]; first: string }) {
+/** Строка таблицы: визиты, посетители, отказы, конверсия, заказы, выручка */
+function Cells({ r }: { r: Row }) {
+  return (
+    <>
+      <td className="py-1.5 pr-3 text-right">{int(r.visits)}</td>
+      <td className="py-1.5 pr-3 text-right">{int(r.visitors)}</td>
+      <td className="py-1.5 pr-3 text-right">{r.bounce}%</td>
+      <td className="py-1.5 pr-3 text-right font-medium">{r.conversion}%</td>
+      <td className="py-1.5 pr-3 text-right">{r.orders}</td>
+      <td className="py-1.5 text-right">{r.revenue ? rub(r.revenue) : "—"}</td>
+    </>
+  )
+}
+
+/**
+ * Таблица источников, устройств, страниц входа. С detail строки раскрываются по нажатию:
+ * под каналом или источником — страны его посетителей
+ */
+function Table({ title, note, rows, first, detail }: { title: string; note?: string; rows: Row[]; first: string; detail?: Record<string, Row[]> }) {
   const max = Math.max(1, ...rows.map((r) => r.visits))
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })
   return (
     <Box title={title} note={note}>
       {!rows.length ? <Empty /> : (
@@ -77,26 +98,45 @@ function Table({ title, note, rows, first }: { title: string; note?: string; row
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} className="border-t border-ui-border-base">
-                  <td className="max-w-[260px] py-1.5 pr-3">
-                    <div className="truncate text-ui-fg-base" title={r.key}>{r.key}</div>
-                    <div className="mt-1 h-1 rounded-full bg-ui-bg-subtle"><div className="h-1 rounded-full bg-ui-fg-interactive" style={{ width: `${(r.visits / max) * 100}%` }} /></div>
-                  </td>
-                  <td className="py-1.5 pr-3 text-right">{int(r.visits)}</td>
-                  <td className="py-1.5 pr-3 text-right">{int(r.visitors)}</td>
-                  <td className="py-1.5 pr-3 text-right">{r.bounce}%</td>
-                  <td className="py-1.5 pr-3 text-right font-medium">{r.conversion}%</td>
-                  <td className="py-1.5 pr-3 text-right">{r.orders}</td>
-                  <td className="py-1.5 text-right">{r.revenue ? rub(r.revenue) : "—"}</td>
-                </tr>
-              ))}
+              {rows.map((r) => {
+                const sub = detail?.[r.key]
+                const shown = sub && open.has(r.key)
+                return (
+                  <Fragment key={r.key}>
+                    <tr className={`border-t border-ui-border-base ${sub ? "cursor-pointer hover:bg-ui-bg-base-hover" : ""}`}
+                      onClick={sub ? () => toggle(r.key) : undefined} title={sub ? "Нажмите — страны посетителей" : undefined}>
+                      <td className="max-w-[260px] py-1.5 pr-3">
+                        <div className="flex items-center gap-1 truncate text-ui-fg-base" title={r.key}>
+                          {sub && <span className="w-3 shrink-0 text-xs text-ui-fg-muted">{shown ? "▾" : "▸"}</span>}
+                          <span className="truncate">{r.key}</span>
+                        </div>
+                        <div className="mt-1 h-1 rounded-full bg-ui-bg-subtle"><div className="h-1 rounded-full bg-ui-fg-interactive" style={{ width: `${(r.visits / max) * 100}%` }} /></div>
+                      </td>
+                      <Cells r={r} />
+                    </tr>
+                    {shown && sub.map((c) => (
+                      <tr key={`${r.key}|${c.key}`} className="bg-ui-bg-subtle text-xs text-ui-fg-subtle">
+                        <td className="max-w-[260px] truncate py-1 pl-5 pr-3">{countryName(c.key)}</td>
+                        <Cells r={c} />
+                      </tr>
+                    ))}
+                  </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
       )}
     </Box>
   )
+}
+
+const regionNames = (() => { try { return new Intl.DisplayNames(["ru"], { type: "region" }) } catch { return null } })()
+/** «RU» → «🇷🇺 Россия»; «—» — страна не определилась */
+function countryName(code: string) {
+  if (!/^[A-Z]{2}$/.test(code)) return "Не определена"
+  const flag = String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
+  return `${flag} ${regionNames?.of(code) ?? code}`
 }
 
 function Funnel({ steps }: { steps: SiteReport["funnel"] }) {
@@ -209,11 +249,15 @@ export function SiteSection({ data }: { data: SiteReport }) {
       </div>
       <div className="grid gap-3 xl:grid-cols-2">
         <Funnel steps={data.funnel} />
-        <Table title="Каналы" note="Откуда приходят: поиск, соцсети, реклама, прямые заходы" rows={data.channels} first="Канал" />
+        <Table title="Каналы" note="Откуда приходят: поиск, соцсети, реклама, нейросети, прямые заходы. Нажмите на строку — страны" rows={data.channels} first="Канал" detail={data.channel_countries} />
       </div>
       <Daily rows={data.by_day} />
-      <Table title="Источники" note="Конкретные сайты и метки utm. Заказ засчитывается источнику, если оформлен в том же визите" rows={data.sources} first="Источник" />
+      <Table title="Источники" note="Конкретные сайты и метки utm. Заказ засчитывается источнику, если оформлен в том же визите. Нажмите на строку — из каких стран пришли" rows={data.sources} first="Источник" detail={data.source_countries} />
       {data.campaigns.length > 0 && <Table title="Рекламные кампании (utm_campaign)" rows={data.campaigns} first="Кампания" />}
+      {data.countries && (
+        <Table title="Страны" first="Страна" rows={data.countries.map((r) => ({ ...r, key: countryName(r.key) }))}
+          note="Все визиты. Страна — по IP посетителя (база GeoLite2 от MaxMind), сам адрес не сохраняется. Через VPN — страна сервера VPN" />
+      )}
       <div className="grid gap-3 xl:grid-cols-2">
         <Table title="Устройства" rows={data.devices} first="Устройство" />
         <Hours hours={data.by_hour} />

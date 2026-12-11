@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@medusajs/js-sdk": "2.22.4",
+    "geoip-country": "^5.0.202612090753",
     "leaflet": "^1.9.4",
     "next": "16.4.5",
     "react": "19.3.0",

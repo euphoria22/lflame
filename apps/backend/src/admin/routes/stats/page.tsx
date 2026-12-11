@@ -25,12 +25,14 @@ const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
 const day = (d: Date) => new Date(d.getTime() + 3 * 3600000).toISOString().slice(0, 10)
 const ago = (n: number) => day(new Date(Date.now() - n * 86400000))
 
-/** Готовые периоды: последние N дней, текущий и прошлый месяц, год. */
+/** Готовые периоды: сегодня, вчера, последние N дней, текущий и прошлый месяц, год. */
 function presets(): { label: string; from: string; to: string }[] {
   const now = new Date(Date.now() + 3 * 3600000)
   const y = now.getUTCFullYear(), m = now.getUTCMonth()
   const iso = (d: Date) => d.toISOString().slice(0, 10)
   return [
+    { label: "Сегодня", from: ago(0), to: ago(0) },
+    { label: "Вчера", from: ago(1), to: ago(1) },
     { label: "7 дней", from: ago(6), to: ago(0) },
     { label: "30 дней", from: ago(29), to: ago(0) },
     { label: "90 дней", from: ago(89), to: ago(0) },

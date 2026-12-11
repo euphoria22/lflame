@@ -22,6 +22,8 @@ const SiteSession = model.define("site_session", {
   device: model.text(),
   os: model.text().nullable(),
   browser: model.text().nullable(),
+  /** Страна по IP (код ISO: RU, KZ…); сам IP не сохраняется */
+  country: model.text().nullable(),
   pageviews: model.number().default(0),
   product_views: model.number().default(0),
   carts: model.number().default(0),
