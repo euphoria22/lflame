@@ -99,4 +99,6 @@ export const WholesaleOrderItem = model.define("wholesale_order_item", {
   ms_assortment: model.text().nullable(),
   /** Сколько штук вернули (частичный или полный возврат) */
   returned_qty: model.number().default(0),
+  /** Распродажа в депозит (ТЗ, п. 9.10): товар идёт в депозит (нам — не больше цены на сайте). false — обычная продажа с заработком */
+  deposit: model.boolean().default(false),
 })

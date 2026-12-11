@@ -215,7 +215,7 @@ export function B2bDropPage({ drop, orders, found = null, filter = { q: "", mont
                       {d.track_number && <p>Трек: {d.track_url ? <a href={d.track_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">{d.track_number}</a> : d.track_number}</p>}
                       <p className="eyebrow mt-3 text-muted">Деньги</p>
                       {d.money.sale_own
-                        ? <p className="mt-1">Распродажа, своя цена {rub(d.money.retail)}: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. {d.money.commission > 0 ? <>Ваш заработок {rub(d.money.commission)} — во взаимозачёт, депозита нет</> : <>Комиссии нет{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : null}</>}</p>
+                        ? <p className="mt-1">Распродажа в депозит, продажи {rub(d.money.retail)}: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. {d.money.commission > 0 ? <>Ваш заработок {rub(d.money.commission)} — во взаимозачёт</> : "Заработка нет"}{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : ", депозита нет"}</p>
                         : d.money.sale_pct !== null
                         ? <p className="mt-1">Распродажа −{d.money.sale_pct}%: {d.deferred ? "вы должны" : "покупатель платит"} {rub(d.money.due)}{d.deferred ? " во взаимозачёт" : ""}. Комиссии нет{d.money.deposit ? <>, на депозит +{rub(d.money.deposit)} после отправки</> : null}</p>
                         : d.money.deposit > 0
@@ -248,11 +248,18 @@ export function B2bDropPage({ drop, orders, found = null, filter = { q: "", mont
                           {i.handle ? <Link href={`/product/${i.handle}`} className="hover:underline">{i.title}</Link> : i.title}
                           {i.size && <span className="text-muted"> · {i.size}</span>}
                           {i.returned_qty > 0 && <span className="text-sale"> · возврат {i.returned_qty} шт</span>}
+                          {i.deposit && <span className="text-sale"> · распродажа</span>}
                         </div>
-                        <span className="text-right font-mono">{i.qty} × {rub(Math.max(i.retail_price ?? 0, i.price))}{(i.retail_price ?? 0) > i.price && <span className="block text-[11px] text-muted">{d.money.sale_own ? "нам" : "ваша цена"} {rub(i.price)}</span>}</span>
+                        <span className="text-right font-mono">{i.qty} × {rub(Math.max(i.retail_price ?? 0, i.price))}{(i.retail_price ?? 0) > i.price && <span className="block text-[11px] text-muted">{i.deposit ? "нам" : "ваша цена"} {rub(i.price)}</span>}</span>
                       </div>
                     ))}
                   </div>
+                  {d.editable && (
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <Link href={`/drop/edit/${o.id}`} className="pill pill-sm">Изменить состав</Link>
+                      <span className="text-[12px] text-muted">добавить или убрать товар, количество, цена продажи — пока заказ не отправлен</span>
+                    </div>
+                  )}
                   {o.returned_total > 0 && <p className="mt-2 text-[12px] text-muted">Возврат на {rub(o.returned_total)}{d.paid_at ? (o.refunded_at ? `, деньги вернули ${date(o.refunded_at)}` : " — вернём деньги") : " — к оплате меньше на эту сумму"}</p>}
                   {o.comment && <p className="mt-2 text-[12px] text-muted">Комментарий: {o.comment}</p>}
                 </div>

@@ -6,7 +6,7 @@ import { ws } from "../../../../../lib/wholesale/core"
 
 type Body = {
   status?: "pending" | "approved" | "rejected" | "blocked"; manager_note?: string | null; company?: string; inn?: string | null; contact_name?: string; phone?: string; city?: string
-  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_enabled?: boolean; custom_price_enabled?: boolean; custom_price_mode?: "commission" | "discount"; deposit_k?: number; site_no_commission?: boolean; sale_own_enabled?: boolean; deposit_k_high?: number | null; deposit_high_from?: number | null; terms_template_id?: string | null
+  dropship?: boolean; drop_payment?: "prepay" | "deferred"; drop_days?: number; drop_limit?: number | null; drop_cdek?: boolean; drop_sender?: string | null; ms_channel?: string | null; drop_auto?: boolean; drop_site_deferred?: boolean; sale_enabled?: boolean; deposit_enabled?: boolean; custom_price_enabled?: boolean; custom_price_mode?: "commission" | "discount"; deposit_k?: number; site_no_commission?: boolean; sale_own_enabled?: boolean; deposit_k_high?: number | null; deposit_high_from?: number | null; sale_own_promo?: boolean; terms_template_id?: string | null
 }
 const STATUSES = ["pending", "approved", "rejected", "blocked"]
 
@@ -33,6 +33,7 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   if (typeof b.custom_price_enabled === "boolean") patch.custom_price_enabled = b.custom_price_enabled
   if (b.custom_price_mode === "commission" || b.custom_price_mode === "discount") patch.custom_price_mode = b.custom_price_mode
   if (typeof b.sale_own_enabled === "boolean") patch.sale_own_enabled = b.sale_own_enabled
+  if (typeof b.sale_own_promo === "boolean") patch.sale_own_promo = b.sale_own_promo
   // План распродажи за месяц: пусто или 0 — без плана
   if (b.deposit_k_high !== undefined) { const k = Number(b.deposit_k_high); patch.deposit_k_high = b.deposit_k_high !== null && Number.isFinite(k) && k > 0 && k <= 20 ? Math.round(k * 100) / 100 : null }
   if (b.deposit_high_from !== undefined) { const v = Number(b.deposit_high_from); patch.deposit_high_from = b.deposit_high_from !== null && Number.isFinite(v) && v > 0 ? Math.round(v) : null }

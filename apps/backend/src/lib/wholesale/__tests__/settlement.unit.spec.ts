@@ -91,16 +91,37 @@ describe("распродажа со своей ценой", () => {
     expect(m.deposit).toBe(30000)
     expect(m.commission).toBe(0)
   })
-  it("продал дороже цены сайта — разница его заработок во взаимозачёт, депозита нет", () => {
+  it("продал дороже цены сайта — разница его заработок, этот товар без депозита; другой товар по цене сайта — в депозит", () => {
     const r = saleOwnItems([line("hat"), line("tee")], { hat: 12000, tee: 5000 }, sites, 2)
     expect(r.earn).toBe(1500)
-    expect(r.deposit_k).toBe(0)
-    const site = orderMoney({ deferred: true, delivery_cost: 0, sale_own: true, deposit_k: 0 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    const site = orderMoney({ deferred: true, delivery_cost: 0, sale_own: true, deposit_k: r.deposit_k }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
     expect(site.due).toBe(15500)
-    expect(site.deposit).toBe(0)
-    const prepay = orderMoney({ deferred: false, delivery_cost: 0, sale_own: true, deposit_k: 0 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    // Шапка с заработком — без депозита, футболка по цене сайта — 5 000 × 2
+    expect(site.deposit).toBe(10000)
+    expect(site.sale_retail).toBe(17000)
+    const prepay = orderMoney({ deferred: false, delivery_cost: 0, sale_own: true, deposit_k: 2 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
     expect(prepay.due).toBe(17000)
     expect(prepay.commission).toBe(1500)
+  })
+  it("смешанный заказ: джинсы обычной продажей (заработок), толстовка по распродаже (депозит)", () => {
+    // Джинсы: на сайте 12 000, цена дропа 9 600 (−20%), продал за 12 000. Толстовка: была 10 000, по распродаже 4 000, продал за 4 000
+    const items = [
+      { variant_id: "jeans", title: "Джинсы", qty: 1, price: 9600, retail_price: 12000 },
+      { variant_id: "hoodie", title: "Толстовка", qty: 1, price: 3200, retail_price: 10000 },
+    ]
+    const r = saleOwnItems(items, { jeans: 12000, hoodie: 4000 }, new Map([["jeans", 12000], ["hoodie", 4000]]), 2, { deposit: { jeans: false, hoodie: true } })
+    expect(r.items.map((i) => [i.variant_id, i.price, i.retail_price, i.deposit])).toEqual([["jeans", 9600, 12000, false], ["hoodie", 4000, 4000, true]])
+    const m = orderMoney({ deferred: true, delivery_cost: 0, sale_own: true, deposit_k: 2 }, r.items.map((i) => ({ ...i, returned_qty: 0 })))
+    expect(m.due).toBe(13600) // партнёр должен: 9 600 + 4 000
+    expect(m.commission).toBe(2400) // заработок только с джинсов
+    expect(m.deposit).toBe(8000) // 4 000 × 2 — только толстовка
+    expect(m.sale_retail).toBe(4000) // в план — только распродажа
+  })
+  it("обычный товар дешевле цены партнёра — ошибка; с сайта без комиссии — партнёр должен всю цену", () => {
+    const it1 = [{ variant_id: "jeans", title: "Джинсы", qty: 1, price: 9600, retail_price: 12000 }]
+    expect(() => saleOwnItems(it1, { jeans: 9000 }, new Map(), 2, { deposit: { jeans: false } })).toThrow("ниже вашей цены")
+    const r = saleOwnItems(it1, { jeans: 9000 }, new Map(), 2, { deposit: { jeans: false }, noCommission: true })
+    expect(r.items[0]).toMatchObject({ price: 9000, retail_price: 9000, deposit: false })
   })
   it("без цены продажи — ошибка", () => {
     expect(() => saleOwnItems([line("hat")], {}, sites, 2)).toThrow("укажите цену продажи")
