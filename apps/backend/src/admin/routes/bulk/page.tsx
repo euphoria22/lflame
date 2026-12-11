@@ -86,7 +86,7 @@ const BulkPage = () => {
         || (card === "few_photos" && r.images >= 1 && r.images <= 2)
         || (card.startsWith("no:") && !has(r, card.slice(3) as Text_))))
       .sort(SORTS[sort].cmp)
-  }, [rows, q, brand, cat, status, card, flag, sort, edits]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, q, brand, cat, status, card, flag, sort, edits])
   const shown = list.slice(page * PAGE, page * PAGE + PAGE)
   const changed = Object.keys(edits).length
 
