@@ -3,8 +3,9 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { applyNewFlag, newUntil } from "../../../../lib/catalog/new-flag"
 import { applyPromoAttributes } from "../../../../lib/catalog/promo-attributes"
+import { preorderVariantIds } from "../../../../lib/catalog/preorder"
 
-type Body = { preorder?: boolean; no_loyalty?: boolean; no_discounts?: boolean; preorder_date?: string | null; outlet?: boolean; outlet_note?: string | null; is_new?: boolean; pinned?: boolean; specs?: string | null; warmth?: string | null }
+type Body = { preorder?: boolean; preorder_sizes?: string[] | null; no_loyalty?: boolean; no_discounts?: boolean; preorder_date?: string | null; outlet?: boolean; outlet_note?: string | null; is_new?: boolean; pinned?: boolean; specs?: string | null; warmth?: string | null }
 
 /**
  * Флажки товара: «Предзаказ» (+ ожидаемая дата поступления) (пометка: товар в пути, продаётся по остатку из МС, как обычно)
@@ -12,8 +13,8 @@ type Body = { preorder?: boolean; no_loyalty?: boolean; no_discounts?: boolean; 
  */
 export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-  const { data } = await query.graph({ entity: "product", fields: ["id", "metadata", "discountable"], filters: { id: req.params.id } })
-  const p = data[0] as { id: string; metadata: Record<string, unknown> | null; discountable?: boolean | null } | undefined
+  const { data } = await query.graph({ entity: "product", fields: ["id", "metadata", "discountable", "variants.id"], filters: { id: req.params.id } })
+  const p = data[0] as { id: string; metadata: Record<string, unknown> | null; discountable?: boolean | null; variants?: { id: string }[] | null } | undefined
   if (!p) {
     res.status(404).json({ message: "Товар не найден" })
     return
@@ -21,6 +22,18 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   const b = req.body ?? {}
   const meta = { ...(p.metadata ?? {}) }
   if (typeof b.preorder === "boolean") meta.preorder = b.preorder
+  // Предзаказ по размерам: список id размеров; пусто или все размеры — предзаказ на всю карточку
+  if (b.preorder_sizes !== undefined) {
+    const all = new Set((p.variants ?? []).map((v) => v.id))
+    const ids = Array.isArray(b.preorder_sizes) ? [...new Set(b.preorder_sizes.filter((x) => typeof x === "string" && all.has(x)))] : []
+    if (Array.isArray(b.preorder_sizes) && b.preorder_sizes.length && !ids.length) {
+      res.status(400).json({ message: "Отметьте хотя бы один размер" })
+      return
+    }
+    meta.preorder_sizes = ids.length && ids.length < all.size ? ids : null
+  }
+  // Сняли предзаказ — отметки размеров больше не нужны
+  if (b.preorder === false) meta.preorder_sizes = null
   if (typeof b.no_loyalty === "boolean") meta.no_loyalty = b.no_loyalty
   if (b.preorder_date !== undefined) {
     const d = String(b.preorder_date ?? "").trim()
@@ -59,7 +72,7 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   // Пометки — в теги «Метка: …» (условия акций)
   await applyPromoAttributes(req.scope, [p.id]).catch(() => null)
   res.json({
-    preorder: Boolean(meta.preorder), no_loyalty: Boolean(meta.no_loyalty), no_discounts: !discountable, preorder_date: (meta.preorder_date as string | null) ?? null,
+    preorder: Boolean(meta.preorder), preorder_sizes: preorderVariantIds(meta), no_loyalty: Boolean(meta.no_loyalty), no_discounts: !discountable, preorder_date: (meta.preorder_date as string | null) ?? null,
     outlet: Boolean(meta.outlet), outlet_note: (meta.outlet_note as string | null) ?? null, is_new: meta.is_new === true, new_until: newUntil(meta), pinned: meta.pinned === true,
     specs: (meta.old_site_specs as string | null) ?? null, warmth: (meta.warmth as string | null) ?? null,
   })

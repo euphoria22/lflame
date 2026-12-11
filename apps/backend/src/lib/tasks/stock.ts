@@ -4,6 +4,7 @@ import { variantStock } from "../catalog/store-catalog"
 import { omskNow } from "../shifts/shifts"
 import { Channel, loadHomeSettings, tasksSvc } from "./settings"
 import { Check, TaskRow } from "./tasks"
+import { isPreorderVariant } from "../catalog/preorder"
 
 /**
  * Остатки для витрин без синхронизации (ТЗ, п. 9.2): ВКонтакте, Oskelly, партнёр.
@@ -51,8 +52,10 @@ async function loadProducts(c: MedusaContainer): Promise<ProductInfo[]> {
       pagination: { take: 500, skip },
     })
     for (const p of data as { id: string; title: string; handle: string; thumbnail: string | null; metadata?: Record<string, unknown> | null; sales_channels?: { id: string }[]; variants?: { id: string; title: string; variant_rank?: number | null }[] }[]) {
-      if (p.metadata?.preorder || !p.sales_channels?.some((s) => s.id === channel)) continue
-      const sizes = [...(p.variants ?? [])].sort((a, b) => (a.variant_rank ?? 0) - (b.variant_rank ?? 0)).map((v) => ({ id: v.id, size: v.title, product_id: p.id }))
+      if (!p.sales_channels?.some((s) => s.id === channel)) continue
+      // Размеры под предзаказ — не в задачах по остаткам (предзаказ может быть отмечен не на все размеры)
+      const sizes = [...(p.variants ?? [])].filter((v) => !isPreorderVariant(p.metadata, v.id)).sort((a, b) => (a.variant_rank ?? 0) - (b.variant_rank ?? 0)).map((v) => ({ id: v.id, size: v.title, product_id: p.id }))
+      if (!sizes.length) continue
       out.push({ id: p.id, title: p.title, handle: p.handle, thumbnail: p.thumbnail, sizes })
     }
     if (data.length < 500) break

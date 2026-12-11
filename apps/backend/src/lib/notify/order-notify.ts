@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { sendMail } from "./mailer"
 import { sendTelegram } from "./telegram"
 import { MailOrder, OrderMailKind, orderMail, shopOrderMessage } from "./templates"
+import { isPreorderVariant } from "../catalog/preorder"
 
 type Row = {
   id: string
@@ -16,7 +17,7 @@ type Row = {
   metadata: Record<string, unknown> | null
   shipping_address?: { first_name?: string; last_name?: string; phone?: string; address_1?: string; city?: string; postal_code?: string } | null
   shipping_methods?: { name: string }[]
-  items?: { product_title?: string; title: string; variant_title?: string | null; quantity: number; unit_price: unknown; variant?: { product?: { metadata?: Record<string, unknown> | null } | null } | null }[]
+  items?: { product_title?: string; title: string; variant_title?: string | null; variant_id?: string | null; quantity: number; unit_price: unknown; variant?: { product?: { metadata?: Record<string, unknown> | null } | null } | null }[]
   fulfillments?: { id: string; canceled_at: string | null; labels?: { tracking_number: string; tracking_url: string }[] }[]
   credit_lines?: { amount: unknown; reference: string | null }[]
 }
@@ -29,7 +30,7 @@ export async function loadMailOrder(container: MedusaContainer, orderId: string,
       "id", "display_id", "email", "total", "item_total", "item_subtotal", "shipping_total", "discount_total", "metadata",
       "shipping_address.first_name", "shipping_address.last_name", "shipping_address.phone", "shipping_address.address_1",
       "shipping_address.city", "shipping_address.postal_code", "shipping_methods.name",
-      "items.product_title", "items.title", "items.variant_title", "items.quantity", "items.unit_price", "items.variant.product.metadata",
+      "items.product_title", "items.title", "items.variant_title", "items.quantity", "items.unit_price", "items.variant_id", "items.variant.product.metadata",
       "fulfillments.id", "fulfillments.canceled_at", "fulfillments.labels.tracking_number", "fulfillments.labels.tracking_url",
       "credit_lines.amount", "credit_lines.reference",
     ],
@@ -57,7 +58,7 @@ export async function loadMailOrder(container: MedusaContainer, orderId: string,
     address: a.address_1?.startsWith("Самовывоз") ? "" : [a.city, a.address_1, a.postal_code].filter(Boolean).join(", "),
     items: (o.items ?? []).map((i) => ({
       title: i.product_title || i.title, variant: i.variant_title || i.title, quantity: i.quantity, unit_price: Number(i.unit_price),
-      preorder: Boolean(i.variant?.product?.metadata?.preorder),
+      preorder: isPreorderVariant(i.variant?.product?.metadata, i.variant_id),
       preorder_date: (i.variant?.product?.metadata?.preorder_date as string | null | undefined) ?? null,
     })),
     tracking: label?.tracking_number ? { number: label.tracking_number, url: label.tracking_url } : null,

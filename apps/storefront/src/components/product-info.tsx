@@ -1,7 +1,7 @@
 import Link from "next/link"
 
 import type { SizeChart } from "@/lib/blog"
-import { arrivalDate } from "@/lib/format"
+import { arrivalDate, formatPrice } from "@/lib/format"
 import { routes } from "@/lib/routes"
 import { SITE_URL, SUPPORT } from "@/lib/site"
 import type { CatalogProduct } from "@/lib/types"
@@ -29,7 +29,7 @@ const ReturnIcon = ({ className }: { className?: string }) => (
  * Без лишнего текста: цвет — в «Характеристиках», условия — тремя короткими ссылками,
  * вопрос в мессенджер — одной строкой.
  */
-export function ProductInfo({ product, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: { label: string; title: string } | null }) {
+export function ProductInfo({ product, twin = null, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; twin?: { handle: string; price: number; outlet: boolean } | null; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: { label: string; title: string } | null }) {
   const ask = `${SUPPORT.telegram}?text=${encodeURIComponent(`Здравствуйте! Вопрос по товару «${product.title}»: ${SITE_URL}${routes.product(product.handle)}`)}`
   // Стеклянные плитки — как шапка и плашки на фото: на белом фоне видны по мягкой тени и кромке
   const cond = "glass flex min-w-0 flex-col items-start gap-1.5 break-words rounded-2xl px-2.5 py-3 text-[12px] leading-tight transition-transform duration-300 hover:-translate-y-0.5"
@@ -60,11 +60,23 @@ export function ProductInfo({ product, sizeChart, rating = null, fitHint = null 
           Товар ещё едет к нам{arrivalDate(product.preorder_date) ? <>, ожидаем <b className="font-medium">{arrivalDate(product.preorder_date)}</b></> : null}. Оформите заказ сейчас — мы свяжемся, когда он поступит, и отправим в первую очередь.
         </p>
       )}
+      {!product.preorder && (product.preorder_sizes?.length ?? 0) > 0 && (
+        <p className="mt-4 rounded-xl bg-surface px-4 py-3 text-[13px] leading-relaxed">
+          <span className="eyebrow mr-2 rounded-full bg-foreground px-2 py-0.5 text-background">Предзаказ</span>
+          {product.preorder_sizes!.length > 1 ? "Размеры" : "Размер"} {product.preorder_sizes!.join(", ")} ещё {product.preorder_sizes!.length > 1 ? "едут" : "едет"} к нам{arrivalDate(product.preorder_date) ? <>, ожидаем <b className="font-medium">{arrivalDate(product.preorder_date)}</b></> : null}. Остальные размеры — в наличии, отправим сразу.
+        </p>
+      )}
       {product.outlet && (
         <p className="mt-4 rounded-xl bg-surface px-4 py-3 text-[13px] leading-relaxed">
           <span className="eyebrow mr-2 rounded-full bg-sale px-2 py-0.5 text-white">Outlet</span>
           {product.outlet_note ? <>Небольшой дефект: {product.outlet_note}.</> : "Вещь с небольшим дефектом, поэтому дешевле."} Оригинальный товар.
         </p>
+      )}
+      {twin && (
+        <Link href={routes.product(twin.handle)} className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3 text-[13px] transition-colors hover:border-foreground">
+          <span>{twin.outlet ? "Есть с небольшим дефектом — дешевле" : "Есть без дефекта"}</span>
+          <span className="whitespace-nowrap font-mono">{formatPrice(twin.price)} →</span>
+        </Link>
       )}
 
       <div className="mt-7">

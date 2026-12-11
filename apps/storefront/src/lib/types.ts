@@ -18,15 +18,20 @@ export type CatalogItem = {
   hover_image: string | null
   price: number
   compare_at: number | null
-  sizes: { size: string; in_stock: boolean; variant_id?: string }[]
+  /** preorder — размер под предзаказ (если предзаказ отмечен не на всю карточку) */
+  sizes: { size: string; in_stock: boolean; variant_id?: string; preorder?: boolean }[]
   in_stock: boolean
-  /** Предзаказ: размеры можно заказать без остатка */
+  /** Предзаказ: вся карточка (все размеры в наличии — под предзаказ) */
   preorder?: boolean
+  /** Предзаказ только на часть размеров — их названия; иначе пусто */
+  preorder_sizes?: string[]
   /** Ожидаемая дата поступления предзаказа, ГГГГ-ММ-ДД */
   preorder_date?: string | null
   /** Outlet: вещь с небольшим дефектом и его описание */
   outlet?: boolean
   outlet_note?: string | null
+  /** Outlet-карточка скопирована с обычной — handle обычной */
+  outlet_of?: string | null
   /** Скидка программы лояльности не действует */
   no_loyalty?: boolean
   created_at: string
@@ -58,6 +63,8 @@ export type CatalogVariant = {
   price: number
   compare_at: number | null
   available: number
+  /** Размер под предзаказ */
+  preorder?: boolean
 }
 
 export type CatalogProduct = CatalogItem & {

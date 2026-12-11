@@ -137,7 +137,7 @@ function Sizes({ p }: { p: B2bPriceProduct }) {
     <div className="flex flex-wrap gap-1">
       {p.sizes.map((s) => (
         <span key={s.size} className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px]">
-          {s.size} <span className="text-muted">· {p.preorder && s.stock < 1 ? "предз." : `${s.stock} шт`}</span>
+          {s.size} <span className="text-muted">· {(p.preorder || s.preorder) && s.stock < 1 ? "предз." : `${s.stock} шт${s.preorder && !p.preorder ? " · предз." : ""}`}</span>
         </span>
       ))}
     </div>

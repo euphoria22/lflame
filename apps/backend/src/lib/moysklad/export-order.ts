@@ -4,6 +4,7 @@ import { MOYSKLAD_MODULE } from "../../modules/moysklad"
 import MoyskladModuleService from "../../modules/moysklad/service"
 import { MsStore } from "./types"
 import { formatCode } from "../gift-cards/rules"
+import { isPreorderVariant } from "../catalog/preorder"
 
 /**
  * Заказ сайта -> «Заказ покупателя» в МойСклад (ТЗ, п. 3.4).
@@ -31,6 +32,7 @@ type OrderRow = {
     title: string
     product_title?: string
     variant_title?: string
+    variant_id?: string | null
     quantity: number
     unit_price: number
     adjustments?: { amount: unknown }[] | null
@@ -58,7 +60,7 @@ export async function exportOrderToMoysklad(container: MedusaContainer, orderId:
       "shipping_address.address_1", "shipping_address.city",
       "shipping_methods.name", "shipping_methods.amount", "shipping_methods.shipping_option_id",
       "items.id", "items.title", "items.product_title", "items.variant_title", "items.quantity", "items.unit_price", "items.adjustments.amount",
-      "items.variant.metadata", "items.variant.product.external_id", "items.variant.product.metadata",
+      "items.variant_id", "items.variant.metadata", "items.variant.product.external_id", "items.variant.product.metadata",
       "credit_lines.amount", "credit_lines.reference", "credit_lines.metadata",
     ],
     filters: { id: orderId },
@@ -123,7 +125,7 @@ export async function exportOrderToMoysklad(container: MedusaContainer, orderId:
       order.metadata?.promo_code ? `Промокод: ${order.metadata.promo_code}` : null,
       // Партнёрская программа: покупатель пришёл по ссылке партнёра
       (order.metadata?.affiliate_ref as { code?: string } | undefined)?.code ? `Партнёрская ссылка: ${(order.metadata!.affiliate_ref as { code: string }).code}` : null,
-      ...(order.items ?? []).filter((i) => i.variant?.product?.metadata?.preorder).map((i) => `ПРЕДЗАКАЗ: ${i.product_title ?? i.title} (${i.variant_title ?? ""})`),
+      ...(order.items ?? []).filter((i) => isPreorderVariant(i.variant?.product?.metadata, i.variant_id)).map((i) => `ПРЕДЗАКАЗ: ${i.product_title ?? i.title} (${i.variant_title ?? ""})`),
     ].filter(Boolean).join("\n")
 
     const created = await ms.api.post<MsRow>("entity/customerorder", {

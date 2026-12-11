@@ -7,6 +7,7 @@ import { CAMPAIGN_MODULE } from "../../modules/campaign"
 import CampaignModuleService from "../../modules/campaign/service"
 import { revalidateCatalog } from "../brands/admin"
 import { resetWholesaleCatalog } from "../wholesale/catalog"
+import { isPreorderVariant } from "../catalog/preorder"
 
 /**
  * Акции: цены из таблицы распродажи ставятся товарам на сайте, исходные запоминаются.
@@ -220,15 +221,14 @@ export async function planCampaign(container: MedusaContainer, rows: SaleRow[], 
     if (!products?.length) { unmatched.push(r); continue }
     for (const p of products) {
       // Товары, где скидки запрещены: «Без скидок вообще» в карточке и (если не включено в настройках) предзаказы
-      const ban = p.discountable === false ? "в товаре выключены скидки («Без скидок вообще»)"
-        : p.metadata?.preorder && !settings.preorders ? "предзаказ — скидки на предзаказы выключены в настройках акции" : null
-      if (ban) {
-        for (const v of p.variants ?? []) if (!seen.has(v.id)) { seen.add(v.id); noDiscount.set(p.title, [...(noDiscount.get(p.title) ?? []), v.title]); banReason.set(p.title, ban) }
-        continue
-      }
+      const ban = p.discountable === false ? "в товаре выключены скидки («Без скидок вообще»)" : null
+      // Предзаказ — только отмеченные размеры (предзаказ может быть не на все размеры)
+      const preBan = (vid: string) => !settings.preorders && isPreorderVariant(p.metadata, vid) ? "предзаказ — скидки на предзаказы выключены в настройках акции" : null
       for (const v of p.variants ?? []) {
         if (seen.has(v.id)) continue
         seen.add(v.id)
+        const why = ban ?? preBan(v.id)
+        if (why) { noDiscount.set(p.title, [...(noDiscount.get(p.title) ?? []), v.title]); banReason.set(p.title, why); continue }
         const run = running.get(v.id)
         const cur = run ? run.old_price : Number(v.prices?.find((x) => x.currency_code === "rub")?.amount ?? 0)
         if (!(cur > 0)) { addSkip(p.title, skipReason(cur, r, settings), v.title); continue }

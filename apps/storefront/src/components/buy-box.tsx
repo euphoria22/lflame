@@ -15,6 +15,8 @@ import { SizeGuide } from "./size-guide"
  * На телефоне снизу закреплена стеклянная панель с ценой и кнопкой.
  */
 export function BuyBox({ variants, price, preorder = false, sizeChart = null, productId, fitHint = null }: { productId?: string; variants: CatalogVariant[]; price: number; preorder?: boolean; sizeChart?: SizeChart | null; fitHint?: { label: string; title: string } | null }) {
+  // Предзаказ не на всю карточку — отметка у размеров (обычные размеры продаются как всегда)
+  const partial = !preorder && variants.some((v) => v.preorder)
   const [selected, setSelected] = useState<string | null>(() => {
     const available = variants.filter((v) => v.available > 0)
     return available.length === 1 && variants.length === 1 ? available[0].id : null
@@ -35,6 +37,7 @@ export function BuyBox({ variants, price, preorder = false, sizeChart = null, pr
   const chosen = picked && picked.available > 0 ? picked : undefined
   const restock = picked && picked.available <= 0 ? picked : onlyOneSize && !anyAvailable ? variants[0] : undefined
   const lastOnes = allSingles ? [] : availableSizes.filter((v) => v.available === 1)
+  const isPre = preorder || Boolean(chosen?.preorder) || (onlyOneSize && Boolean(variants[0]?.preorder))
 
   // Размер из ссылки ?size=… (кнопки размеров в карточке каталога)
   useEffect(() => {
@@ -77,7 +80,7 @@ export function BuyBox({ variants, price, preorder = false, sizeChart = null, pr
     // Пока товар добавляется, кнопка остаётся чёрной и пишет «Добавляем…» — без резкого серого мигания
     <button type="button" onClick={() => { if (!adding && !cart.busy) add() }} disabled={!anyAvailable} aria-busy={adding}
       className={`h-12 w-full rounded-full text-[14px] transition-colors bg-foreground text-background hover:opacity-85 disabled:bg-surface-2 disabled:text-muted aria-busy:opacity-70`}>
-      {!anyAvailable ? "Нет в наличии" : adding ? "Добавляем…" : preorder ? "Оформить предзаказ" : "В корзину"}
+      {!anyAvailable ? "Нет в наличии" : adding ? "Добавляем…" : isPre ? "Оформить предзаказ" : "В корзину"}
     </button>
   )
 
@@ -106,6 +109,8 @@ export function BuyBox({ variants, price, preorder = false, sizeChart = null, pr
                   onClick={() => { setSelected(v.id); setMessage(null) }}
                   className={`tag-font relative flex h-12 items-center justify-center rounded-xl border text-[12px] transition-colors duration-300 ${on ? (out ? "border-foreground bg-surface text-muted" : "border-foreground bg-foreground text-background") : out ? "border-line text-subtle hover:border-muted" : nudge ? "border-foreground" : "border-line hover:border-foreground"}`}>
                   {v.size}
+                  {/* Размер под предзаказ (если предзаказ не на всю карточку) */}
+                  {partial && v.preorder && !out && <span className={`absolute inset-x-0 bottom-1 text-[8px] uppercase tracking-wide ${on ? "text-background/70" : "text-muted"}`}>предзаказ</span>}
                   {/* Последний экземпляр — точка; закончился — колокольчик (нажать — подписка на поступление) */}
                   {v.available === 1 && !allSingles && <span aria-hidden className="absolute right-2 top-2 size-1.5 rounded-full bg-sale" />}
                   {out && <BellIcon className="absolute right-1.5 top-1.5 size-3 opacity-70" />}

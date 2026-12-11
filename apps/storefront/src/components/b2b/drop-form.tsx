@@ -85,7 +85,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
     setLines((cur) => {
       const has = cur.find((l) => l.variant_id === s.variant_id)
       if (has) return cur.map((l) => (l.variant_id === s.variant_id ? { ...l, qty: Math.min(s.stock, l.qty + 1) } : l))
-      return [...cur, { variant_id: s.variant_id, title: i.title, brand: i.brand?.name ?? null, size: s.size, image: i.image, price: s.drop ?? s.cash, retail: s.retail, site: s.site ?? s.retail, stock: s.stock, preorder: i.preorder, qty: 1 }]
+      return [...cur, { variant_id: s.variant_id, title: i.title, brand: i.brand?.name ?? null, size: s.size, image: i.image, price: s.drop ?? s.cash, retail: s.retail, site: s.site ?? s.retail, stock: s.stock, preorder: i.preorder || Boolean(s.preorder), qty: 1 }]
     })
   }
   const setQty = (id: string, qty: number) => setLines((cur) => cur.flatMap((l) => (l.variant_id !== id ? [l] : qty > 0 ? [{ ...l, qty: Math.min(l.stock, qty) }] : [])))

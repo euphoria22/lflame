@@ -6,7 +6,7 @@ export type B2bPartner = { company: string; inn: string | null; contact_name: st
 export type B2bConfig = { transfer_pct: number; min_order: number; brand_terms?: import("./b2b-terms").BrandTerm[] }
 /** drop — цена дропшиппинга (есть только у партнёров с дропом) */
 /** ask / drop_ask — цена требует уточнения (нет себестоимости): не показываем и не даём заказать */
-export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; /** Цена на сайте сейчас (в акцию — цена акции) */ site?: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean }
+export type B2bSize = { variant_id: string; size: string; sku: string | null; stock: number; retail: number; /** Цена на сайте сейчас (в акцию — цена акции) */ site?: number; compare_at: number | null; cash: number; transfer: number; ask?: boolean; drop?: number; drop_ask?: boolean; /** Размер под предзаказ (предзаказ не на всю карточку) */ preorder?: boolean }
 export type B2bItem = {
   id: string; handle: string; title: string; brand: { handle: string; name: string } | null; category: { handle: string; name: string } | null
   gender: string; color_name: string | null; image: string | null; images_count: number; preorder: boolean; preorder_date: string | null; outlet: boolean
@@ -62,7 +62,7 @@ export type B2bMoneyPage = {
 export type B2bTeam = { owner: { email: string; name: string }; members: { id: string; email: string; name: string | null; created_at: string }[]; me: string }
 
 /** Прайс партнёра (страница по ссылке и Excel): бренды → категории → товары с размерами, остатками и ценами */
-export type B2bPriceSize = { size: string; stock: number; cash: number | null; transfer: number | null; drop: number | null; retail: number }
+export type B2bPriceSize = { size: string; stock: number; cash: number | null; transfer: number | null; drop: number | null; retail: number; preorder?: boolean }
 export type B2bPriceProduct = {
   id: string; handle: string; title: string; sku: string | null; color: string | null; image: string | null
   description: string | null; preorder: boolean; preorder_date: string | null; sizes: B2bPriceSize[]

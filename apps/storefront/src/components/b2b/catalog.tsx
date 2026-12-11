@@ -15,7 +15,7 @@ const PAGE = 60
 export const margin = (retail: number, opt: number) => (opt > 0 && retail > opt ? Math.round(((retail - opt) / opt) * 100) : 0)
 
 export function lineOf(item: B2bItem, s: B2bSize) {
-  return { variant_id: s.variant_id, handle: item.handle, title: item.title, brand: item.brand?.name ?? null, size: s.size, image: item.image, stock: s.stock, preorder: item.preorder, cash: s.cash, transfer: s.transfer, retail: s.retail, old: oldPrice(s) }
+  return { variant_id: s.variant_id, handle: item.handle, title: item.title, brand: item.brand?.name ?? null, size: s.size, image: item.image, stock: s.stock, preorder: item.preorder || Boolean(s.preorder), cash: s.cash, transfer: s.transfer, retail: s.retail, old: oldPrice(s) }
 }
 
 /** Размеры: остаток по каждому, нажатие — +1 в корзину */

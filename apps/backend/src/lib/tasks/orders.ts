@@ -1,5 +1,6 @@
 import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
+import { isPreorderVariant } from "../catalog/preorder"
 
 /**
  * Заказы сайта на «Главной» (ТЗ, п. 9.2): что собрать, что отправить, что ждёт самовывоза, где проблема у СДЭК.
@@ -7,7 +8,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
  */
 
 type Item = {
-  title?: string | null; product_title?: string | null; variant_title?: string | null; quantity?: unknown
+  title?: string | null; product_title?: string | null; variant_title?: string | null; variant_id?: string | null; quantity?: unknown
   detail?: { fulfilled_quantity?: unknown; shipped_quantity?: unknown } | null
   variant?: { product?: { metadata?: Record<string, unknown> | null } | null } | null
 }
@@ -56,7 +57,7 @@ export async function homeOrders(c: MedusaContainer) {
       "id", "display_id", "status", "created_at",
       "shipping_address.first_name", "shipping_address.last_name", "shipping_address.city", "shipping_methods.name",
       "items.title", "items.product_title", "items.variant_title", "items.quantity", "items.detail.fulfilled_quantity", "items.detail.shipped_quantity",
-      "items.variant.product.metadata",
+      "items.variant_id", "items.variant.product.metadata",
       "payment_collections.amount", "payment_collections.captured_amount", "payment_collections.refunded_amount",
       "fulfillments.id", "fulfillments.created_at", "fulfillments.shipped_at", "fulfillments.delivered_at", "fulfillments.canceled_at", "fulfillments.provider_id", "fulfillments.data",
     ],
@@ -73,7 +74,7 @@ export async function homeOrders(c: MedusaContainer) {
     const isPickup = /самовывоз/i.test(delivery)
     const items = (o.items ?? []).map((i) => ({
       title: i.product_title ?? i.title ?? "Товар", size: i.variant_title ?? "", qty: n(i.quantity),
-      left: n(i.quantity) - n(i.detail?.fulfilled_quantity), preorder: Boolean(i.variant?.product?.metadata?.preorder),
+      left: n(i.quantity) - n(i.detail?.fulfilled_quantity), preorder: isPreorderVariant(i.variant?.product?.metadata, i.variant_id),
     }))
     const base: HomeOrder = {
       id: o.id, number: o.display_id, created_at: new Date(o.created_at).toISOString(),
