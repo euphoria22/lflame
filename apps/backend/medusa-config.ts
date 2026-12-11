@@ -139,6 +139,7 @@ module.exports = defineConfig({
     { resolve: "./src/modules/wholesale" },
     { resolve: "./src/modules/affiliate" },
     { resolve: "./src/modules/merch" },
+    { resolve: "./src/modules/tasks" },
     { resolve: "./src/modules/campaign" },
     {
       // Оплата (ТЗ, п. 5.4): при получении (системный провайдер) и онлайн через Т-Кассу
