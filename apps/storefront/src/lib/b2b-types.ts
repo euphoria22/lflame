@@ -18,6 +18,8 @@ export type B2bDropInfo = {
   recipient: B2bRecipient | null; shipping: "own" | "cdek" | null; carrier?: string | null; partner_ref: string | null; delivery_cost: number
   track_number: string | null; track_url: string | null; paid_at: string | null; due_at: string | null; has_label: boolean
   deferred: boolean; from_site: boolean; settled_at: string | null; money: B2bMoney
+  /** Партнёр может изменить состав (ещё не отправлен) */
+  editable?: boolean
 }
 export type B2bOrder = {
   id: string; number: number; kind: "wholesale" | "dropship"; drop?: B2bDropInfo; receipts: number; fake?: boolean; files: { id: string; by: "partner" | "shop"; name: string; created_at: string }[]; status: string; status_label: string; payment: "cash" | "transfer"; payment_label: string

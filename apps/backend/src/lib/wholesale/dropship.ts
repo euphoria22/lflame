@@ -10,6 +10,7 @@ import { esc, sendTelegram, sendTelegramFile } from "../notify/telegram"
 import { getShopSettings } from "../settings/shop-settings"
 import { resetWholesaleCatalog } from "./catalog"
 import { PartnerRow, ws } from "./core"
+import { pushOrderToMs } from "./moysklad"
 import { withStockLock } from "./stock-hold"
 import { buildItems, ItemInput, note, OrderRow, orderMessage, orderWithItems, setStatus, totals } from "./orders"
 
@@ -350,4 +351,108 @@ export async function feedToken(container: MedusaContainer, partner: PartnerRow,
   const token = randomBytes(18).toString("base64url")
   await ws(container).updateWholesalePartners({ id: partner.id, feed_token: token })
   return token
+}
+
+/** Можно ли партнёру менять состав дроп-заказа: ещё не отправлен, нет накладной СДЭК от магазина, не старая распродажа «−%» / «своя цена» */
+export function dropEditable(o: Pick<OrderRow, "kind" | "status" | "cdek_uuid" | "track_number" | "sale_pct" | "custom_pct" | "custom_mode">): boolean {
+  return o.kind === "dropship" && ["new", "approved", "confirmed"].includes(o.status) && !o.cdek_uuid && !o.track_number && o.sale_pct == null && !o.custom_mode
+}
+
+/**
+ * Партнёр меняет состав своего дроп-заказа, пока он не отправлен (ТЗ, п. 9.10): добавить или убрать товар, количество, цену продажи.
+ * У оставшихся товаров цена партнёра — как при заказе; у новых — текущая. Добавленное сверх заказа проверяется по остатку.
+ * Резерв и заказ в МойСклад обновляются, магазину — сообщение в Telegram.
+ */
+export async function editDropByPartner(container: MedusaContainer, partner: PartnerRow, id: string, input: { items?: { variant_id?: string; qty?: number; sale?: number | null }[] }) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.partner_id !== partner.id || cur.order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  if (!dropEditable(order)) {
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, ["shipped", "canceled", "paid"].includes(order.status) || order.track_number || order.cdek_uuid
+      ? "Заказ уже отправлен или передан в доставку — изменить его нельзя. Напишите менеджеру"
+      : "Этот заказ изменить нельзя — напишите менеджеру")
+  }
+  const want = new Map<string, { qty: number; sale: number | null }>()
+  for (const r of input.items ?? []) {
+    const qty = Math.min(999, Math.floor(Number(r.qty)))
+    if (!r?.variant_id || !(qty > 0)) continue
+    const s = Number(r.sale)
+    want.set(r.variant_id, { qty: (want.get(r.variant_id)?.qty ?? 0) + qty, sale: Number.isFinite(s) && s > 0 ? Math.round(s * 100) / 100 : null })
+  }
+  if (!want.size) throw new MedusaError(MedusaError.Types.INVALID_DATA, "В заказе должен остаться хотя бы один товар. Если заказ не нужен — отмените его")
+  const old = new Map(cur.items.filter((i) => i.variant_id).map((i) => [i.variant_id!, i]))
+
+  const changes: string[] = []
+  const result = await withStockLock(container, async () => {
+    // Сверх уже заказанного — только то, что есть на остатке (как при новом заказе)
+    const extra = [...want].map(([variant_id, w]) => ({ variant_id, qty: w.qty - (old.get(variant_id)?.qty ?? 0) })).filter((x) => x.qty > 0)
+    if (extra.length) await buildItems(container, partner.id, "cash", extra, true, "dropship")
+    const fresh = await buildItems(container, partner.id, "cash", [...want].map(([variant_id, w]) => ({ variant_id, qty: w.qty })), false, "dropship")
+    const noCommission = order.from_site && partner.drop_site_deferred && partner.site_no_commission
+    let items = fresh.items.map((i) => {
+      const was = old.get(i.variant_id!)
+      // Цена партнёра у товара, который уже был в заказе, не меняется
+      const base = was ? { ...i, price: order.sale_own ? i.price : was.price, retail_price: was.retail_price } : i
+      const sale = want.get(i.variant_id!)!.sale
+      if (order.sale_own) return { ...base, retail_price: sale ?? (was?.retail_price ?? fresh.sites.get(i.variant_id!) ?? i.retail_price) }
+      if (sale === null) return base
+      if (sale > (i.retail_price ?? i.price) * 5) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи слишком большая — проверьте`)
+      if (sale < base.price && !noCommission) throw new MedusaError(MedusaError.Types.INVALID_DATA, `${i.title}: цена продажи ${rub(sale)} ниже вашей цены ${rub(base.price)}`)
+      return { ...base, retail_price: sale }
+    })
+    let depositK = order.deposit_k
+    if (order.sale_own) {
+      // Распродажа в депозит: нам — не больше цены на сайте, заработок → без депозита
+      const own = saleOwnItems(items, Object.fromEntries(items.map((i) => [i.variant_id!, i.retail_price ?? i.price])), fresh.sites, partner.deposit_enabled ? partner.deposit_k ?? 2 : 0)
+      items = own.items
+      // Повышенный множитель плана месяца сохраняем, если он уже был у заказа
+      depositK = own.deposit_k === 0 ? 0 : Math.max(own.deposit_k, order.deposit_k ?? 0)
+    }
+    const t = totals(items)
+    const delivery = order.shipping === "cdek" ? (await quoteDrop(items, order.recipient as Recipient)).amount : order.delivery_cost ?? 0
+    if (order.deferred && partner.drop_limit) {
+      const grow = t.total + delivery - (order.total + (order.delivery_cost ?? 0))
+      if (grow > 0) {
+        const debt = await dropDebt(container, partner.id)
+        if (debt.total + grow > partner.drop_limit) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Превышен лимит отсрочки ${rub(partner.drop_limit)}: не оплачено ${rub(debt.total)}`)
+      }
+    }
+
+    // Что изменилось — для истории и сообщения магазину
+    for (const i of items) {
+      const was = old.get(i.variant_id!)
+      const name = `${i.title}${i.size ? `, ${i.size}` : ""}`
+      if (!was) changes.push(`Добавлено: ${name} × ${i.qty}`)
+      else {
+        const d: string[] = []
+        if (was.qty !== i.qty) d.push(`${was.qty} → ${i.qty} шт.`)
+        if ((was.retail_price ?? 0) !== (i.retail_price ?? 0)) d.push(`цена продажи ${rub(was.retail_price ?? 0)} → ${rub(i.retail_price ?? 0)}`)
+        if (d.length) changes.push(`${name}: ${d.join(", ")}`)
+      }
+    }
+    for (const [vid, was] of old) if (!want.has(vid)) changes.push(`Убрано: ${was.title}${was.size ? `, ${was.size}` : ""}`)
+    if (!changes.length) return null
+
+    for (const [vid, was] of old) if (!want.has(vid)) await ws(container).deleteWholesaleOrderItems([was.id])
+    for (const i of items) {
+      const was = old.get(i.variant_id!)
+      if (was) await ws(container).updateWholesaleOrderItems({ id: was.id, qty: i.qty, price: i.price, retail_price: i.retail_price })
+      else await ws(container).createWholesaleOrderItems([{ ...i, order_id: id }])
+    }
+    // Позиции без товара в каталоге (если такие были) не трогаем — их правит менеджер
+    const all = (await orderWithItems(container, id))!.items
+    await ws(container).updateWholesaleOrders({
+      id, ...totals(all), delivery_cost: delivery, deposit_k: depositK,
+      history: note(order, partner.company, `Изменён партнёром: ${changes.join("; ")}`),
+    })
+    return all
+  })
+  if (!result) return orderWithItems(container, id)
+  resetWholesaleCatalog()
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  if (order.ms_order_id) {
+    await pushOrderToMs(container, id).catch((e: Error) => logger.warn(`Дроп № ${order.number}: МойСклад после правки партнёром — ${e.message}`))
+  }
+  await sendTelegram(`✏️ Партнёр ${esc(partner.company)} изменил дроп-заказ № ${order.number}:\n${changes.map((c) => `• ${esc(c)}`).join("\n")}`, logger)
+  return orderWithItems(container, id)
 }

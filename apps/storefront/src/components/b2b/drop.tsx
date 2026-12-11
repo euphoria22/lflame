@@ -253,6 +253,12 @@ export function B2bDropPage({ drop, orders, found = null, filter = { q: "", mont
                       </div>
                     ))}
                   </div>
+                  {d.editable && (
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <Link href={`/drop/edit/${o.id}`} className="pill pill-sm">Изменить состав</Link>
+                      <span className="text-[12px] text-muted">добавить или убрать товар, количество, цена продажи — пока заказ не отправлен</span>
+                    </div>
+                  )}
                   {o.returned_total > 0 && <p className="mt-2 text-[12px] text-muted">Возврат на {rub(o.returned_total)}{d.paid_at ? (o.refunded_at ? `, деньги вернули ${date(o.refunded_at)}` : " — вернём деньги") : " — к оплате меньше на эту сумму"}</p>}
                   {o.comment && <p className="mt-2 text-[12px] text-muted">Комментарий: {o.comment}</p>}
                 </div>
