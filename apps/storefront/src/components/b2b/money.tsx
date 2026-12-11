@@ -9,10 +9,10 @@ const KIND = { sale: "Распродажа", buyout: "Выкуп", adjust: "Пр
 function why(o: B2bSettlementRow, dep: boolean) {
   const ship = o.delivery ? ` + СДЭК ${rub(o.delivery)}` : ""
   if (o.sale_own) {
-    const earn = o.commission > 0 ? `ваш заработок ${rub(o.commission)} (дороже цены сайта), депозита нет` : `комиссии нет${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
+    const earn = `${o.commission > 0 ? `ваш заработок ${rub(o.commission)}` : "заработка нет"}${dep && o.deposit ? `, на депозит +${rub(o.deposit)}` : ""}`
     return o.deferred
-      ? `Распродажа, своя цена ${rub(o.retail)}, деньги у вас: вы должны ${rub(o.drop)}${ship}; ${earn}`
-      : `Распродажа, своя цена ${rub(o.retail)}, покупатель заплатил нам; ${earn}`
+      ? `Распродажа в депозит, продажи ${rub(o.retail)}, деньги у вас: вы должны ${rub(o.drop)}${ship}; ${earn}`
+      : `Распродажа в депозит, продажи ${rub(o.retail)}, покупатель заплатил нам; ${earn}`
   }
   if (o.sale_pct !== null) {
     return o.deferred

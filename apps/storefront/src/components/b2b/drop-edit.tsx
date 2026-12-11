@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 
-import { rub, type B2bItem, type B2bSize } from "@/lib/b2b-types"
+import { rub, withinSite, type B2bItem, type B2bSize } from "@/lib/b2b-types"
 import { B2bImg } from "./b2b-img"
 
 /** Изменить состав дроп-заказа, пока он не отправлен (ТЗ, п. 9.10): добавить, убрать, количество, цена продажи, вид продажи строки */
@@ -68,10 +68,10 @@ export function B2bDropEdit({ data, catalog, noCommission, saleOwn = false, depo
 
   const saleOf = (l: Line) => Number(saleShown(l)) || 0
   // Старая обычная строка — ваша цена прежняя; распродажа — нам не больше цены на сайте
-  const ourOf = (l: Line) => (isDep(l) ? Math.min(saleOf(l), siteOf(l)) : noCommission ? saleOf(l) : l.price)
+  const ourOf = (l: Line) => (isDep(l) ? (withinSite(saleOf(l), siteOf(l)) ? saleOf(l) : siteOf(l)) : noCommission ? saleOf(l) : l.price)
   const sales = lines.reduce((s, l) => s + l.qty * saleOf(l), 0)
   const ours = lines.reduce((s, l) => s + l.qty * ourOf(l), 0)
-  const deposit = lines.reduce((a, l) => a + (isDep(l) && saleOf(l) <= siteOf(l) ? l.qty * ourOf(l) : 0), 0) * depositK
+  const deposit = lines.reduce((a, l) => a + (isDep(l) && withinSite(saleOf(l), siteOf(l)) ? l.qty * ourOf(l) : 0), 0) * depositK
   const bad = lines.find((l) => saleOf(l) <= 0 || (!isDep(l) && !noCommission && saleOf(l) < l.price))
   const pickDep = (l: Line, v: boolean) => { if (v !== isDep(l)) set(l.variant_id, { dep: v, sale: "" }) }
 

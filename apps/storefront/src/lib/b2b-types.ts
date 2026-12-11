@@ -73,3 +73,6 @@ export type B2bPriceList = {
 }
 /** Итоги поиска дроп-заказов: сколько найдено, продажи и заработок (без отменённых), месяцы для фильтра */
 export type B2bFound = { total: number; sales: number; earn: number; months: string[] }
+
+/** Распродажа в депозит: продал дороже цены на сайте не больше чем на 3% (округления) — это ещё «по цене сайта» (ТЗ, п. 9.10) */
+export const withinSite = (sale: number, site: number) => sale <= site * 1.03 + 0.001

@@ -45,11 +45,12 @@ export function DropSummary({ order, prepay }: { order: B2bOrder; prepay: boolea
           <p className="eyebrow text-muted">Деньги</p>
           <dl className="mt-2 space-y-2">
             {m.sale_pct !== null && row("Распродажа", `−${m.sale_pct}%`)}
-            {m.sale_own && row("Распродажа", "своя цена")}
+            {m.sale_own && row("Распродажа", "в депозит")}
             {row(m.sale_pct !== null ? "Сумма со скидкой" : "Цена продажи", rub(m.retail))}
             {m.delivery > 0 && row("Доставка", rub(m.delivery))}
             {row(d.deferred ? "Во взаимозачёт" : "Покупатель платит", rub(m.due), true)}
-            {m.sale_own && m.commission > 0 ? row("Ваш заработок (дороже сайта)", rub(m.commission)) : m.deposit > 0
+            {m.sale_own && m.commission > 0 && row("Ваш заработок", rub(m.commission))}
+            {m.sale_own ? m.deposit > 0 && row("На депозит после отправки", `+${rub(m.deposit)}`) : m.deposit > 0
               ? row(m.sale_pct !== null || m.sale_own ? "На депозит после отправки" : "Ваш заработок — на депозит", `+${rub(m.deposit)}`)
               : m.commission > 0 && row("Ваш заработок", rub(m.commission))}
           </dl>
