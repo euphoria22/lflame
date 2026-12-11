@@ -143,7 +143,7 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
       const hit = byMs.get(l.key)
       const off = hit ? undefined : offSite.get(l.key.split(":")[1])
       const drop = hit
-        ? wholesalePrice({ retail: l.retail, cost: hit.v.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null, preorder: hit.p.preorder }, partner.id, rules, cfg, "dropship").cash
+        ? wholesalePrice({ retail: l.retail, cost: hit.v.cost, brand: hit.p.brand?.handle ?? null, category: hit.p.category?.handle ?? null, preorder: hit.v.preorder }, partner.id, rules, cfg, "dropship").cash
         // Товара нет в каталоге — цена по общему правилу партнёра (без бренда и себестоимости)
         : wholesalePrice({ retail: l.retail, cost: null, brand: null, category: null }, partner.id, rules, cfg, "dropship").cash
       return {

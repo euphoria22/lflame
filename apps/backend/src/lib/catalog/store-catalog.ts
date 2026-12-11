@@ -4,6 +4,7 @@ import { sortSizes } from "./sizes"
 import { modelKeys } from "./model-key"
 import { Subtype, subtypeOf } from "./subtypes"
 import { salesByMoyskladId, salesUnitsByMoyskladId } from "../moysklad/sales"
+import { isPreorderVariant, wholePreorder } from "./preorder"
 
 /**
  * Данные каталога для витрины (ТЗ, п. 6.2, 6.3).
@@ -33,10 +34,16 @@ export type CatalogItem = {
   price: number
   /** Зачёркнутая цена для этой же позиции, ₽ */
   compare_at: number | null
-  sizes: { size: string; in_stock: boolean; variant_id: string }[]
+  /** preorder — этот размер под предзаказ (если предзаказ отмечен не на все размеры) */
+  sizes: { size: string; in_stock: boolean; variant_id: string; preorder?: boolean }[]
   in_stock: boolean
-  /** Предзаказ: товар в пути, остаток внесён в МС (пометка на витрине, флажок в админке) */
+  /**
+   * Предзаказ: товар в пути, остаток внесён в МС (пометка на витрине, флажок в админке).
+   * Карточка целиком — все размеры в наличии под предзаказ; часть размеров — см. sizes[].preorder и preorder_sizes
+   */
   preorder: boolean
+  /** Размеры под предзаказ (названия), если предзаказ отмечен не на всю карточку; иначе пусто */
+  preorder_sizes: string[]
   /** Последнее изменение карточки (lastmod в карте сайта) */
   updated_at?: string
   /** Ожидаемая дата поступления предзаказа, ГГГГ-ММ-ДД */
@@ -71,6 +78,8 @@ export type CatalogItem = {
   /** Outlet: вещь с небольшим дефектом (флажок в админке) и описание дефекта */
   outlet: boolean
   outlet_note: string | null
+  /** Outlet-карточка скопирована с обычной (handle обычной) — ссылки «Есть без дефекта» / «Есть с дефектом» */
+  outlet_of?: string | null
   /** Скидка программы лояльности не действует */
   no_loyalty: boolean
   created_at: string
@@ -86,6 +95,8 @@ export type CatalogVariant = {
   compare_at: number | null
   /** Доступно к заказу (не больше 10, точное число витрине не нужно) */
   available: number
+  /** Размер под предзаказ */
+  preorder?: boolean
 }
 
 export type CatalogProduct = CatalogItem & {
@@ -174,6 +185,7 @@ function toVariants(row: Row, stock: Map<string, number>): CatalogVariant[] {
     price: rub(v.prices),
     compare_at: (v.metadata?.compare_at_price as number | null | undefined) ?? null,
     available: Math.min(10, stock.get(v.id) ?? 0),
+    preorder: isPreorderVariant(row.metadata, v.id),
   }))
   const order = sortSizes(variants.map((v) => v.size))
   return variants
@@ -187,6 +199,7 @@ function toItem(row: Row, variants: CatalogVariant[], start: number, sales = 0, 
   const pool = (inStock.length ? inStock : variants).filter((v) => v.price > 0)
   const cheapest = pool.reduce<CatalogVariant | null>((min, v) => (!min || v.price < min.price ? v : min), null)
   const meta = row.metadata ?? {}
+  const whole = wholePreorder(meta, variants.map((v) => ({ id: v.id, in_stock: v.available > 0 })))
   return {
     id: row.id,
     handle: row.handle,
@@ -202,9 +215,10 @@ function toItem(row: Row, variants: CatalogVariant[], start: number, sales = 0, 
     hover_image: images[1] ?? null,
     price: cheapest?.price ?? 0,
     compare_at: cheapest?.compare_at && cheapest.compare_at > cheapest.price ? cheapest.compare_at : null,
-    sizes: variants.map((v) => ({ size: v.size, in_stock: v.available > 0, variant_id: v.id })),
+    sizes: variants.map((v) => ({ size: v.size, in_stock: v.available > 0, variant_id: v.id, ...(v.preorder ? { preorder: true } : {}) })),
     in_stock: inStock.length > 0,
-    preorder: Boolean(meta.preorder),
+    preorder: whole,
+    preorder_sizes: meta.preorder && !whole ? variants.filter((v) => v.preorder).map((v) => v.size) : [],
     preorder_date: meta.preorder && typeof meta.preorder_date === "string" ? meta.preorder_date : null,
     sales,
     stock_level: 0,
@@ -219,6 +233,7 @@ function toItem(row: Row, variants: CatalogVariant[], start: number, sales = 0, 
     initial_import: new Date(row.created_at).getTime() < start + INITIAL_IMPORT_WINDOW,
     outlet: Boolean(meta.outlet),
     outlet_note: meta.outlet && typeof meta.outlet_note === "string" ? meta.outlet_note : null,
+    outlet_of: meta.outlet && typeof meta.outlet_of === "string" ? meta.outlet_of : null,
     // «Без скидок вообще» (поле Medusa «Скидки» выключено) — Club тоже не действует
     no_loyalty: Boolean(meta.no_loyalty) || row.discountable === false,
     created_at: new Date(row.created_at).toISOString(),

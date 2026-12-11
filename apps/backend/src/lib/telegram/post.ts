@@ -29,7 +29,8 @@ export type PostProduct = {
   outlet: boolean
   description: string | null
   specs: string | null
-  sizes: { size: string; in_stock: boolean }[]
+  /** preorder — размер под предзаказ, если предзаказ отмечен не на всю карточку */
+  sizes: { size: string; in_stock: boolean; preorder?: boolean }[]
   images: string[]
 }
 
@@ -65,10 +66,29 @@ export const visibleLength = (html: string) => stripHtml(html).length
 
 export const inStockSizes = (p: Pick<PostProduct, "sizes">) => p.sizes.filter((s) => s.in_stock).map((s) => s.size)
 
+/** Предзаказ не на всю карточку: размеры в наличии отдельно, под предзаказ — отдельно */
+export function splitSizes(p: Pick<PostProduct, "sizes" | "preorder">): { ready: string[]; pre: string[] } {
+  const inStock = p.sizes.filter((s) => s.in_stock)
+  if (p.preorder) return { ready: [], pre: inStock.map((s) => s.size) }
+  return { ready: inStock.filter((s) => !s.preorder).map((s) => s.size), pre: inStock.filter((s) => s.preorder).map((s) => s.size) }
+}
+
+/** Строки про размеры для подписи поста (Telegram и ВКонтакте) */
+export function sizeLines(p: Pick<PostProduct, "sizes" | "preorder" | "preorder_date">, bold: (s: string) => string): string[] {
+  const { ready, pre } = splitSizes(p)
+  const when = arrival(p.preorder_date) ? `ориентировочная дата поступления до ${arrival(p.preorder_date)}` : "товар уже едет к нам"
+  if (p.preorder) return pre.length ? [`Размеры для предзаказа: ${pre.join(", ")}`] : []
+  if (!ready.length && !pre.length) return ["Нет в наличии"]
+  return [
+    ready.length ? `Размеры в наличии: ${ready.join(", ")}` : null,
+    pre.length ? `🕓 ${bold("Под предзаказ")}: ${pre.join(", ")} — ${when}` : null,
+  ].filter((l): l is string => l !== null)
+}
+
 /** Что видно в посте и может измениться: цена, размеры, наличие. Изменился — подпись обновляем. */
 export const postState = (p: Pick<PostProduct, "title" | "price" | "compare_at" | "preorder" | "preorder_date" | "sizes" | "promo" | "secret" | "sale">) =>
   // Версия оформления: меняем, когда меняется текст поста, — подписи выложенных постов обновятся сами
-  ["v3", p.title, p.price, p.compare_at ?? "", p.preorder ? `pre:${p.preorder_date ?? ""}` : "", inStockSizes(p).join(","), p.promo ? `${p.promo.price}:${p.promo.label}` : "", p.secret ? `s:${p.secret.price}:${p.secret.code}:${p.secret.until ?? ""}:${p.secret.label}` : "", p.sale ? `a:${p.sale.label}:${p.sale.until ?? ""}` : ""].join("|")
+  ["v3", p.title, p.price, p.compare_at ?? "", p.preorder ? `pre:${p.preorder_date ?? ""}` : "", p.sizes.filter((s) => s.in_stock).map((s) => (s.preorder && !p.preorder ? `${s.size}*` : s.size)).join(","), p.promo ? `${p.promo.price}:${p.promo.label}` : "", p.secret ? `s:${p.secret.price}:${p.secret.code}:${p.secret.until ?? ""}:${p.secret.label}` : "", p.sale ? `a:${p.sale.label}:${p.sale.until ?? ""}` : ""].join("|")
 
 /** Текст о товаре для цитаты: описание и характеристики «Состав: …», как на сайте */
 function about(p: PostProduct): string {
@@ -91,7 +111,6 @@ function about(p: PostProduct): string {
  */
 export function buildCaption(p: PostProduct, opts: { site: string; contact: string }): string {
   const url = `${opts.site}/product/${p.handle}`
-  const sizes = inStockSizes(p)
   // Итоговая цена — с учётом акции; зачёркнутая — старая цена (или цена каталога, если старой нет)
   const final = p.promo?.price ?? p.price
   const was = p.compare_at && p.compare_at > final ? p.compare_at : p.promo ? p.price : null
@@ -111,7 +130,7 @@ export function buildCaption(p: PostProduct, opts: { site: string; contact: stri
     ...(p.preorder ? ["", `🕓 <b>Предзаказ</b> — ${arrival(p.preorder_date) ? `ориентировочная дата поступления до ${arrival(p.preorder_date)}` : "товар уже едет к нам"}`] : []),
     p.outlet ? "Outlet: вещь с небольшим дефектом, поэтому дешевле" : null,
     "",
-    sizes.length ? `${p.preorder ? "Размеры для предзаказа" : "Размеры в наличии"}: ${sizes.join(", ")}` : p.preorder ? null : "Нет в наличии",
+    ...sizeLines(p, (s) => `<b>${s}</b>`),
   ].filter((l): l is string => l !== null)
   const foot = `Оформить заказ: ${esc(opts.contact)}`
 

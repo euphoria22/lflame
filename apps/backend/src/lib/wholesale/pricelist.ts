@@ -9,7 +9,7 @@ import { getConfig, hiddenFor, isHidden, PartnerRow, rulesFor } from "./core"
  * Прайс партнёра: товары в наличии (и предзаказ) с его оптовыми и дроп-ценами, по брендам, внутри — по категориям.
  * Для страницы по ссылке (JSON) и для Excel-файла (фото в ячейках, описание — всплывающим примечанием).
  */
-export type PriceSize = { size: string; stock: number; cash: number | null; transfer: number | null; drop: number | null; retail: number }
+export type PriceSize = { size: string; stock: number; cash: number | null; transfer: number | null; drop: number | null; retail: number; /** Размер под предзаказ */ preorder?: boolean }
 export type PriceProduct = {
   id: string; handle: string; title: string; sku: string | null; color: string | null; image: string | null
   description: string | null; preorder: boolean; preorder_date: string | null; sizes: PriceSize[]
@@ -27,9 +27,9 @@ export async function buildPriceList(container: MedusaContainer, partner: Partne
   for (const p of base) {
     if (isHidden(p, hidden)) continue
     const f = forPartner(p, partner.id, rules, cfg, true, partner.dropship)
-    // Только то, что можно заказать: размеры в наличии (у предзаказа — все)
-    const sizes = f.sizes.filter((s) => p.preorder || s.stock > 0).map((s) => ({
-      size: s.size, stock: s.stock, retail: s.retail,
+    // Только то, что можно заказать: размеры в наличии (размеры под предзаказ — все)
+    const sizes = f.sizes.filter((s) => s.preorder || s.stock > 0).map((s) => ({
+      size: s.size, stock: s.stock, retail: s.retail, ...(s.preorder ? { preorder: true } : {}),
       // Цена требует уточнения (нет себестоимости) — без цены
       cash: s.ask ? null : s.cash, transfer: s.ask ? null : s.transfer,
       drop: partner.dropship && !s.drop_ask ? s.drop ?? null : null,
@@ -141,7 +141,7 @@ export async function priceListXlsx(list: PriceList): Promise<Buffer> {
         row.getCell(2).value = name
         row.getCell(2).alignment = { wrapText: true, vertical: "middle" }
         if (p.description) row.getCell(2).note = { texts: [{ text: p.description.slice(0, 2000) }] } as never
-        row.getCell(3).value = p.sizes.map((s) => `${s.size} — ${p.preorder && s.stock < 1 ? "предзаказ" : `${s.stock} шт`}`).join("\n")
+        row.getCell(3).value = p.sizes.map((s) => `${s.size} — ${s.preorder && s.stock < 1 ? "предзаказ" : `${s.stock} шт${s.preorder ? ", предзаказ" : ""}`}`).join("\n")
         row.getCell(3).alignment = { wrapText: true, vertical: "middle" }
         let col = 4
         row.getCell(col++).value = priceLabel(p.sizes, "cash")

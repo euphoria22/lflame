@@ -5,6 +5,7 @@ import { heldStock } from "./stock-hold"
 import { sortSizes } from "../catalog/sizes"
 import { PriceRule, PricingConfig, Scope, wholesalePrice } from "./pricing"
 import { activeCampaignInfo, campaignPrices } from "../campaign"
+import { isPreorderVariant, wholePreorder } from "../catalog/preorder"
 
 /**
  * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
@@ -12,7 +13,9 @@ import { activeCampaignInfo, campaignPrices } from "../campaign"
  */
 export type BaseVariant = { id: string; size: string; sku: string | null; retail: number; compare_at: number | null; stock: number; /** Цена на сайте сейчас (в акцию — цена акции) */ site: number; ms_id: string | null; ms_type: "variant" | "product"
   /** Себестоимость именно этого размера; null — нет (цена «себестоимость + %» требует уточнения) */
-  cost: number | null }
+  cost: number | null
+  /** Размер под предзаказ (предзаказ может быть отмечен не на все размеры) */
+  preorder: boolean }
 export type BaseProduct = {
   id: string; handle: string; title: string; brand: { handle: string; name: string } | null; category: { handle: string; name: string } | null
   gender: string; color_name: string | null; images: string[]; preorder: boolean; preorder_date: string | null; outlet: boolean
@@ -139,6 +142,7 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
           ms_type: (msId && msId === r.external_id ? "product" : "variant") as BaseVariant["ms_type"],
           // Пока себестоимость по размерам не загружена (до первого обновления из МС) — по модели, как раньше
           cost: sizeCosts.has(r.id) ? (Number(sizeCosts.get(r.id)![v.id]) || null) : (costs.get(r.id) ?? null),
+          preorder: isPreorderVariant(meta, v.id),
         }
       })
       .filter((v) => v.retail > 0)
@@ -153,7 +157,8 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
       category: r.categories?.[0] ? { handle: r.categories[0].handle, name: r.categories[0].name } : null,
       gender: typeof meta.gender === "string" ? meta.gender : "men",
       color_name: typeof meta.color_name === "string" ? meta.color_name : null,
-      images, preorder: Boolean(meta.preorder),
+      // Карточка целиком — предзаказ, если все размеры в наличии под предзаказ; иначе отметка у размеров
+      images, preorder: wholePreorder(meta, variants.map((v) => ({ id: v.id, in_stock: v.stock > 0 }))),
       preorder_date: meta.preorder && typeof meta.preorder_date === "string" ? meta.preorder_date : null,
       outlet: Boolean(meta.outlet),
       cost: costs.get(r.id) ?? null,
@@ -168,7 +173,7 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
 
 /** Цена размера для партнёра. Закупка у модели одна на все размеры */
 export function variantPrice(p: BaseProduct, v: BaseVariant, partnerId: string, rules: PriceRule[], cfg: PricingConfig, scope: Scope = "wholesale") {
-  return wholesalePrice({ retail: v.retail, cost: v.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null, preorder: p.preorder }, partnerId, rules, cfg, scope)
+  return wholesalePrice({ retail: v.retail, cost: v.cost, brand: p.brand?.handle ?? null, category: p.category?.handle ?? null, preorder: v.preorder }, partnerId, rules, cfg, scope)
 }
 
 /** Товар для партнёра: без закупки и служебных полей. drop — ещё и цена дропшиппинга (для партнёров с дропом) */
@@ -176,7 +181,7 @@ export function forPartner(p: BaseProduct, partnerId: string, rules: PriceRule[]
   const sizes = p.variants.map((v) => {
     const w = variantPrice(p, v, partnerId, rules, cfg)
     return {
-      variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, retail: v.retail, site: v.site, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer,
+      variant_id: v.id, size: v.size, sku: v.sku, stock: v.stock, ...(v.preorder ? { preorder: true } : {}), retail: v.retail, site: v.site, compare_at: v.compare_at, cash: w.cash, transfer: w.transfer,
       // Цена требует уточнения (нет себестоимости для правила «себестоимость + %»): партнёр видит «Требует уточнения», заказать нельзя
       ask: w.ask,
       ...(drop ? (() => { const d = variantPrice(p, v, partnerId, rules, cfg, "dropship"); return { drop: d.cash, drop_ask: d.ask } })() : {}),

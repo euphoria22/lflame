@@ -69,6 +69,8 @@ export async function setFlags(container: MedusaContainer, ids: string[], set: P
       if (typeof isNew === "boolean") applyNewFlag(meta, isNew)
       // Сняли предзаказ — дата больше не нужна
       if (patch.preorder === false) meta.preorder_date = null
+      // Массовая отметка предзаказа — на все размеры
+      if (typeof patch.preorder === "boolean") meta.preorder_sizes = null
       return { id: p.id, metadata: meta, ...(typeof noDiscounts === "boolean" ? { discountable: !noDiscounts } : {}) }
     })
     if (products.length) await updateProductsWorkflow(container).run({ input: { products } })

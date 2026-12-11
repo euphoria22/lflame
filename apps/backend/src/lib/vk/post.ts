@@ -1,4 +1,4 @@
-import { arrival, inStockSizes, PostProduct } from "../telegram/post"
+import { arrival, PostProduct, sizeLines } from "../telegram/post"
 
 /**
  * Текст поста во ВКонтакте. Разметки (жирного) ВКонтакте не поддерживает — только текст:
@@ -28,7 +28,6 @@ function about(p: PostProduct): string {
 
 export function buildVkText(p: PostProduct, opts: { site: string; contact: string }): string {
   const url = `${opts.site}/product/${p.handle}`
-  const sizes = inStockSizes(p)
   const final = p.promo?.price ?? p.price
   const was = p.compare_at && p.compare_at > final ? p.compare_at : p.promo ? p.price : null
   const head = [
@@ -39,7 +38,7 @@ export function buildVkText(p: PostProduct, opts: { site: string; contact: strin
     ...(p.preorder ? ["", `🕓 Предзаказ — ${arrival(p.preorder_date) ? `ориентировочная дата поступления до ${arrival(p.preorder_date)}` : "товар уже едет к нам"}`] : []),
     p.outlet ? "Outlet: вещь с небольшим дефектом, поэтому дешевле" : null,
     "",
-    sizes.length ? `${p.preorder ? "Размеры для предзаказа" : "Размеры в наличии"}: ${sizes.join(", ")}` : p.preorder ? null : "Нет в наличии",
+    ...sizeLines(p, (s) => s),
   ].filter((l): l is string => l !== null)
   const foot = [`Купить на сайте: ${url}`, `Оформить заказ: ${opts.contact}`]
   const fixed = [...head, "", ...foot].join("\n").length + 4

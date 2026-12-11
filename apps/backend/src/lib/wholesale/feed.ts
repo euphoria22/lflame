@@ -18,7 +18,7 @@ function groupId(handle: string): number {
   return h + 1
 }
 
-type Row = { p: BaseProduct; size: { variant_id: string; size: string; sku: string | null; stock: number; retail: number; compare_at: number | null; drop?: number } }
+type Row = { p: BaseProduct; size: { variant_id: string; size: string; sku: string | null; stock: number; retail: number; compare_at: number | null; drop?: number; preorder?: boolean } }
 
 async function rows(container: MedusaContainer, partner: PartnerRow): Promise<Row[]> {
   const [base, rules, cfg, hidden] = await Promise.all([loadWholesaleBase(container), rulesFor(container, partner.id), getConfig(container), hiddenFor(container, partner.id)])
@@ -50,7 +50,7 @@ ${p.images.map((u) => `<picture>${esc(u)}</picture>`).join("\n")}
 <description>${esc(describe(p))}</description>
 <count>${s.stock}</count>
 <param name="Размер">${esc(s.size)}</param>${p.color_name ? `\n<param name="Цвет">${esc(p.color_name)}</param>` : ""}
-<param name="Пол">${esc(GENDER[p.gender] ?? p.gender)}</param>${p.preorder ? `\n<param name="Предзаказ">${esc(p.preorder_date ?? "да")}</param>` : ""}${p.outlet ? `\n<param name="Аутлет">да</param>` : ""}
+<param name="Пол">${esc(GENDER[p.gender] ?? p.gender)}</param>${s.preorder ? `\n<param name="Предзаказ">${esc(p.preorder_date ?? "да")}</param>` : ""}${p.outlet ? `\n<param name="Аутлет">да</param>` : ""}
 </offer>`
   })
   const date = new Date().toISOString().slice(0, 16).replace("T", " ")
@@ -81,7 +81,7 @@ export async function partnerCsv(container: MedusaContainer, partner: PartnerRow
   const head = ["Артикул", "Бренд", "Название", "Категория", "Пол", "Цвет", "Размер", "Остаток", "Ваша цена", "Рекомендованная цена", "Старая цена", "Предзаказ", "Аутлет", "Фото", "Описание"]
   const lines = list.map(({ p, size: s }) => [
     s.sku ?? "", p.brand?.name ?? "", p.title, p.category?.name ?? "", GENDER[p.gender] ?? p.gender, p.color_name ?? "", s.size, s.stock,
-    s.drop, s.retail, s.compare_at && s.compare_at > s.retail ? s.compare_at : "", p.preorder ? (p.preorder_date ?? "да") : "", p.outlet ? "да" : "",
+    s.drop, s.retail, s.compare_at && s.compare_at > s.retail ? s.compare_at : "", s.preorder ? (p.preorder_date ?? "да") : "", p.outlet ? "да" : "",
     p.images.join(" "), describe(p),
   ].map(cell).join(";"))
   // BOM — чтобы Excel открыл кириллицу без вопросов

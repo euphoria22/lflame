@@ -106,7 +106,7 @@ export default async function ProductPage({ params }: Props) {
         {/* Информация: на десктопе закреплена при прокрутке */}
         <div className="md:order-1">
           <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10 md:has-[#reviews[open]]:static">
-            <ProductInfo product={product} sizeChart={sizeChart} rating={reviews.summary} fitHint={fitHint(reviews.summary)} />
+            <ProductInfo product={product} twin={twinOf(product, items)} sizeChart={sizeChart} rating={reviews.summary} fitHint={fitHint(reviews.summary)} />
 
             <div className="mt-8 divide-y divide-line border-y border-line">
               <Accordion title="Описание" open>
@@ -239,4 +239,15 @@ function productText(description: string | null | undefined, specs: string | nul
   const all = paras.join(" ")
   const extra = specLines(specs).filter((l) => !SPEC_LINE.test(l) && !isComposition(l) && !all.includes(l))
   return [...paras, ...extra]
+}
+
+/**
+ * Пара обычная ↔ Outlet (Outlet-карточка скопирована с обычной): на Outlet — «Есть без дефекта»,
+ * на обычной — «Есть с небольшим дефектом, дешевле» (если в наличии)
+ */
+function twinOf(product: { handle: string; outlet?: boolean; outlet_of?: string | null }, items: CatalogItem[]): { handle: string; price: number; outlet: boolean } | null {
+  const t = product.outlet && product.outlet_of
+    ? items.find((i) => i.handle === product.outlet_of && i.in_stock)
+    : items.find((i) => i.outlet && i.outlet_of === product.handle && i.in_stock)
+  return t ? { handle: t.handle, price: t.price, outlet: Boolean(t.outlet) } : null
 }
