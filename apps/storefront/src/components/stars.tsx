@@ -1,9 +1,9 @@
-/** Звёзды оценки: дробная часть закрашивается частично (4,5 → четыре с половиной) */
+/** Звёзды оценки: округляем до половинки (4,3 → четыре с половиной), чтобы не было «огрызков» звезды */
 export function Stars({ value, className = "size-4" }: { value: number; className?: string }) {
   return (
     <span className="inline-flex items-center gap-0.5" role="img" aria-label={`Оценка ${String(value).replace(".", ",")} из 5`}>
       {[0, 1, 2, 3, 4].map((i) => {
-        const fill = Math.max(0, Math.min(1, value - i))
+        const fill = Math.max(0, Math.min(1, Math.round(value * 2) / 2 - i))
         return (
           <span key={i} className={`relative inline-block ${className}`}>
             <Star className="absolute inset-0 size-full text-line" />

@@ -1,8 +1,8 @@
-import type { Fit, Review, Reviews } from "@/lib/reviews"
+import type { Fit, Review, ReviewSummary, Reviews } from "@/lib/reviews"
 
 import { ChevronIcon } from "./icons"
 import { ReviewForm } from "./review-form"
-import { Stars } from "./stars"
+import { Star, Stars } from "./stars"
 
 /** Отзывы в боковой колонке карточки товара (ТЗ, п. 9.9): итог, «как сидит размер», список и форма. Всё в HTML — для поисковиков. */
 
@@ -14,7 +14,18 @@ export const reviewsWord = (n: number) => {
   return a === 1 && b !== 11 ? "отзыв" : a >= 2 && a <= 4 && (b < 12 || b > 14) ? "отзыва" : "отзывов"
 }
 const avg = (n: number) => n.toFixed(1).replace(".", ",")
-const date = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Omsk" })
+const date = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Omsk" }).replace(/\s?г\.$/, "")
+/** Полоски «сколько каких оценок» — когда отзывов достаточно, иначе это пустые нули */
+const BARS_FROM = 5
+
+/** Подсказка у выбора размера: «Обычно садится в размер · по 4 отзывам». Только если мнение явное (одно преобладает) */
+export function fitHint(s: ReviewSummary): string | null {
+  const list = (Object.entries(s.fit) as [Fit, number][]).sort((a, b) => b[1] - a[1])
+  const total = list.reduce((n, [, c]) => n + c, 0)
+  if (total < 2 || list[0][1] === list[1][1]) return null
+  const text = { small: "Маломерит — лучше взять на размер больше", ok: "Обычно садится в размер", big: "Большемерит — можно взять на размер меньше" }[list[0][0]]
+  return `${text} · по ${total} ${total % 10 === 1 && total % 100 !== 11 ? "отзыву" : "отзывам"}`
+}
 
 export function ProductReviews({ productId, data }: { productId: string; data: Reviews }) {
   const { summary: s, reviews } = data
@@ -24,12 +35,10 @@ export function ProductReviews({ productId, data }: { productId: string; data: R
   return (
     <details id="reviews" className="group scroll-mt-24 py-4">
       <summary className="flex cursor-pointer items-center justify-between gap-3 text-[13px]">
-        <span className="flex items-center gap-2">
-          Отзывы
-          {s.count > 0
-            ? <><span className="text-muted">{s.count}</span><Stars value={s.average} className="size-3" /><span className="text-muted">{avg(s.average)}</span></>
-            : <span className="text-muted">пока нет</span>}
-        </span>
+        <span>Отзывы{s.count > 0 ? <span className="text-muted"> ({s.count})</span> : <span className="text-muted"> — пока нет</span>}</span>
+        {s.count > 0 && (
+          <span className="ml-auto inline-flex items-center gap-1 tabular-nums"><Star className="size-3.5" />{avg(s.average)}</span>
+        )}
         <ChevronIcon className="size-4 shrink-0 transition-transform group-open:rotate-180" />
       </summary>
 
@@ -40,7 +49,7 @@ export function ProductReviews({ productId, data }: { productId: string; data: R
               <span className="block text-[36px] leading-none tracking-tight">{avg(s.average)}</span>
               <span className="mt-1 block text-[12px] text-muted">{s.count} {reviewsWord(s.count)}</span>
             </div>
-            <ul className="space-y-1" aria-label="Сколько каких оценок">
+            {s.count >= BARS_FROM ? <ul className="space-y-1" aria-label="Сколько каких оценок">
               {([5, 4, 3, 2, 1] as const).map((n) => (
                 <li key={n} className="flex items-center gap-2 text-[11px] text-muted">
                   <span className="w-2.5 text-right">{n}</span>
@@ -50,7 +59,7 @@ export function ProductReviews({ productId, data }: { productId: string; data: R
                   <span className="w-5 text-right tabular-nums">{s.stars[n]}</span>
                 </li>
               ))}
-            </ul>
+            </ul> : <Stars value={s.average} />}
           </div>
         ) : (
           <p className="text-[13px] leading-relaxed text-muted">Носили эту вещь? Расскажите, как она сидит — это поможет другим с размером.</p>
@@ -106,7 +115,7 @@ function Item({ r }: { r: Review }) {
       </div>
       {(r.verified || r.size_fit) && (
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-          {r.verified && <span className="rounded-full bg-surface px-2.5 py-1">Купил(а) на сайте</span>}
+          {r.verified && <span className="rounded-full bg-surface px-2.5 py-1">Покупка подтверждена</span>}
           {r.size_fit && <span className="rounded-full bg-surface px-2.5 py-1">Размер: {FIT[r.size_fit].toLowerCase()}</span>}
         </div>
       )}

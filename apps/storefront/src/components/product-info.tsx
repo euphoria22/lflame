@@ -10,6 +10,9 @@ import { FavButton } from "./fav-button"
 import { TelegramIcon, VkIcon } from "./icons"
 import { CardIcon, TruckIcon } from "./method-icons"
 import { Price } from "./price"
+import { reviewsWord } from "./product-reviews"
+import { ReviewsLink } from "./reviews-link"
+import { Stars } from "./stars"
 import { SplitBadge } from "./split-badge"
 import { TrackView } from "./track"
 import { YourPrice } from "./your-price"
@@ -26,7 +29,7 @@ const ReturnIcon = ({ className }: { className?: string }) => (
  * Без лишнего текста: цвет — в «Характеристиках», условия — тремя короткими ссылками,
  * вопрос в мессенджер — одной строкой.
  */
-export function ProductInfo({ product, sizeChart }: { product: CatalogProduct; sizeChart: SizeChart | null }) {
+export function ProductInfo({ product, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: string | null }) {
   const ask = `${SUPPORT.telegram}?text=${encodeURIComponent(`Здравствуйте! Вопрос по товару «${product.title}»: ${SITE_URL}${routes.product(product.handle)}`)}`
   // Стеклянные плитки — как шапка и плашки на фото: на белом фоне видны по мягкой тени и кромке
   const cond = "glass flex min-w-0 flex-col items-start gap-1.5 break-words rounded-2xl px-2.5 py-3 text-[12px] leading-tight transition-transform duration-300 hover:-translate-y-0.5"
@@ -39,6 +42,12 @@ export function ProductInfo({ product, sizeChart }: { product: CatalogProduct; s
         <h1 className="text-[20px] font-normal leading-snug tracking-tight md:text-[26px]">{product.title}</h1>
         <FavButton handle={product.handle} title={product.title} className="size-10 shrink-0 border border-line hover:border-foreground" />
       </div>
+      {rating && rating.count > 0 && (
+        <ReviewsLink>
+          <Stars value={rating.average} className="size-3.5" />
+          <span>{rating.average.toFixed(1).replace(".", ",")} · {rating.count} {reviewsWord(rating.count)}</span>
+        </ReviewsLink>
+      )}
       <div className="mt-4">
         <Price price={product.price} compareAt={product.compare_at} size="lg" />
         {/* «Ваша цена» участника Club; для товаров без скидки Club — пометка, только если у покупателя есть скидка */}
@@ -60,7 +69,7 @@ export function ProductInfo({ product, sizeChart }: { product: CatalogProduct; s
 
       <div className="mt-7">
         <TrackView id={product.handle} name={product.title} price={product.price} brand={product.brand?.name} category={product.category?.name} />
-        <BuyBox productId={product.id} variants={product.variants} price={product.price} preorder={product.preorder} sizeChart={sizeChart} />
+        <BuyBox fitHint={fitHint} productId={product.id} variants={product.variants} price={product.price} preorder={product.preorder} sizeChart={sizeChart} />
       </div>
 
       {/* Условия — три короткие ссылки на страницы «Доставка», «Оплата», «Обмен и возврат» */}

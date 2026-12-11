@@ -7,9 +7,7 @@ import { JsonLd } from "@/components/json-ld"
 import { ProductInfo } from "@/components/product-info"
 import { ProductGallery } from "@/components/product-gallery"
 import { ProductRail } from "@/components/product-rail"
-import { ProductReviews, reviewsWord } from "@/components/product-reviews"
-import { ReviewsLink } from "@/components/reviews-link"
-import { Stars } from "@/components/stars"
+import { fitHint, ProductReviews } from "@/components/product-reviews"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
 import { sizeChartFor } from "@/lib/blog"
@@ -108,14 +106,7 @@ export default async function ProductPage({ params }: Props) {
         {/* Информация: на десктопе закреплена при прокрутке */}
         <div className="md:order-1">
           <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10 md:has-[#reviews[open]]:static">
-            <ProductInfo product={product} sizeChart={sizeChart} />
-
-            {reviews.summary.count > 0 && (
-              <ReviewsLink>
-                <Stars value={reviews.summary.average} className="size-3.5" />
-                <span>{reviews.summary.average.toFixed(1).replace(".", ",")} · {reviews.summary.count} {reviewsWord(reviews.summary.count)}</span>
-              </ReviewsLink>
-            )}
+            <ProductInfo product={product} sizeChart={sizeChart} rating={reviews.summary} fitHint={fitHint(reviews.summary)} />
 
             <div className="mt-8 divide-y divide-line border-y border-line">
               <Accordion title="Описание" open>

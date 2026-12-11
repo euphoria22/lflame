@@ -58,7 +58,7 @@ function Card({ r, onDone }: { r: Row; onDone: () => void }) {
         <div className="flex flex-wrap items-center gap-2">
           <Stars n={r.rating} />
           <Text size="small" weight="plus">{r.name}</Text>
-          {r.verified && <Badge size="2xsmall" color="blue">Купил на сайте</Badge>}
+          {r.verified && <Badge size="2xsmall" color="blue">Покупка подтверждена</Badge>}
           {r.size_fit && <Badge size="2xsmall">{FIT[r.size_fit]}</Badge>}
           <Badge size="2xsmall" color={STATUS[r.status].color}>{STATUS[r.status].label}</Badge>
         </div>

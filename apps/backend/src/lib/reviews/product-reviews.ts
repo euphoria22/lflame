@@ -8,7 +8,7 @@ import { sendTelegram } from "../notify/telegram"
 /**
  * Отзывы на товары (ТЗ, п. 9.9).
  * Оставить отзыв может только вошедший покупатель — один на товар. Отзыв попадает на сайт после проверки в админке.
- * «Купил на сайте» — если товар был в его заказе.
+ * «Покупка подтверждена» — если товар был в его заказе.
  */
 
 export type Fit = "small" | "ok" | "big"
@@ -104,7 +104,7 @@ export async function submitReview(c: MedusaContainer, customerId: string, produ
   })) as unknown as Review
   // Сообщаем магазину: отзыв ждёт проверки
   const logger = c.resolve(ContainerRegistrationKeys.LOGGER)
-  void sendTelegram(`⭐ Новый отзыв ${"★".repeat(data.rating)}${"☆".repeat(5 - data.rating)} — ${product.title}${verified ? " (купил на сайте)" : ""}\n${data.text.slice(0, 300)}\n\nПроверить: Товары → Отзывы`, logger)
+  void sendTelegram(`⭐ Новый отзыв ${"★".repeat(data.rating)}${"☆".repeat(5 - data.rating)} — ${product.title}${verified ? " (покупка подтверждена)" : ""}\n${data.text.slice(0, 300)}\n\nПроверить: Товары → Отзывы`, logger)
   return { ...publicView(row), status: row.status }
 }
 

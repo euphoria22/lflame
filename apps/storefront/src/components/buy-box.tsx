@@ -14,7 +14,7 @@ import { SizeGuide } from "./size-guide"
  * Выбор размера и кнопка «В корзину» (ТЗ, п. 6.3).
  * На телефоне снизу закреплена стеклянная панель с ценой и кнопкой.
  */
-export function BuyBox({ variants, price, preorder = false, sizeChart = null, productId }: { productId?: string; variants: CatalogVariant[]; price: number; preorder?: boolean; sizeChart?: SizeChart | null }) {
+export function BuyBox({ variants, price, preorder = false, sizeChart = null, productId, fitHint = null }: { productId?: string; variants: CatalogVariant[]; price: number; preorder?: boolean; sizeChart?: SizeChart | null; fitHint?: string | null }) {
   const [selected, setSelected] = useState<string | null>(() => {
     const available = variants.filter((v) => v.available > 0)
     return available.length === 1 && variants.length === 1 ? available[0].id : null
@@ -89,6 +89,8 @@ export function BuyBox({ variants, price, preorder = false, sizeChart = null, pr
             <span>Размер{picked ? `: ${picked.size}` : ""}</span>
             {sizeChart && <SizeGuide chart={sizeChart} />}
           </legend>
+          {/* Как садится — по отзывам покупателей (ТЗ, п. 9.9) */}
+          {fitHint && <p className="-mt-1.5 mb-3 text-[12px] text-muted">{fitHint}</p>}
           <div className="grid grid-cols-4 gap-1.5">
             {variants.map((v) => {
               const out = v.available <= 0
