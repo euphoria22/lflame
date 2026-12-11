@@ -213,7 +213,7 @@ describe("настройки", () => {
   })
 })
 
-describe("утеплённость из МоегоСклада", () => {
+describe("утеплённость из МойСклад", () => {
   it("значения поля", () => {
     expect(parseWarmth("Утеплённая")).toBe("warm")
     expect(parseWarmth("зимняя")).toBe("warm")

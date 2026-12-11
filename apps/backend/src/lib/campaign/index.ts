@@ -10,7 +10,7 @@ import { resetWholesaleCatalog } from "../wholesale/catalog"
 
 /**
  * Акции: цены из таблицы распродажи ставятся товарам на сайте, исходные запоминаются.
- * Пока акция идёт, синхронизация с МоимСкладом цены не перезаписывает (новую цену МС запоминает — её и вернём).
+ * Пока акция идёт, синхронизация с МойСклад цены не перезаписывает (новую цену МС запоминает — её и вернём).
  * По окончании (дата или кнопка) цены и зачёркнутые «старые» возвращаются как были.
  */
 export const campaigns = (c: MedusaContainer) => c.resolve<CampaignModuleService>(CAMPAIGN_MODULE)
@@ -426,7 +426,7 @@ export async function repairCampaign(container: MedusaContainer, id: string): Pr
   return res.count
 }
 
-/** Завершить акцию: вернуть цены до неё (с поправкой на изменения в МоёмСкладе во время акции). Запланированную — отменить */
+/** Завершить акцию: вернуть цены до неё (с поправкой на изменения в МойСклад во время акции). Запланированную — отменить */
 export async function endCampaign(container: MedusaContainer, id: string, who = "Менеджер") {
   const svc = campaigns(container)
   const [c] = await svc.listSaleCampaigns({ id })

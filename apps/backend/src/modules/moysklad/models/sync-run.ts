@@ -1,7 +1,7 @@
 import { model } from "@medusajs/framework/utils"
 
 /**
- * Журнал синхронизаций с МоимСкладом (ТЗ, п. 3.1, 3.6):
+ * Журнал синхронизаций с МойСклад (ТЗ, п. 3.1, 3.6):
  * что запускалось, когда, с каким результатом и ошибками.
  */
 const MoyskladSyncRun = model.define("moysklad_sync_run", {

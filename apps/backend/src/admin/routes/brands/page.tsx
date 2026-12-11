@@ -104,7 +104,7 @@ const BrandsPage = () => {
       <Container className="px-6 py-4">
         <Heading level="h1">Бренды</Heading>
         <Text size="small" className="text-ui-fg-subtle">
-          Бренды создаются сами из поля «Бренд» в МоёмСкладе. Здесь — как бренд выглядит на сайте: название, тексты страницы бренда, видимость.
+          Бренды создаются сами из поля «Бренд» в МойСклад. Здесь — как бренд выглядит на сайте: название, тексты страницы бренда, видимость.
           Если один бренд записан по-разному (опечатка, другое написание) — объедините их.
         </Text>
       </Container>
@@ -145,12 +145,12 @@ const BrandsPage = () => {
                 <div>
                   <Label htmlFor="b-name">Название на сайте</Label>
                   <Input id="b-name" className="mt-1" value={form.name} onChange={set("name")} />
-                  <Text size="xsmall" className="mt-1 text-ui-fg-muted">Прежнее название сохранится в «других написаниях» — товары из МоегоСклада продолжат попадать в этот бренд.</Text>
+                  <Text size="xsmall" className="mt-1 text-ui-fg-muted">Прежнее название сохранится в «других написаниях» — товары из МойСклад продолжат попадать в этот бренд.</Text>
                 </div>
                 <div>
                   <Label htmlFor="b-aliases">Другие написания (через запятую)</Label>
                   <Input id="b-aliases" className="mt-1" value={form.aliases} onChange={set("aliases")} placeholder="Например: CP Company, C.P Company" />
-                  <Text size="xsmall" className="mt-1 text-ui-fg-muted">Так бренд может быть записан в МоёмСкладе или в названии товара.</Text>
+                  <Text size="xsmall" className="mt-1 text-ui-fg-muted">Так бренд может быть записан в МойСклад или в названии товара.</Text>
                 </div>
                 <div>
                   <Label>Логотип — вверху страницы бренда вместо названия</Label>

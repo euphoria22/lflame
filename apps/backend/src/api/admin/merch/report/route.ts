@@ -11,7 +11,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
   }
 }
 
-/** Обновить продажи магазина из МоегоСклада прямо сейчас (обычно — каждую ночь) */
+/** Обновить продажи магазина из МойСклад прямо сейчас (обычно — каждую ночь) */
 export async function POST(req: AuthenticatedMedusaRequest, res: MedusaResponse) {
   try {
     res.json(await syncRetailSales(req.scope))

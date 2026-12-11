@@ -39,7 +39,7 @@ export async function partnerYml(container: MedusaContainer, partner: PartnerRow
   for (const { p } of list) if (p.category && !cats.has(p.category.handle)) cats.set(p.category.handle, { id: cats.size + 1, name: p.category.name })
   const offers = list.map(({ p, size: s }) => {
     const cat = p.category ? cats.get(p.category.handle) : undefined
-    // Под заказ без остатка не продаём — только то, что есть в МоёмСкладе
+    // Под заказ без остатка не продаём — только то, что есть в МойСклад
     const available = s.stock > 0
     return `<offer id="${esc(s.sku || s.variant_id)}" group_id="${groupId(p.handle)}" available="${available ? "true" : "false"}">
 <price>${s.retail}</price>${s.compare_at && s.compare_at > s.retail ? `\n<oldprice>${s.compare_at}</oldprice>` : ""}

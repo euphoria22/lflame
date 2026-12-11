@@ -4,7 +4,7 @@ import { BRAND_MODULE } from "../modules/brand"
 import BrandModuleService from "../modules/brand/service"
 
 /**
- * Cactus Jack — отдельный бренд, как в поле «Бренд» МоегоСклада. Раньше он был записан
+ * Cactus Jack — отдельный бренд, как в поле «Бренд» МойСклад. Раньше он был записан
  * другим написанием Travis Scott, и такие товары попадали в Travis Scott.
  * Убираем это написание; при следующей синхронизации бренд Cactus Jack создастся сам.
  * Выполняется один раз при `medusa db:migrate`.

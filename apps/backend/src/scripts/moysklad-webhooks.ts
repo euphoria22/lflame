@@ -7,7 +7,7 @@ type Webhook = { id: string; url: string; action: string; entityType: string; en
 type WebhookStock = { id: string; url: string; enabled: boolean }
 
 /**
- * Регистрация вебхуков МоегоСклада (ТЗ, п. 3.2, 3.3). Запускается один раз на production:
+ * Регистрация вебхуков МойСклад (ТЗ, п. 3.2, 3.3). Запускается один раз на production:
  *
  *   npx medusa exec ./src/scripts/moysklad-webhooks.ts https://api.laflamme.ru
  *
@@ -54,5 +54,5 @@ export default async function moyskladWebhooks({ container, args }: ExecArgs) {
     await ms.api.post("entity/webhookstock", { url, enabled: true, reportType: "bystore", stockType: "stock" })
     created++
   }
-  console.log(`Вебхуки МоегоСклада: создано ${created}, уже было ${ours.length + oursStock.length}. Адрес: ${baseUrl}/hooks/moysklad/***`)
+  console.log(`Вебхуки МойСклад: создано ${created}, уже было ${ours.length + oursStock.length}. Адрес: ${baseUrl}/hooks/moysklad/***`)
 }

@@ -5,7 +5,7 @@ import { normalizeSize, sortSizes } from "../catalog/sizes"
 import { slugify } from "../catalog/translit"
 import { MsProduct, MsVariant, idFromHref } from "./types"
 
-/** Настройки сопоставления (имена типов цен и доп. полей в МоемСкладе). */
+/** Настройки сопоставления (имена типов цен и доп. полей в МойСклад). */
 export type MapOptions = {
   salePriceName: string
   oldPriceName: string

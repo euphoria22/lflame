@@ -3,7 +3,7 @@ import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { refreshCardData } from "../../../../lib/sort/engine"
 import { resetWholesaleCatalog } from "../../../../lib/wholesale/catalog"
 
-/** Обновить себестоимость из МоегоСклада сейчас (графа «Себестоимость» в остатках) — с итогом, сколько товаров получили её */
+/** Обновить себестоимость из МойСклад сейчас (графа «Себестоимость» в остатках) — с итогом, сколько товаров получили её */
 export async function POST(req: MedusaRequest, res: MedusaResponse) {
   try {
     const r = await refreshCardData(req.scope)

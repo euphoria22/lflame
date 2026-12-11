@@ -10,7 +10,7 @@ import { PartnerRow, ws } from "./core"
 import type { OrderItemRow, OrderRow } from "./orders"
 
 /**
- * Оптовая заявка ↔ «Заказ покупателя» в МоёмСкладе.
+ * Оптовая заявка ↔ «Заказ покупателя» в МойСклад.
  * Сайт → МС: при одобрении создаётся заказ с резервом; после правок в админке позиции заменяются целиком; отмена снимает резерв.
  * МС → сайт: если заказ правили в МС (позиции, количество, цены), сайт забирает изменения (вебхук или проверка раз в 5 минут).
  * Чтобы не гонять правки по кругу, запоминаем время последнего изменения заказа в МС (ms_updated).
@@ -115,7 +115,7 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
     // Дроп-заказы — канал партнёра (например «Neylonov»), если задан в его карточке; иначе по названию партнёра
     const channelName = order.kind === "dropship" ? (partner.ms_channel?.trim() || partner.company) : (process.env.MOYSKLAD_WHOLESALE_CHANNEL || "Опт")
     const channel = byName(await ms.api.listAll<MsRow>("entity/saleschannel").catch(() => []), channelName)
-    if (!channel) logger.warn(`Опт: канал продаж «${channelName}» не найден в МоёмСкладе — заявка № ${order.number} без канала`)
+    if (!channel) logger.warn(`Опт: канал продаж «${channelName}» не найден в МойСклад — заявка № ${order.number} без канала`)
     const salesChannel = channel ? { salesChannel: { meta: channel.meta } } : {}
     let saved: MsRow
     if (order.ms_order_id) {
@@ -135,7 +135,7 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
         positions,
       })
     }
-    await svc.updateWholesaleOrders({ id: orderId, ms_order_id: saved.id, ms_updated: saved.updated ?? null, ms_error: channel ? null : `Заказ в МС создан, но канала продаж «${channelName}» там нет — создайте его в МоёмСкладе (Справочники → Каналы продаж) и нажмите «Отправить в МС»` })
+    await svc.updateWholesaleOrders({ id: orderId, ms_order_id: saved.id, ms_updated: saved.updated ?? null, ms_error: channel ? null : `Заказ в МС создан, но канала продаж «${channelName}» там нет — создайте его в МойСклад (Справочники → Каналы продаж) и нажмите «Отправить в МС»` })
   } catch (e) {
     const msg = (e as Error).message.slice(0, 500)
     logger.error(`Опт: заявка № ${order.number} не ушла в МойСклад: ${msg}`)
@@ -175,7 +175,7 @@ export async function pullOrderFromMs(container: MedusaContainer, orderId: strin
       const hit = byMs.get(key)
       await svc.createWholesaleOrderItems({
         order_id: orderId, variant_id: hit?.v.id ?? null, product_id: hit?.p.id ?? null, handle: hit?.p.handle ?? null,
-        title: hit?.p.title ?? pos.assortment.name ?? "Позиция из МоегоСклада", brand: hit?.p.brand?.name ?? null,
+        title: hit?.p.title ?? pos.assortment.name ?? "Позиция из МойСклад", brand: hit?.p.brand?.name ?? null,
         size: hit?.v.size ?? null, sku: hit?.v.sku ?? pos.assortment.article ?? null, image: hit?.p.images[0] ?? null,
         qty, price, retail_price: hit?.v.retail ?? null, ms_assortment: key,
       })

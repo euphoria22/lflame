@@ -50,7 +50,7 @@ export function ReportBlock({ layoutId, onSelect }: { layoutId: string; onSelect
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
         <div className="min-w-0 flex-1">
           <Heading level="h2">Отчёт по выкладке</Heading>
-          <Text size="small" className="text-ui-fg-subtle">Продажи магазина (розничные чеки МоегоСклада) за 30 дней по месту, где товар стоит в этом варианте: на метр штанги и на место полки, по зонам и брендам. Это оценка: покупатель мог увидеть вещь и на сайте.</Text>
+          <Text size="small" className="text-ui-fg-subtle">Продажи магазина (розничные чеки МойСклад) за 30 дней по месту, где товар стоит в этом варианте: на метр штанги и на место полки, по зонам и брендам. Это оценка: покупатель мог увидеть вещь и на сайте.</Text>
         </div>
         <div className="flex gap-2">
           <Button size="small" variant="secondary" isLoading={busy} onClick={sync}>Обновить продажи</Button>

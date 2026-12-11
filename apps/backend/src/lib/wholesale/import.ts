@@ -8,7 +8,7 @@ import { getConfig, PartnerRow, rulesFor, ws } from "./core"
 import { wholesalePrice } from "./pricing"
 
 /**
- * Старые заказы партнёра из МоегоСклада → дроп-заказы на сайте, чтобы они были в расчётах и статистике.
+ * Старые заказы партнёра из МойСклад → дроп-заказы на сайте, чтобы они были в расчётах и статистике.
  * Берём «Заказы покупателей» с каналом продаж партнёра за период, а состав — по ОТГРУЗКАМ заказа:
  * отгружено минус возвраты покупателя к этим отгрузкам (вернули одно худи из четырёх и дозаказали другой размер —
  * в расчёте 3 + 1). Заказ без отгрузок (предзаказ в пути) — по позициям заказа, со статусом «принят».
@@ -72,7 +72,7 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
   if (!ms.api.isConfigured()) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "МойСклад не подключён на сервере")
   const channelName = partner.ms_channel?.trim() || partner.company
   const channel = byName(await ms.api.listAll<MsRow>("entity/saleschannel"), channelName)
-  if (!channel) throw new MedusaError(MedusaError.Types.NOT_FOUND, `В МоёмСкладе нет канала продаж «${channelName}» — впишите точное название в условиях дропа партнёра`)
+  if (!channel) throw new MedusaError(MedusaError.Types.NOT_FOUND, `В МойСклад нет канала продаж «${channelName}» — впишите точное название в условиях дропа партнёра`)
 
   const orders = await ms.api.listAll<MsOrder>("entity/customerorder", {
     filter: `salesChannel=${API}/entity/saleschannel/${channel.id};moment>=${o.from} 00:00:00;moment<=${o.to} 23:59:59;applicable=true`,
@@ -148,7 +148,7 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
         : wholesalePrice({ retail: l.retail, cost: null, brand: null, category: null }, partner.id, rules, cfg, "dropship").cash
       return {
         variant_id: hit?.v.id ?? off?.variant_id ?? null, product_id: hit?.p.id ?? off?.product_id ?? null, handle: hit?.p.handle ?? off?.handle ?? null,
-        title: hit?.p.title ?? off?.title ?? names.get(l.key) ?? "Позиция из МоегоСклада", brand: hit?.p.brand?.name ?? null, size: hit?.v.size ?? off?.size ?? null,
+        title: hit?.p.title ?? off?.title ?? names.get(l.key) ?? "Позиция из МойСклад", brand: hit?.p.brand?.name ?? null, size: hit?.v.size ?? off?.size ?? null,
         sku: hit?.v.sku ?? off?.sku ?? null, image: hit?.p.images[0] ?? off?.thumbnail ?? null, qty: l.qty, returned_qty: l.returned, price: drop, retail_price: l.retail, ms_assortment: l.key,
       }
     })
@@ -188,7 +188,7 @@ export async function importPartnerOrders(container: MedusaContainer, partner: P
       recipient: { name: agent.name ?? "", phone: agent.phone ?? "", email: agent.email ?? null } as never, shipping: "own",
       deferred: o.deferred, from_site: o.deferred, imported: true, ms_order_id: x.id,
       paid_at: o.settled || !o.deferred ? at : null, settled_at: o.settled && isShipped ? new Date() : null,
-      history: [{ at: new Date().toISOString(), who: "МойСклад", text: `Загружен из МоегоСклада: заказ ${x.name} от ${at.toLocaleDateString("ru-RU")} (${what})${o.settled && isShipped ? ", уже рассчитан" : ""}` }] as never,
+      history: [{ at: new Date().toISOString(), who: "МойСклад", text: `Загружен из МойСклад: заказ ${x.name} от ${at.toLocaleDateString("ru-RU")} (${what})${o.settled && isShipped ? ", уже рассчитан" : ""}` }] as never,
     })
     await svc.createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
     created++

@@ -13,7 +13,7 @@ import { buildItems, ItemInput, note, OrderRow, orderMessage, orderWithItems, se
 
 /**
  * Дропшиппинг: партнёр продаёт наши товары у себя, а заказ его покупателя отправляем мы.
- * Заказ → резерв в МоёмСкладе → оплата (предоплата) или отправка сразу (отсрочка, оплата в течение N дней) → отправка.
+ * Заказ → резерв в МойСклад → оплата (предоплата) или отправка сразу (отсрочка, оплата в течение N дней) → отправка.
  * Отправка: накладной партнёра (он прикладывает файл) или СДЭК от магазина — в накладной отправитель партнёр, без LAFLAMME.
  */
 export type Recipient = {
@@ -150,11 +150,11 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
     history: [{ at: new Date().toISOString(), who: partner.company, text: "Дроп-заказ отправлен" }] as never,
   })
   await ws(container).createWholesaleOrderItems(items.map((i) => ({ ...i, order_id: order.id })))
-  // Избранные партнёры: заказ сразу принят — резерв и заказ в МоёмСкладе без ручной проверки
+  // Избранные партнёры: заказ сразу принят — резерв и заказ в МойСклад без ручной проверки
   let auto: string | null = null
   if (partner.drop_auto) {
     const res = await setStatus(container, order.id, "approved", "Автоматически").catch((e: Error) => { auto = `⚠️ Автоприём не удался: ${esc(e.message)}`; return null })
-    if (res) auto = res.order.ms_error ? `⚠️ Принят автоматически, но МойСклад: ${esc(res.order.ms_error)}` : "✅ Принят автоматически, резерв в МоёмСкладе"
+    if (res) auto = res.order.ms_error ? `⚠️ Принят автоматически, но МойСклад: ${esc(res.order.ms_error)}` : "✅ Принят автоматически, резерв в МойСклад"
   }
   // Накладная и чек — до сообщения в Telegram, чтобы прийти вместе с ним; ошибка файла заказ не отменяет
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)

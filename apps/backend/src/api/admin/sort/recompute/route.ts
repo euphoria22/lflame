@@ -1,7 +1,7 @@
 import { AuthenticatedMedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { recomputeScores, refreshCardData } from "../../../../lib/sort/engine"
 
-/** Пересчитать баллы сейчас (кнопка в админке); with_ms — заодно обновить себестоимость, коллекции и утеплённость из МоегоСклада */
+/** Пересчитать баллы сейчас (кнопка в админке); with_ms — заодно обновить себестоимость, коллекции и утеплённость из МойСклад */
 export async function POST(req: AuthenticatedMedusaRequest<{ with_ms?: boolean }>, res: MedusaResponse) {
   try {
     const data = req.body?.with_ms ? await refreshCardData(req.scope).catch((e: Error) => ({ error: e.message })) : undefined

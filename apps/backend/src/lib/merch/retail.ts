@@ -8,7 +8,7 @@ import { moyskladTime } from "../moysklad/context"
 import { idFromHref } from "../moysklad/types"
 
 /**
- * Продажи магазина для мерчендайзинга: только розничные чеки МоегоСклада (без сайта и отгрузок),
+ * Продажи магазина для мерчендайзинга: только розничные чеки МойСклад (без сайта и отгрузок),
  * по дням (Омск) и размерам, за 60 дней. Пересчёт целиком раз в ночь (задача merch-retail).
  */
 
@@ -83,7 +83,7 @@ export async function loadRetail(container: MedusaContainer): Promise<RetailRow[
   return (await svc.listMerchSales({}, { take: 1_000_000, select: ["day", "ms_product_id", "size", "qty", "revenue"] })) as unknown as RetailRow[]
 }
 
-/** Свод по товару МоегоСклада: за 30 и 60 дней, выручка, последние 14 и предыдущие 14 дней */
+/** Свод по товару МойСклад: за 30 и 60 дней, выручка, последние 14 и предыдущие 14 дней */
 export function retailSummary(rows: RetailRow[], today: string) {
   const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`)
   const t = dayMs(today)

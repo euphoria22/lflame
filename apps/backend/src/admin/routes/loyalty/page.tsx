@@ -66,7 +66,7 @@ const LoyaltyPage = () => {
         <div>
           <Heading level="h1">Laflamme Club — программа лояльности</Heading>
           <Text size="small" className="text-ui-fg-subtle">
-            Уровень — по сумме покупок за {settings.period_days} дней: сайт + магазин (из МоегоСклада). Клиент = номер телефона.
+            Уровень — по сумме покупок за {settings.period_days} дней: сайт + магазин (из МойСклад). Клиент = номер телефона.
           </Text>
         </div>
         <Badge color={settings.enabled ? "green" : "grey"}>{settings.enabled ? "Работает" : "Выключена"}</Badge>

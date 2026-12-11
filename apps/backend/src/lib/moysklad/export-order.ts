@@ -6,7 +6,7 @@ import { MsStore } from "./types"
 import { formatCode } from "../gift-cards/rules"
 
 /**
- * Заказ сайта -> «Заказ покупателя» в МоемСкладе (ТЗ, п. 3.4).
+ * Заказ сайта -> «Заказ покупателя» в МойСклад (ТЗ, п. 3.4).
  * - контрагент ищется по телефону, затем по email; если нет — создаётся;
  * - позиции — модификации МС с ценами заказа, доставка — отдельной строкой в комментарии;
  * - повторная выгрузка не создаёт дубль (externalCode = id заказа Medusa);
@@ -79,11 +79,11 @@ export async function exportOrderToMoysklad(container: MedusaContainer, orderId:
     }
 
     const [organization] = (await ms.api.get<{ rows: MsRow[] }>("entity/organization")).rows
-    if (!organization) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Не найдено юрлицо в МоемСкладе")
+    if (!organization) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Не найдено юрлицо в МойСклад")
     // Склад заказа (MOYSKLAD_ORDER_STORE, по умолчанию «Партизанская»), иначе — склад остатков сайта
     const stores = await ms.api.listAll<MsStore>("entity/store")
     const store = byName(stores, process.env.MOYSKLAD_ORDER_STORE || "Партизанская") ?? stores.find((x) => x.name === ms.options.storeName)
-    if (!store) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Не найден склад в МоемСкладе")
+    if (!store) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Не найден склад в МойСклад")
     // Канал продаж (MOYSKLAD_SALES_CHANNEL, по умолчанию «la:flamme»); не нашли — заказ выгружаем без него
     const channelName = process.env.MOYSKLAD_SALES_CHANNEL || "la:flamme"
     const channel = byName(await ms.api.listAll<MsRow & { name: string }>("entity/saleschannel").catch(() => []), channelName)
@@ -93,7 +93,7 @@ export async function exportOrderToMoysklad(container: MedusaContainer, orderId:
 
     const positions: Record<string, unknown>[] = (order.items ?? []).map((i) => {
       const msId = i.variant?.metadata?.moysklad_id as string | undefined
-      if (!msId) throw new MedusaError(MedusaError.Types.INVALID_DATA, `У позиции «${i.title}» нет связи с МоимСкладом`)
+      if (!msId) throw new MedusaError(MedusaError.Types.INVALID_DATA, `У позиции «${i.title}» нет связи с МойСклад`)
       // Товар без модификаций в МС: moysklad_id варианта = id товара
       const type = msId === i.variant?.product?.external_id ? "product" : "variant"
       // Промокод — скидка позиции в процентах (в МС скидка задаётся процентом)

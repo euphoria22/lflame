@@ -1,4 +1,4 @@
-/** Минимальные типы JSON API МоегоСклада 1.2, которые использует сайт. */
+/** Минимальные типы JSON API МойСклад 1.2, которые использует сайт. */
 export type MsMeta = { href: string; type?: string; size?: number; downloadHref?: string }
 
 export type MsAttribute = { id: string; name: string; type: string; value?: unknown }
