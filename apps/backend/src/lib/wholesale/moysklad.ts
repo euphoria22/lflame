@@ -5,7 +5,8 @@ import { MOYSKLAD_MODULE } from "../../modules/moysklad"
 import MoyskladModuleService from "../../modules/moysklad/service"
 import { ordersExportEnabled } from "../moysklad/export-order"
 import { MsStore } from "../moysklad/types"
-import { loadWholesaleBase } from "./catalog"
+import { runMoyskladSync } from "../moysklad/run"
+import { loadWholesaleBase, resetWholesaleCatalog } from "./catalog"
 import { PartnerRow, ws } from "./core"
 import type { OrderItemRow, OrderRow } from "./orders"
 
@@ -87,6 +88,17 @@ async function counterparty(ms: MoyskladModuleService, container: MedusaContaine
   return id
 }
 
+let syncTimer: NodeJS.Timeout | null = null
+/** Сверка остатков через 20 секунд после выгрузки (пачка заказов — одна сверка); если сверка уже идёт — пропустится */
+function stockSyncSoon(container: MedusaContainer) {
+  const ms: MoyskladModuleService = container.resolve(MOYSKLAD_MODULE)
+  if (!ms.options.scheduleEnabled || syncTimer) return
+  syncTimer = setTimeout(() => {
+    syncTimer = null
+    runMoyskladSync(container, "stock", "webhook").then(() => resetWholesaleCatalog()).catch(() => null)
+  }, 20_000)
+}
+
 export async function pushOrderToMs(container: MedusaContainer, orderId: string): Promise<void> {
   const svc = ws(container)
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
@@ -135,7 +147,9 @@ export async function pushOrderToMs(container: MedusaContainer, orderId: string)
         positions,
       })
     }
-    await svc.updateWholesaleOrders({ id: orderId, ms_order_id: saved.id, ms_updated: saved.updated ?? null, ms_error: channel ? null : `Заказ в МС создан, но канала продаж «${channelName}» там нет — создайте его в МойСклад (Справочники → Каналы продаж) и нажмите «Отправить в МС»` })
+    await svc.updateWholesaleOrders({ id: orderId, ms_order_id: saved.id, ms_updated: saved.updated ?? null, ms_reserved_at: new Date(), ms_error: channel ? null : `Заказ в МС создан, но канала продаж «${channelName}» там нет — создайте его в МойСклад (Справочники → Каналы продаж) и нажмите «Отправить в МС»` })
+    // Резерв в МС изменился — сверяем остатки сайта сразу, не дожидаясь планового запуска раз в 10 минут
+    stockSyncSoon(container)
   } catch (e) {
     const msg = (e as Error).message.slice(0, 500)
     logger.error(`Опт: заявка № ${order.number} не ушла в МойСклад: ${msg}`)
