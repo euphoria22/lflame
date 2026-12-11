@@ -11,7 +11,7 @@ export type PartnerRow = {
   links: string | null; about: string | null; status: "pending" | "approved" | "rejected" | "blocked"
   manager_note: string | null; approved_at: Date | null; ms_counterparty_id: string | null; created_at: Date
   dropship: boolean; drop_payment: "prepay" | "deferred"; drop_days: number; drop_limit: number | null; drop_cdek: boolean
-  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean; sale_own_enabled: boolean; deposit_high_from: number | null; deposit_k_high: number | null; sale_own_promo?: string | null
+  drop_auto: boolean; drop_site_deferred: boolean; sale_enabled: boolean; deposit_enabled: boolean; custom_price_enabled: boolean; custom_price_mode: "commission" | "discount"; deposit_k: number; site_no_commission: boolean; sale_own_enabled: boolean; deposit_high_from: number | null; deposit_k_high: number | null; sale_own_promo?: boolean
   drop_sender: string | null; ms_channel: string | null; feed_token: string | null; terms_template_id?: string | null
 }
 

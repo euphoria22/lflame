@@ -53,7 +53,7 @@ const WholesalePartner = model.define("wholesale_partner", {
    */
   sale_own_enabled: model.boolean().default(false),
   /** Распродажа в депозит: «цена на сайте» — с этим промокодом (код акции Medusa). null — без промокода */
-  sale_own_promo: model.text().nullable(),
+  sale_own_promo: model.boolean().default(true),
   /** Можно заказать отправку СДЭК от магазина (без упоминания LAFLAMME) */
   drop_cdek: model.boolean().default(false),
   /** Отправитель в накладной СДЭК (по умолчанию — название партнёра) */
