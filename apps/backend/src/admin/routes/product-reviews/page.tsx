@@ -17,7 +17,7 @@ type Row = {
 }
 type Data = { count: number; pending: number; reviews: Row[] }
 
-const FIT = { small: "Маломерит", ok: "В размер", big: "Большемерит" }
+const FIT = { small: "Маломерит", ok: "Соответствует размеру", big: "Большемерит" }
 const STATUS: Record<Status, { label: string; color: "orange" | "green" | "grey" }> = {
   pending: { label: "Ждёт проверки", color: "orange" },
   published: { label: "На сайте", color: "green" },

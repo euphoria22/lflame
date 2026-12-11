@@ -12,7 +12,7 @@ type Fit = "small" | "ok" | "big"
 type Mine = { status: "pending" | "published" | "rejected" } | null
 type Me = { customer: { first_name: string | null } | null; mine: Mine }
 
-const FITS: [Fit, string][] = [["small", "Маломерит"], ["ok", "В размер"], ["big", "Большемерит"]]
+const FITS: [Fit, string][] = [["small", "Маломерит"], ["ok", "Соответствует размеру"], ["big", "Большемерит"]]
 const LABELS = ["", "Плохо", "Так себе", "Нормально", "Хорошо", "Отлично"]
 
 const btn = "inline-flex h-12 items-center justify-center rounded-full px-6 text-[14px] transition-opacity disabled:opacity-60"

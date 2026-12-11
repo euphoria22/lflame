@@ -6,7 +6,7 @@ import { Star, Stars } from "./stars"
 
 /** Отзывы в боковой колонке карточки товара (ТЗ, п. 9.9): итог, «как сидит размер», список и форма. Всё в HTML — для поисковиков. */
 
-const FIT: Record<Fit, string> = { small: "Маломерит", ok: "В размер", big: "Большемерит" }
+const FIT: Record<Fit, string> = { small: "Маломерит", ok: "Соответствует размеру", big: "Большемерит" }
 const SHOWN = 3
 
 export const reviewsWord = (n: number) => {
@@ -18,13 +18,13 @@ const date = (iso: string) => new Date(iso).toLocaleDateString("ru-RU", { day: "
 /** Полоски «сколько каких оценок» — когда отзывов достаточно, иначе это пустые нули */
 const BARS_FROM = 5
 
-/** Метка у выбора размера: «В размер» / «Маломерит» / «Большемерит» — только если мнение покупателей явное (одно преобладает) */
+/** Метка у выбора размера: «Соответствует размеру» / «Маломерит» / «Большемерит» — только если мнение покупателей явное (одно преобладает) */
 export type FitHint = { label: string; title: string }
 export function fitHint(s: ReviewSummary): FitHint | null {
   const list = (Object.entries(s.fit) as [Fit, number][]).sort((a, b) => b[1] - a[1])
   const total = list.reduce((n, [, c]) => n + c, 0)
   if (total < 2 || list[0][1] === list[1][1]) return null
-  const advice = { small: "лучше взять на размер больше", ok: "садится в размер", big: "можно взять на размер меньше" }[list[0][0]]
+  const advice = { small: "лучше взять на размер больше", ok: "соответствует размеру", big: "можно взять на размер меньше" }[list[0][0]]
   return { label: FIT[list[0][0]], title: `По ${total} ${total % 10 === 1 && total % 100 !== 11 ? "отзыву" : "отзывам"}: ${advice}` }
 }
 
@@ -68,7 +68,7 @@ export function ProductReviews({ productId, data }: { productId: string; data: R
 
         {fitTop && (
           <div className="mt-5">
-            <p className="text-[13px]">Размер: <b className="font-medium">{FIT[fitTop].toLowerCase()}</b> <span className="text-[11px] text-muted">· по {fitTotal} {reviewsWord(fitTotal)}</span></p>
+            <p className="text-[13px]"><b className="font-medium">{FIT[fitTop]}</b> <span className="text-[11px] text-muted">· по {fitTotal} {fitTotal % 10 === 1 && fitTotal % 100 !== 11 ? "отзыву" : "отзывам"}</span></p>
             <div className="mt-2 grid grid-cols-3 gap-1">
               {(["small", "ok", "big"] as const).map((f) => (
                 <div key={f}>
@@ -117,7 +117,7 @@ function Item({ r }: { r: Review }) {
       {(r.verified || r.size_fit) && (
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
           {r.verified && <span className="rounded-full bg-surface px-2.5 py-1">Покупка подтверждена</span>}
-          {r.size_fit && <span className="rounded-full bg-surface px-2.5 py-1">Размер: {FIT[r.size_fit].toLowerCase()}</span>}
+          {r.size_fit && <span className="rounded-full bg-surface px-2.5 py-1">{FIT[r.size_fit]}</span>}
         </div>
       )}
       <p className="mt-2 whitespace-pre-line break-words text-[13px] leading-relaxed">{r.text}</p>

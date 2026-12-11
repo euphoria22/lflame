@@ -19,7 +19,7 @@ export type Review = {
   size_fit: Fit | null; verified: boolean; status: Status; reply: string | null; moderated_by: string | null; created_at: string | Date
 }
 
-export const FITS: Record<Fit, string> = { small: "Маломерит", ok: "В размер", big: "Большемерит" }
+export const FITS: Record<Fit, string> = { small: "Маломерит", ok: "Соответствует размеру", big: "Большемерит" }
 export const STATUSES: Status[] = ["pending", "published", "rejected"]
 
 const svc = (c: MedusaContainer) => c.resolve<ProductReviewsModuleService>(PRODUCT_REVIEWS_MODULE)
