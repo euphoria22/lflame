@@ -67,9 +67,12 @@ export function sectionOf(path: string): Section | null {
 export type Role = { id: string; name: string; sections: Record<string, Level> }
 
 /** Нужен ли доступ, и какой: null — можно всем */
+/** POST, которые только читают (запрос с фильтрами в теле) — хватает «смотреть» */
+const READ_POST = [/^\/admin\/segments\/run$/]
+
 export function need(method: string, path: string): { section: Section; level: Level } | null {
   if (longest(path, ALWAYS)) return null
-  const read = method === "GET" || method === "HEAD" || method === "OPTIONS"
+  const read = method === "GET" || method === "HEAD" || method === "OPTIONS" || (method === "POST" && READ_POST.some((re) => re.test(path)))
   if (read && longest(path, READ_ALWAYS)) return null
   const section = sectionOf(path)
   if (!section) return null

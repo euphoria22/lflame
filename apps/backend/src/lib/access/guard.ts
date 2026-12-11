@@ -57,7 +57,7 @@ export async function nameOf(c: MedusaContainer, id: string) {
 }
 
 /** Не пишем в журнал: настройки вида таблиц и служебное */
-const SKIP_AUDIT = [/^\/admin\/views/, /^\/admin\/feature-flags/, /^\/admin\/locales/, /^\/admin\/notifications/]
+const SKIP_AUDIT = [/^\/admin\/segments\/run/, /^\/admin\/views/, /^\/admin\/feature-flags/, /^\/admin\/locales/, /^\/admin\/notifications/]
 
 type Req = MedusaRequest & { auth_context?: { actor_id?: string; actor_type?: string } }
 
