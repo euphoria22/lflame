@@ -157,6 +157,15 @@ export function sizeGrid(lines: Line[]) {
 
 // ——— Загрузка ———
 
+/** Размеры сайта по id модификации МС; держим 10 минут — нужно и отчётам, и карточке клиента */
+let siteCache: { at: number; map: Map<string, SiteVariant> } | null = null
+export async function siteVariantsCached(c: MedusaContainer): Promise<Map<string, SiteVariant>> {
+  if (siteCache && Date.now() - siteCache.at < 600_000) return siteCache.map
+  const map = await siteVariants(c)
+  siteCache = { at: Date.now(), map }
+  return map
+}
+
 async function siteVariants(c: MedusaContainer): Promise<Map<string, SiteVariant>> {
   const query = c.resolve(ContainerRegistrationKeys.QUERY)
   const out = new Map<string, SiteVariant>()

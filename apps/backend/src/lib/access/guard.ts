@@ -43,7 +43,7 @@ export async function roleOf(c: MedusaContainer, userId: string): Promise<{ owne
 }
 
 const names = new Map<string, { name: string; at: number }>()
-async function nameOf(c: MedusaContainer, id: string) {
+export async function nameOf(c: MedusaContainer, id: string) {
   const hit = names.get(id)
   if (hit && Date.now() - hit.at < 600_000) return hit.name
   const [u, s] = await Promise.all([
