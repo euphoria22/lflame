@@ -38,7 +38,7 @@ export function DropSummary({ order, prepay }: { order: B2bOrder; prepay: boolea
             {[r?.name, r?.phone].filter(Boolean).join(", ") || "—"}
             {r?.city && <><br />{r.city}{r.pvz_address ? `, ПВЗ: ${r.pvz_address}` : r.address ? `, ${r.address}` : ""}</>}
             <br /><span className="text-muted">{d.shipping === "cdek" ? `СДЭК от магазина${d.delivery_cost ? ` · ${rub(d.delivery_cost)}` : ""}` : d.carrier ? `${d.carrier} от магазина${d.delivery_cost ? ` · ${rub(d.delivery_cost)}` : ""}` : d.has_label ? "Ваша накладная — приложена" : "Ваша накладная — нужно приложить"}</span>
-            <br /><span className="text-muted">Чек об оплате — {order.receipts ? "приложен" : "нет"}</span>
+            <br /><span className="text-muted">{order.receipts > 1 ? `Чеки об оплате — приложено ${order.receipts}` : `Чек об оплате — ${order.receipts ? "приложен" : "нет"}`}</span>
           </p>
         </div>
         <div>
