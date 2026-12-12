@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
 
 import { rub, withinSite, type B2bItem, type B2bSize } from "@/lib/b2b-types"
-import { FileDrop, readFile } from "./file-drop"
+import { FileDrop, readFile, uploadReceipts } from "./file-drop"
 import { B2bImg } from "./b2b-img"
 
 type Line = { variant_id: string; title: string; brand: string | null; size: string; image: string | null; price: number; retail: number; site: number; stock: number; preorder: boolean; qty: number }
@@ -48,7 +48,7 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
   const [quoteErr, setQuoteErr] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   // Чек об оплате — по желанию, можно приложить и позже в списке заказов
-  const [receipt, setReceipt] = useState<File | null>(null)
+  const [receipts, setReceipts] = useState<File[]>([])
   const [ref, setRef] = useState("")
   // «Заказ с сайта»: деньги у партнёра, заказ уходит во взаимозачёт (если эта галочка ему включена)
   const [fromSite, setFromSite] = useState(false)
@@ -163,7 +163,15 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
     if (low) { setError(`${low.title}: цена продажи ниже вашей цены ${rub(low.price)}`); return }
     setBusy(true)
     const label = shipping === "own" && file ? { data: await readFile(file).catch(() => ""), name: file.name } : undefined
-    const receiptFile = receipt ? { data: await readFile(receipt).catch(() => ""), name: receipt.name } : undefined
+    // Чеки — сразу с заказом, пока влезают в один запрос (~6 МБ); остальные дозагрузим к созданному заказу
+    const inline: { data: string; name: string }[] = []
+    const later: File[] = []
+    let size = label?.data.length ?? 0
+    for (const f of receipts) {
+      const data = await readFile(f).catch(() => "")
+      if (!data) continue
+      if (size + data.length < 6_000_000) { inline.push({ data, name: f.name }); size += data.length } else later.push(f)
+    }
     const body = {
       items: lines.map((l) => ({ variant_id: l.variant_id, qty: l.qty })),
       recipient: {
@@ -171,15 +179,16 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
         city: city?.full_name ?? "", city_code: city?.code ?? null,
         pvz_code: point?.code ?? null, pvz_address: point?.address ?? null, address: delivery === "door" ? address : null,
       },
-      shipping, partner_ref: ref, comment, label, receipt: receiptFile, from_site: siteDeferred && fromSite,
+      shipping, partner_ref: ref, comment, label, receipts: inline, from_site: siteDeferred && fromSite,
       // Цены продажи; если есть строки распродажи — sale_own с отметкой у каждой строки
       sale_own: anyDep ? { prices: Object.fromEntries(lines.map((l) => [l.variant_id, saleOf(l)])), deposit: Object.fromEntries(lines.map((l) => [l.variant_id, isDep(l)])) } : null,
       prices: anyDep ? null : Object.fromEntries(lines.map((l) => [l.variant_id, saleOf(l)])),
     }
     const r = await fetch("/api/b2b/drop/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null)
-    const d = (await r?.json().catch(() => ({}))) as { order?: { number: number }; error?: string; label_error?: string | null }
+    const d = (await r?.json().catch(() => ({}))) as { order?: { id: string; number: number }; error?: string; label_error?: string | null }
+    if (!r?.ok || !d.order) { setBusy(false); setError(d.error ?? "Не получилось отправить. Попробуйте ещё раз"); return }
+    if (later.length) await uploadReceipts(d.order.id, later)
     setBusy(false)
-    if (!r?.ok || !d.order) { setError(d.error ?? "Не получилось отправить. Попробуйте ещё раз"); return }
     router.push(`/drop?sent=${d.order.number}`)
     router.refresh()
   }
@@ -338,7 +347,17 @@ export function B2bDropForm({ items, cdek, prepay, siteDeferred, saleOwn = false
         </Section>
 
         <Section n={4 + off} title="Чек об оплате">
-          <FileDrop title="Чек об оплате" hint="если уже оплатили — можно и позже, в списке заказов" file={receipt} onFile={setReceipt} />
+          <FileDrop title={receipts.length ? "Добавить ещё чек" : "Чек об оплате"} hint="если уже оплатили — можно и позже, в списке заказов" onFiles={(fs) => setReceipts((cur) => [...cur, ...fs].slice(0, 10))} />
+          {receipts.length > 0 && (
+            <ul className="mt-2 space-y-1 text-[12px]">
+              {receipts.map((f, k) => (
+                <li key={k} className="flex items-baseline gap-3">
+                  <span className="min-w-0 break-all">{f.name}</span>
+                  <button type="button" onClick={() => setReceipts((cur) => cur.filter((_, j) => j !== k))} className="text-muted hover:text-sale">Убрать</button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Section>
 
         <Section n={5 + off} title="Для себя">

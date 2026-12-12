@@ -74,6 +74,12 @@ export default defineMiddlewares({
       bodyParser: { sizeLimit: "8mb" },
     },
     {
+      // Замена чека партнёром
+      method: ["PUT"],
+      matcher: "/store/wholesale/orders/*/receipt/*",
+      bodyParser: { sizeLimit: "8mb" },
+    },
+    {
       // Чек от магазина к заказу партнёра (админка)
       method: ["POST"],
       matcher: "/admin/wholesale/orders/*/files",

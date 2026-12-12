@@ -13,7 +13,7 @@ import { PartnerRow, ws } from "./core"
 import { pushOrderToMs } from "./moysklad"
 import { sitePrices } from "./site-price"
 import { withStockLock } from "./stock-hold"
-import { buildItems, ItemInput, note, OrderRow, orderMessage, orderWithItems, setStatus, totals } from "./orders"
+import { buildItems, isPaid, ItemInput, note, OrderRow, orderMessage, orderWithItems, setStatus, totals } from "./orders"
 
 /**
  * Дропшиппинг: партнёр продаёт наши товары у себя, а заказ его покупателя отправляем мы.
@@ -137,7 +137,7 @@ export async function dropDebt(container: MedusaContainer, partnerId: string): P
   return row
 }
 
-export async function createDropOrder(container: MedusaContainer, partner: PartnerRow, body: DropInput, files: { label?: UploadInput; receipt?: UploadInput } = {}) {
+export async function createDropOrder(container: MedusaContainer, partner: PartnerRow, body: DropInput, files: { label?: UploadInput; receipt?: UploadInput; receipts?: UploadInput[] } = {}) {
   if (partner.status !== "approved" || !partner.dropship) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Дропшиппинг для вас ещё не подключён — напишите менеджеру")
   const shipping = body.shipping === "cdek" ? "cdek" : "own"
   if (shipping === "cdek" && !partner.drop_cdek) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Отправка СДЭК от магазина для вас не подключена — приложите свою накладную")
@@ -235,19 +235,24 @@ export async function createDropOrder(container: MedusaContainer, partner: Partn
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const attached: { kind: FileKind; file: StoredFile }[] = []
   const fileErrors: string[] = []
-  for (const kind of ["label", "receipt"] as const) {
-    const f = files[kind]
+  // Чеков может быть несколько (оплата частями); receipt — старый вариант с одним чеком
+  const queue: { kind: FileKind; f?: UploadInput }[] = [{ kind: "label", f: files.label }, ...[...(files.receipts ?? []), files.receipt].slice(0, 10).map((f) => ({ kind: "receipt" as const, f }))]
+  for (const { kind, f } of queue) {
     if (!f?.data) continue
     try { attached.push({ kind, file: await attachFile(container, order.id, f, partner.company, { kind, partnerId: partner.id }) }) } catch (e) { fileErrors.push((e as Error).message) }
   }
-  await sendTelegram(orderMessage(order as unknown as OrderRow, items, partner, [auto, attached.length ? `📎 ${attached.map((a) => FILE_LABEL[a.kind]).join(" и ")} — ниже` : null]), logger)
+  const nReceipts = attached.filter((a) => a.kind === "receipt").length
+  const what = [attached.some((a) => a.kind === "label") ? "Накладная" : null, nReceipts === 1 ? "Чек об оплате" : nReceipts ? `Чеки об оплате (${nReceipts})` : null].filter(Boolean).join(" и ")
+  await sendTelegram(orderMessage(order as unknown as OrderRow, items, partner, [auto, attached.length ? `📎 ${what} — ниже` : null]), logger)
   for (const a of attached) await sendTelegramFile(a.file, `${FILE_LABEL[a.kind]} · дроп-заказ № ${order.number} · ${esc(partner.company)}`, logger)
   return { order, fileErrors }
 }
 
 /**
  * Файлы к заказу партнёра (PDF, JPG, PNG до 5 МБ): накладная — к дроп-заказу, одна, заменяется, пока заказ не отправлен;
- * чек об оплате — к любому заказу (опт и дроп), до 5 штук. notify — переслать файл в Telegram (если приложен позже).
+ * чек об оплате — к любому заказу (опт и дроп), до 10 штук от каждой стороны (партнёр доплачивает частями — дозаказ вечером
+ * или на следующий день). Свой чек партнёр может заменить (replace) или удалить, пока магазин не подтвердил оплату.
+ * notify — переслать файл в Telegram (если приложен позже).
  */
 const FILE_TYPES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }
 export type FileKind = "label" | "receipt"
@@ -255,7 +260,21 @@ export type UploadInput = { data?: string; name?: string }
 export type StoredFile = { name: string; mime: string; data: Buffer }
 export const FILE_LABEL: Record<FileKind, string> = { label: "Накладная", receipt: "Чек об оплате" }
 
-export async function attachFile(container: MedusaContainer, orderId: string, file: UploadInput, who: string, opts: { kind: FileKind; partnerId?: string; notify?: boolean; by?: "partner" | "shop" }): Promise<StoredFile> {
+/** Свой чек партнёр меняет, пока заказ не отменён и оплата не подтверждена (у «фейка» — можно: прислать настоящий) */
+export function receiptEditable(order: { status: string; kind: string; paid_at: Date | null; fake?: boolean | null }) {
+  if (order.status === "canceled") return "Заказ отменён"
+  if (!order.fake && isPaid(order as never)) return "Оплата уже подтверждена — чек не меняется. Новый чек можно добавить"
+  return null
+}
+
+/** Чек партнёра к заказу (для замены или удаления) */
+async function partnerReceipt(container: MedusaContainer, orderId: string, fileId: string) {
+  const [l] = await ws(container).listWholesaleLabels({ id: fileId, order_id: orderId }, { select: ["id", "kind", "by", "name"] })
+  if (!l || l.kind !== "receipt" || l.by !== "partner") throw new MedusaError(MedusaError.Types.NOT_FOUND, "Чек не найден")
+  return l
+}
+
+export async function attachFile(container: MedusaContainer, orderId: string, file: UploadInput, who: string, opts: { kind: FileKind; partnerId?: string; notify?: boolean; by?: "partner" | "shop"; replace?: string }): Promise<StoredFile> {
   const cur = await orderWithItems(container, orderId)
   if (!cur || (opts.partnerId && cur.order.partner_id !== opts.partnerId)) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
   const { order } = cur
@@ -263,25 +282,32 @@ export async function attachFile(container: MedusaContainer, orderId: string, fi
     if (order.kind !== "dropship") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Накладная — только к дроп-заказу")
     if (["shipped", "canceled"].includes(order.status)) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ уже отправлен или отменён")
   } else if (order.status === "canceled") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Заказ отменён")
+  const old = opts.kind === "receipt" && opts.replace ? await partnerReceipt(container, orderId, opts.replace) : null
+  if (old) { const why = receiptEditable(order); if (why) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, why) }
   const m = /^data:([a-z/]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(file.data ?? ""))
   if (!m || !FILE_TYPES[m[1]]) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Нужен файл PDF, JPG или PNG")
   if (m[2].length > 7_000_000) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Файл больше 5 МБ")
   const base = opts.kind === "label" ? `nakladnaya-${order.number}` : `chek-${order.number}`
   const name = (str(file.name, 120).replace(/[^\p{L}\p{N}._ -]/gu, "") || base).replace(/\.[a-z0-9]+$/i, "") + `.${FILE_TYPES[m[1]]}`
   const by = opts.by ?? "partner"
-  const same = (await ws(container).listWholesaleLabels({ order_id: orderId }, { select: ["id", "kind", "by"] })).filter((l) => l.kind === opts.kind && (opts.kind === "label" || l.by === by))
+  const same = (await ws(container).listWholesaleLabels({ order_id: orderId }, { select: ["id", "kind", "by"] })).filter((l) => l.kind === opts.kind && (opts.kind === "label" || l.by === by) && l.id !== old?.id)
   if (opts.kind === "label" && same.length) await ws(container).deleteWholesaleLabels(same.map((l) => l.id))
   if (opts.kind === "receipt" && same.length >= 10) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "К заказу уже приложено 10 чеков")
+  if (old) await ws(container).deleteWholesaleLabels([old.id])
   await ws(container).createWholesaleLabels({ order_id: orderId, kind: opts.kind, by, name, mime: m[1], data: m[2] })
-  await ws(container).updateWholesaleOrders({ id: orderId, history: note(order, who, opts.kind === "label" ? (same.length ? "Накладная заменена" : "Накладная приложена") : by === "shop" ? "Магазин приложил чек" : "Приложен чек об оплате") })
+  await ws(container).updateWholesaleOrders({ id: orderId, history: note(order, who, opts.kind === "label" ? (same.length ? "Накладная заменена" : "Накладная приложена") : by === "shop" ? "Магазин приложил чек" : old ? `Чек заменён (был «${old.name}»)` : same.length ? `Приложен ещё один чек (${same.length + 1}-й)` : "Приложен чек об оплате") })
   const stored = { name, mime: m[1], data: Buffer.from(m[2], "base64") }
   if (opts.notify) {
     // Партнёры часто прикладывают накладные пачкой в конце дня — каждая приходит отдельным сообщением с файлом
     const [p] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
     const r = (order.recipient ?? {}) as { name?: string; city?: string }
+    const title = opts.kind === "label" ? (same.length ? "Накладная заменена" : "Пришла накладная")
+      : by === "shop" ? "Наш чек приложен"
+      : old ? `Партнёр заменил чек (был «${esc(old.name)}»)`
+      : same.length ? `Пришёл ещё один чек об оплате — ${same.length + 1}-й к заказу` : "Пришёл чек об оплате"
     const caption = [
-      `📎 <b>${opts.kind === "label" ? (same.length ? "Накладная заменена" : "Пришла накладная") : by === "shop" ? "Наш чек приложен" : "Пришёл чек об оплате"}</b>`,
-      `${order.kind === "dropship" ? "Дроп-заказ" : "Оптовая заявка"} № ${order.number}${order.partner_ref ? ` (у партнёра ${esc(order.partner_ref)})` : ""} · ${esc(p?.company ?? "")}`,
+      `📎 <b>${title}</b>`,
+      orderLine(order, p?.company),
       [r.name, r.city].filter(Boolean).length ? `Получатель: ${esc([r.name, r.city].filter(Boolean).join(", "))}` : null,
       `<a href="${adminUrl(orderId)}">Открыть в админке</a>`,
     ].filter(Boolean).join("\n")
@@ -290,6 +316,29 @@ export async function attachFile(container: MedusaContainer, orderId: string, fi
     if (!(await sendTelegramFile(stored, caption, log))) await sendTelegram(`${caption}\n(файл не удалось переслать — он в админке)`, log)
   }
   return stored
+}
+
+const orderLine = (order: { kind: string; number: number; partner_ref?: string | null }, company?: string) =>
+  `${order.kind === "dropship" ? "Дроп-заказ" : "Оптовая заявка"} № ${order.number}${order.partner_ref ? ` (у партнёра ${esc(order.partner_ref)})` : ""} · ${esc(company ?? "")}`
+
+/** Партнёр удаляет свой чек (ошибся файлом), пока оплата не подтверждена; магазину — сообщение в Telegram */
+export async function removeReceipt(container: MedusaContainer, orderId: string, fileId: string, who: string, partnerId: string) {
+  const cur = await orderWithItems(container, orderId)
+  if (!cur || cur.order.partner_id !== partnerId) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order } = cur
+  const old = await partnerReceipt(container, orderId, fileId)
+  const why = receiptEditable(order)
+  if (why) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, why)
+  await ws(container).deleteWholesaleLabels([old.id])
+  await ws(container).updateWholesaleOrders({ id: orderId, history: note(order, who, `Чек удалён: «${old.name}»`) })
+  const [p] = (await ws(container).listWholesalePartners({ id: order.partner_id })) as unknown as PartnerRow[]
+  const left = (await ws(container).listWholesaleLabels({ order_id: orderId }, { select: ["id", "kind", "by"] })).filter((l) => l.kind === "receipt" && l.by === "partner").length
+  await sendTelegram([
+    `🗑 <b>Партнёр удалил чек «${esc(old.name)}»</b>`,
+    orderLine(order, p?.company),
+    left ? `Осталось чеков партнёра: ${left}` : "Чеков от партнёра к заказу больше нет",
+    `<a href="${adminUrl(orderId)}">Открыть в админке</a>`,
+  ].join("\n"), container.resolve(ContainerRegistrationKeys.LOGGER))
 }
 
 /** @deprecated оставлено для совместимости: накладная */

@@ -74,8 +74,8 @@ export function B2bOrdersList({ orders, sent }: { orders: B2bOrder[]; sent: stri
                   {o.comment && <p className="mt-2 text-[12px] text-muted">Комментарий: {o.comment}</p>}
                   {o.status !== "canceled" && (
                     <div className="mt-3 max-w-[420px]">
-                      <ReceiptList orderId={o.id} files={o.files ?? []} />
-                      <UploadDrop url={`/api/b2b/orders/${o.id}/receipt`} title="Чек об оплате" done={o.receipts ? `приложено: ${o.receipts}` : null} />
+                      <ReceiptList orderId={o.id} files={o.files ?? []} editable={o.receipts_editable} />
+                      <UploadDrop url={`/api/b2b/orders/${o.id}/receipt`} title={o.receipts ? "Добавить ещё чек" : "Чек об оплате"} done={o.receipts ? `приложено: ${o.receipts}` : null} multiple />
                     </div>
                   )}
                   {o.status === "new" && <button type="button" disabled={busy === o.id} onClick={() => cancel(o.id)} className="pill pill-sm mt-3">Отменить заявку</button>}

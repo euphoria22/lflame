@@ -233,8 +233,8 @@ export function B2bDropPage({ drop, orders, found = null, filter = { q: "", mont
                       )}
                       {o.status !== "canceled" && (
                         <div className="mt-2">
-                          <ReceiptList orderId={o.id} files={o.files ?? []} />
-                          <UploadDrop url={`/api/b2b/orders/${o.id}/receipt`} title="Чек об оплате" done={o.receipts ? `приложено: ${o.receipts}` : null} />
+                          <ReceiptList orderId={o.id} files={o.files ?? []} editable={o.receipts_editable} />
+                          <UploadDrop url={`/api/b2b/orders/${o.id}/receipt`} title={o.receipts ? "Добавить ещё чек" : "Чек об оплате"} done={o.receipts ? `приложено: ${o.receipts}` : null} multiple />
                         </div>
                       )}
                     </div>

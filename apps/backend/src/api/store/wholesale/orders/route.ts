@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { approvedPartner } from "../../../../lib/wholesale/auth"
 import { ws } from "../../../../lib/wholesale/core"
-import { dropEditable, trackUrl } from "../../../../lib/wholesale/dropship"
+import { dropEditable, receiptEditable, trackUrl } from "../../../../lib/wholesale/dropship"
 import { orderMoney } from "../../../../lib/wholesale/settlement"
 import { createOrder, DROP_STATUS_LABEL, ItemInput, PAYMENT_LABEL, STATUS_LABEL } from "../../../../lib/wholesale/orders"
 import { Payment } from "../../../../lib/wholesale/pricing"
@@ -64,6 +64,8 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
     ...(found ? { found } : {}),
     orders: orders.map((o) => ({
       id: o.id, number: o.number, kind: o.kind, status: o.status, fake: o.fake, receipts: receipts(o.id),
+      // Свои чеки партнёр может заменить или удалить, пока оплата не подтверждена
+      receipts_editable: !receiptEditable(o as never),
       // Чеки (партнёра и от магазина) — со ссылкой на скачивание
       files: files.filter((f) => f.order_id === o.id && f.kind === "receipt").map((f) => ({ id: f.id, by: f.by, name: f.name, created_at: f.created_at })),
       status_label: o.fake ? (o.status === "shipped" ? "Чек не подтверждён — ждём оплату" : "Отменён: чек не прошёл проверку") : (o.kind === "dropship" ? DROP_STATUS_LABEL : STATUS_LABEL)[o.status as keyof typeof STATUS_LABEL],
