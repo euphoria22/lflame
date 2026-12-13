@@ -20,6 +20,8 @@ export type B2bDropInfo = {
   deferred: boolean; from_site: boolean; settled_at: string | null; money: B2bMoney
   /** Партнёр может изменить состав (ещё не отправлен) */
   editable?: boolean
+  /** Можно поменять получателя или адрес — пока заказ не передан в доставку */
+  recipient_editable?: boolean
 }
 export type B2bOrder = {
   id: string; number: number; kind: "wholesale" | "dropship"; drop?: B2bDropInfo; receipts: number; receipts_editable?: boolean; fake?: boolean; files: { id: string; by: "partner" | "shop"; name: string; created_at: string }[]; status: string; status_label: string; payment: "cash" | "transfer"; payment_label: string

@@ -542,3 +542,48 @@ export async function editDropByPartner(container: MedusaContainer, partner: Par
   await sendTelegram(`✏️ Партнёр ${esc(partner.company)} изменил дроп-заказ № ${order.number}:\n${changes.map((c) => `• ${esc(c)}`).join("\n")}`, logger)
   return orderWithItems(container, id)
 }
+
+/** Можно ли поменять получателя или адрес дроп-заказа: ещё не отправлен и не передан в СДЭК */
+export function recipientEditable(o: Pick<OrderRow, "kind" | "status" | "cdek_uuid" | "track_number" | "settled_at">): boolean {
+  return o.kind === "dropship" && ["new", "approved", "confirmed", "paid"].includes(o.status) && !o.cdek_uuid && !o.track_number && !o.settled_at
+}
+
+const rcpLine = (r: Partial<Recipient> | null | undefined) =>
+  [r?.name, r?.phone, r?.city, r?.delivery === "door" ? r?.address : r?.pvz_code ? `ПВЗ ${r.pvz_code} ${r.pvz_address ?? ""}`.trim() : null].filter(Boolean).join(", ") || "—"
+
+/**
+ * Сменить получателя или адрес дроп-заказа (менеджер в админке или партнёр в кабинете), пока заказ не передан в доставку.
+ * СДЭК от магазина: новый город или способ — доставка пересчитывается по тарифу. Своя накладная партнёра: адрес — в его накладной,
+ * её партнёр заменяет сам.
+ */
+export async function setDropRecipient(container: MedusaContainer, id: string, who: string, input: Partial<Recipient>, partner?: PartnerRow) {
+  const cur = await orderWithItems(container, id)
+  if (!cur || cur.order.kind !== "dropship" || (partner && cur.order.partner_id !== partner.id)) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Заказ не найден")
+  const { order, items } = cur
+  if (!recipientEditable(order)) {
+    throw new MedusaError(MedusaError.Types.NOT_ALLOWED, partner
+      ? "Заказ уже передан в доставку — получателя не поменять. Напишите менеджеру"
+      : "Заказ уже передан в доставку или отправлен. Отмените накладную СДЭК (или удалите трек-номер), потом меняйте получателя")
+  }
+  const shipping = order.shipping === "cdek" ? "cdek" : "own"
+  const was = (order.recipient ?? {}) as Partial<Recipient>
+  const next = cleanRecipient(shipping === "own" ? { ...was, ...input, delivery: was.delivery, city: was.city, city_code: was.city_code, pvz_code: was.pvz_code, pvz_address: was.pvz_address, address: was.address } : input, shipping)
+  let delivery = order.delivery_cost ?? 0
+  const place = (r: Partial<Recipient>) => `${r.city_code ?? ""}:${r.delivery ?? ""}`
+  if (shipping === "cdek" && place(next) !== place(was)) {
+    delivery = (await quoteDrop(items.map((i) => ({ title: i.title, qty: i.qty })), next)).amount
+    if (partner && order.deferred && partner.drop_limit && delivery > (order.delivery_cost ?? 0)) {
+      const debt = await dropDebt(container, partner.id)
+      if (debt.total + delivery - (order.delivery_cost ?? 0) > partner.drop_limit) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Превышен лимит отсрочки ${rub(partner.drop_limit)}`)
+    }
+  }
+  if (rcpLine(next) === rcpLine(was) && (next.email ?? null) === (was.email ?? null)) return orderWithItems(container, id)
+  const text = `Получатель: ${rcpLine(was)} → ${rcpLine(next)}${delivery !== (order.delivery_cost ?? 0) ? `; доставка ${rub(order.delivery_cost ?? 0)} → ${rub(delivery)}` : ""}`
+  await ws(container).updateWholesaleOrders({ id, recipient: next as unknown as Record<string, unknown>, delivery_cost: delivery, history: note(order, who, text) })
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
+  if (order.ms_order_id) await pushOrderToMs(container, id).catch((e: Error) => logger.warn(`Дроп № ${order.number}: МойСклад после смены получателя — ${e.message}`))
+  if (partner) {
+    await sendTelegram(`✏️ Партнёр ${esc(partner.company)} изменил получателя дроп-заказа № ${order.number}:\n${esc(text)}${shipping === "own" ? "\nОтправка по накладной партнёра — проверьте, что накладная тоже новая." : ""}\n${adminUrl(id)}`, logger)
+  }
+  return orderWithItems(container, id)
+}

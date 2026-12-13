@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { approvedPartner } from "../../../../lib/wholesale/auth"
 import { ws } from "../../../../lib/wholesale/core"
-import { dropEditable, receiptEditable, trackUrl } from "../../../../lib/wholesale/dropship"
+import { dropEditable, receiptEditable, recipientEditable, trackUrl } from "../../../../lib/wholesale/dropship"
 import { orderMoney } from "../../../../lib/wholesale/settlement"
 import { createOrder, DROP_STATUS_LABEL, ItemInput, PAYMENT_LABEL, STATUS_LABEL } from "../../../../lib/wholesale/orders"
 import { Payment } from "../../../../lib/wholesale/pricing"
@@ -73,7 +73,7 @@ export async function GET(req: AuthenticatedMedusaRequest, res: MedusaResponse) 
         drop: {
           recipient: o.recipient, shipping: o.shipping, carrier: o.carrier ?? null, partner_ref: o.partner_ref, delivery_cost: o.delivery_cost,
           track_number: o.track_number, track_url: trackUrl(o.track_number), paid_at: o.paid_at, due_at: o.due_at, has_label: labels.has(o.id),
-          deferred: o.deferred, from_site: o.from_site, settled_at: o.settled_at, editable: dropEditable(o as never),
+          deferred: o.deferred, from_site: o.from_site, settled_at: o.settled_at, editable: dropEditable(o as never), recipient_editable: recipientEditable(o as never),
           money: orderMoney(o as never, items.filter((i) => i.order_id === o.id) as never),
         },
       } : {}),
