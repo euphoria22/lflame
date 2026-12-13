@@ -8,6 +8,7 @@ import { rub, type B2bDrop, type B2bFound, type B2bOrder } from "@/lib/b2b-types
 import { ReceiptList, UploadDrop } from "./file-drop"
 import { B2bImg } from "./b2b-img"
 import { DropSummary } from "./drop-summary"
+import { RecipientEdit } from "./recipient-edit"
 
 const TONE: Record<string, string> = {
   new: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", confirmed: "bg-sky-100 text-sky-900",
@@ -258,6 +259,11 @@ export function B2bDropPage({ drop, orders, found = null, filter = { q: "", mont
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <Link href={`/drop/edit/${o.id}`} className="pill pill-sm">Изменить состав</Link>
                       <span className="text-[12px] text-muted">добавить или убрать товар, количество, цена продажи — пока заказ не отправлен</span>
+                    </div>
+                  )}
+                  {d.recipient_editable && (
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <RecipientEdit key={JSON.stringify(d.recipient)} orderId={o.id} recipient={d.recipient} shipping={d.shipping} />
                     </div>
                   )}
                   {o.returned_total > 0 && <p className="mt-2 text-[12px] text-muted">Возврат на {rub(o.returned_total)}{d.paid_at ? (o.refunded_at ? `, деньги вернули ${date(o.refunded_at)}` : " — вернём деньги") : " — к оплате меньше на эту сумму"}</p>}

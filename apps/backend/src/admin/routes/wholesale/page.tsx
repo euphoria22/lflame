@@ -3,6 +3,8 @@ import { Buildings } from "@medusajs/icons"
 import { Badge, Button, Container, Heading, Input, Label, Select, Text, Textarea, toast } from "@medusajs/ui"
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { CityPick, type CdekCity, PointPick } from "../../lib/cdek-pick"
+
 /**
  * Опт: заявки партнёров (одобрение → резерв в МойСклад → согласование → оплата → отгрузка),
  * партнёры (проверка анкет, индивидуальные наценки) и общие правила цен.
@@ -273,6 +275,9 @@ function DropPanel({ order, items, partner, label, busy, act }: {
           </div>
         ) : <Text size="small" className="text-ui-fg-subtle">нет данных</Text>}
         {order.partner_ref && <Text size="small" className="mt-1">Номер у партнёра: {order.partner_ref}</Text>}
+        {order.status !== "canceled" && order.status !== "shipped" && !order.settled_at && (order.cdek_uuid || order.track_number
+          ? <Text size="xsmall" className="mt-2 text-ui-fg-muted">Получателя не поменять: заказ уже передан в доставку{order.cdek_uuid ? " (есть накладная СДЭК)" : " (есть трек-номер)"}</Text>
+          : <DropRecipient order={order} busy={busy} act={act} />)}
       </div>
       <div>
         <Text size="small" weight="plus">Отправка</Text>
@@ -343,6 +348,55 @@ function DropPanel({ order, items, partner, label, busy, act }: {
             ? <Button size="small" variant="transparent" disabled={busy} onClick={() => confirm("Снять отметку об оплате?") && act(() => api(`${base}/paid`, { method: "POST", body: { paid: false } }), "Отметка снята")}>Снять отметку</Button>
             : <Button size="small" variant="secondary" disabled={busy || order.status === "new"} onClick={() => act(() => api(`${base}/paid`, { method: "POST", body: { paid: true } }), "Оплата отмечена")}>Оплата получена</Button>)}
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** Сменить получателя или адрес дроп-заказа, пока он не передан в доставку. СДЭК от магазина — город и пункт, доставка пересчитается */
+function DropRecipient({ order, busy, act }: {
+  order: Order; busy: boolean
+  act: (fn: () => Promise<{ order: Order; items: Item[] } | null>, ok: string) => Promise<void>
+}) {
+  const r = order.recipient
+  const cdek = order.shipping === "cdek"
+  const [open, setOpen] = useState(false)
+  const [f, setF] = useState({ name: "", phone: "", email: "", address: "" })
+  const [delivery, setDelivery] = useState<"pvz" | "door">("pvz")
+  const [city, setCity] = useState<CdekCity | null>(null)
+  const [point, setPoint] = useState<{ code: string; address: string } | null>(null)
+  const start = () => {
+    setF({ name: r?.name ?? "", phone: r?.phone ?? "", email: r?.email ?? "", address: r?.address ?? "" })
+    setDelivery(r?.delivery === "door" ? "door" : "pvz")
+    setCity(r?.city_code ? { code: r.city_code, city: r.city, full_name: r.city } : null)
+    setPoint(r?.pvz_code ? { code: r.pvz_code, address: r.pvz_address ?? "" } : null)
+    setOpen(true)
+  }
+  if (!open) return <button type="button" className="mt-2 block text-xs text-ui-fg-interactive" disabled={busy} onClick={start}>Изменить получателя{cdek ? " или адрес" : ""}</button>
+  const ok = !cdek || (f.name.trim().length > 1 && f.phone.replace(/\D/g, "").length >= 10 && city && (delivery === "pvz" ? point : f.address.trim().length > 4))
+  const body = cdek
+    ? { ...f, delivery, city: city?.city ?? "", city_code: city?.code ?? null, pvz_code: delivery === "pvz" ? point?.code ?? null : null, pvz_address: delivery === "pvz" ? point?.address ?? null : null, address: delivery === "door" ? f.address : null }
+    : { name: f.name, phone: f.phone, email: f.email }
+  return (
+    <div className="mt-2 flex flex-col gap-2 rounded-md border border-ui-border-base p-3 text-xs">
+      <Input size="small" placeholder="Имя и фамилия" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      <Input size="small" placeholder="Телефон" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+      <Input size="small" placeholder="Почта — необязательно" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+      {cdek ? (
+        <>
+          <div className="flex gap-3">
+            <label className="flex items-center gap-1"><input type="radio" checked={delivery === "pvz"} onChange={() => setDelivery("pvz")} />Пункт выдачи</label>
+            <label className="flex items-center gap-1"><input type="radio" checked={delivery === "door"} onChange={() => setDelivery("door")} />Курьер</label>
+          </div>
+          <CityPick value={city} onChange={(c) => { setCity(c); setPoint(null) }} />
+          {city && delivery === "pvz" && <PointPick cityCode={city.code} value={point} onChange={(p) => setPoint(p ? { code: p.code, address: p.address } : null)} />}
+          {city && delivery === "door" && <Input size="small" placeholder="Улица, дом, квартира" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />}
+          <Text size="xsmall" className="text-ui-fg-muted">Другой город или способ — стоимость доставки пересчитается по тарифу СДЭК. Партнёр увидит нового получателя в кабинете.</Text>
+        </>
+      ) : <Text size="xsmall" className="text-ui-fg-muted">Отправка по накладной партнёра: адрес в его накладной. Если адрес другой — партнёр должен заменить накладную.</Text>}
+      <div className="flex justify-end gap-2">
+        <Button size="small" variant="transparent" disabled={busy} onClick={() => setOpen(false)}>Отмена</Button>
+        <Button size="small" variant="secondary" disabled={busy || !ok} onClick={() => act(() => api(`/admin/wholesale/orders/${order.id}/recipient`, { method: "POST", body }), "Получатель изменён").then(() => setOpen(false))}>Сохранить</Button>
       </div>
     </div>
   )

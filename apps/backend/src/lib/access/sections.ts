@@ -11,7 +11,7 @@ export const SECTIONS: Section[] = [
   {
     id: "orders", label: "Заказы", hint: "заказы сайта, отправления, возвраты, оплаты, СДЭК",
     prefixes: ["/admin/orders", "/admin/returns", "/admin/exchanges", "/admin/claims", "/admin/draft-orders", "/admin/order-edits", "/admin/order-changes",
-      "/admin/fulfillments", "/admin/payments", "/admin/payment-collections", "/admin/reservations", "/admin/cdek", "/admin/order-shipment", "/admin/tbank"],
+      "/admin/fulfillments", "/admin/payments", "/admin/payment-collections", "/admin/reservations", "/admin/cdek", "/admin/order-delivery", "/admin/order-shipment", "/admin/tbank"],
   },
   {
     id: "products", label: "Товары", hint: "карточки, фото, флажки, бренды, массовое редактирование, отзывы, остатки",
@@ -52,7 +52,7 @@ export const SECTIONS: Section[] = [
 const ALWAYS = ["/admin/home", "/admin/salary", "/admin/users/me", "/admin/notifications", "/admin/feature-flags", "/admin/views", "/admin/locales", "/admin/access/me"]
 const READ_ALWAYS = ["/admin/stores", "/admin/regions", "/admin/shipping-options", "/admin/shipping-profiles", "/admin/shipping-option-types", "/admin/stock-locations",
   "/admin/fulfillment-sets", "/admin/fulfillment-providers", "/admin/sales-channels", "/admin/currencies", "/admin/price-preferences", "/admin/return-reasons",
-  "/admin/refund-reasons", "/admin/tax-regions", "/admin/product-categories", "/admin/product-tags", "/admin/product-types", "/admin/collections", "/admin/users", "/admin/notices"]
+  "/admin/refund-reasons", "/admin/tax-regions", "/admin/delivery-lookup", "/admin/product-categories", "/admin/product-tags", "/admin/product-types", "/admin/collections", "/admin/users", "/admin/notices"]
 
 const starts = (path: string, p: string) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}?`)
 const longest = (path: string, list: string[]) => list.filter((p) => starts(path, p)).sort((a, b) => b.length - a.length)[0]
