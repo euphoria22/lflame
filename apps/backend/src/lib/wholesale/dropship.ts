@@ -563,7 +563,9 @@ export async function setDropRecipient(container: MedusaContainer, id: string, w
   if (!recipientEditable(order)) {
     throw new MedusaError(MedusaError.Types.NOT_ALLOWED, partner
       ? "Заказ уже передан в доставку — получателя не поменять. Напишите менеджеру"
-      : "Заказ уже передан в доставку или отправлен. Отмените накладную СДЭК (или удалите трек-номер), потом меняйте получателя")
+      : order.cdek_uuid
+        ? "Накладная СДЭК уже создана — получателя и адрес теперь меняют в личном кабинете СДЭК"
+        : "Заказ уже передан в доставку или отправлен — получателя не поменять")
   }
   const shipping = order.shipping === "cdek" ? "cdek" : "own"
   const was = (order.recipient ?? {}) as Partial<Recipient>
