@@ -1,13 +1,11 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import { Button, Container, Text } from "@medusajs/ui"
 import { useEffect, useState } from "react"
-import { useNavFilter } from "../lib/tabbed"
 
 type Notice = { id: string; at: string; text: string; items: { id: string; title: string }[] }
 
 /** Над списком товаров: оповещения (например, «Новинка снята») и переход к массовой правке флажков сайта. */
 const ProductListFlagsWidget = () => {
-  useNavFilter()
   const [notices, setNotices] = useState<Notice[]>([])
   useEffect(() => {
     fetch("/admin/notices", { credentials: "include" }).then((r) => r.json()).then((d) => setNotices(d.notices ?? [])).catch(() => null)

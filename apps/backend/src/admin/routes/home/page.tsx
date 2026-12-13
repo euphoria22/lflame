@@ -8,7 +8,6 @@ import { SettingsView } from "../../lib/home/settings"
 import { TodayView } from "../../lib/home/today"
 import { Home } from "../../lib/home/types"
 import { api, fullDay, Segmented, store } from "../../lib/home/ui"
-import { useNavFilter } from "../../lib/tabbed"
 
 /**
  * «Главная» (ТЗ, п. 9.2): что сделать сегодня — витрины (закончился / снова в наличии), заказы сайта, задачи,
@@ -18,7 +17,6 @@ import { useNavFilter } from "../../lib/tabbed"
 type Tab = "today" | "calendar" | "settings"
 
 const HomePage = () => {
-  useNavFilter()
   const [h, setH] = useState<Home | null>(null)
   const [err, setErr] = useState("")
   const [tab, setTabState] = useState<Tab>(() => (store.get("home-tab") as Tab) || "today")

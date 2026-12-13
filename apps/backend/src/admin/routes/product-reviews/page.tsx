@@ -4,7 +4,6 @@ import { Badge, Button, Checkbox, Container, Heading, Input, Label, Select, Text
 import { useCallback, useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { stamp } from "../../lib/home/ui"
-import { useNavFilter } from "../../lib/tabbed"
 
 /** Отзывы на товары: проверка перед публикацией, ответ магазина, добавление и правка вручную (ТЗ, п. 9.9) */
 
@@ -209,7 +208,6 @@ function Card({ r, onDone }: { r: Row; onDone: () => void }) {
 }
 
 const ProductReviewsPage = () => {
-  useNavFilter()
   const [params, setParams] = useSearchParams()
   const productId = params.get("product") ?? ""
   const [product, setProduct] = useState<Product | null>(null)
