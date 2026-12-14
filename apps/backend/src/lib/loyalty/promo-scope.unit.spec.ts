@@ -7,7 +7,7 @@ const v = (o: { price: number; compare?: number; preorder?: boolean; sizes?: str
   product: { id: "p1", metadata: { preorder: o.preorder ?? false, preorder_sizes: o.sizes ?? [] } },
 })
 
-describe("promoBlock — промокоды не на предзаказ и не на товары со скидкой", () => {
+describe("promoBlock — промокоды не на предзаказ и не на товары распродажи", () => {
   it("обычный товар — промокод действует", () => {
     expect(promoBlock(v({ price: 10000 }), "rub", null)).toBeNull()
   })
@@ -17,8 +17,8 @@ describe("promoBlock — промокоды не на предзаказ и не
   it("предзаказ только на другой размер — этот размер обычный", () => {
     expect(promoBlock(v({ price: 10000, preorder: true, sizes: ["v2"] }), "rub", null)).toBeNull()
   })
-  it("товар со скидкой (есть цена до скидки) — нет", () => {
-    expect(promoBlock(v({ price: 8000, compare: 10000 }), "rub", null)).toBe("sale")
+  it("уценка из МойСклад (цена до скидки без распродажи) — промокод действует", () => {
+    expect(promoBlock(v({ price: 8000, compare: 10000 }), "rub", null)).toBeNull()
   })
   it("товар распродажи, где промокоды разрешены, — да; где запрещены — нет", () => {
     expect(promoBlock(v({ price: 8000, compare: 10000, camp: "c1" }), "rub", { id: "c1", settings: { promo_codes: true } })).toBeNull()

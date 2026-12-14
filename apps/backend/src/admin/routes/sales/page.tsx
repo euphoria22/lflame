@@ -12,7 +12,7 @@ type Settings = {
   loyalty: "stack" | "max" | "none"; promo_codes: boolean; b2b: "sale" | "regular"; strike: boolean; preorders: boolean
   promo_code: string; brand_pct: Record<string, number>; label: string
 }
-const DEFAULTS: Settings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа", preorders: false }
+const DEFAULTS: Settings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: false, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа", preorders: false }
 type Row = { title: string; brand: string; old: number; price: number }
 type Campaign = {
   id: string; name: string; status: "scheduled" | "active" | "ended"; starts_at: string | null; ends_at: string | null; ended_at: string | null; created_at: string

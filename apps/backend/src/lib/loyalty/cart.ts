@@ -72,7 +72,7 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
     const campOff = inCamp && (opts.force ? !camp!.settings.promo_codes : camp!.settings.loyalty === "none")
     const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && discountable && !hasAutoPromo(item, cart.metadata)
       && !(opts.force && v.product?.metadata?.outlet) && !campOff
-      // Промокод партнёра — не на предзаказ и не на товар со скидкой (ТЗ, п. 6.7)
+      // Промокод партнёра — не на предзаказ и не на товар распродажи без промокодов (ТЗ, п. 6.7)
       && !(opts.force && !opts.force.prices && promoBlock(v, cart.currency_code, camp)) ? discount.pct : 0
     // «Большая из двух»: скидка Club от цены до акции или цена акции — что выгоднее покупателю
     // Промокод секретной акции: цена размера из таблицы (только у товаров акции), процент не применяется

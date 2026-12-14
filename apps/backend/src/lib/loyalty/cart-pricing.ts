@@ -42,7 +42,7 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
   if (!cart || cart.completed_at) return { loyalty: null, promo: null }
   const wanted = code === undefined ? normalize(cart.metadata?.promo_code) : normalize(code)
   const active = (cart.promotions ?? []).map((p) => p.code).filter(Boolean) as string[]
-  // Промокоды и акции не действуют на предзаказ и товары со скидкой (ТЗ, п. 6.7): строки помечаются «без скидок»
+  // Промокоды и акции не действуют на предзаказ и товары распродажи без промокодов (ТЗ, п. 6.7): строки помечаются «без скидок»
   const scope = await syncPromoScope(c, cartId)
   if (scope.changed) await setPromotions(c, cartId, active)
 
@@ -106,7 +106,7 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
   const saved = applied ? Math.round((cart.items ?? []).flatMap((i) => i.adjustments ?? []).filter((a) => String(a.code ?? "").toUpperCase() === wanted).reduce((s, a) => s + Number(a.amount ?? 0), 0)) : 0
   if (!error && (!applied || saved <= 0)) {
     error = scope.blocked.some(Boolean) && !scope.blocked.some((b) => !b)
-      ? "Промокод не действует на предзаказ и товары со скидкой"
+      ? "Промокод не действует на предзаказ и товары распродажи"
       : "Промокод не действует на товары в корзине"
   }
   // Автоматическая акция (распродажа) уже действует в корзине — промокод с ней не суммируется

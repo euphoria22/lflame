@@ -6,8 +6,8 @@ import { isPreorderVariant } from "../catalog/preorder"
 
 /**
  * На какие товары действуют промокоды и акции (ТЗ, п. 6.7, «Совмещение скидок»):
- * не на предзаказ и не на товар, который уже продаётся со скидкой (есть «цена до скидки»).
- * Исключение — товары идущей распродажи, если в её настройках промокоды разрешены.
+ * не на предзаказ и не на товары идущей распродажи («Акции → Распродажа»), если в её настройках промокоды выключены.
+ * Уценка из МойСклад («цена до скидки» без распродажи) промокодам не мешает.
  * Скидки Laflamme Club это не касается: она суммируется с уценкой по своим правилам.
  */
 export type PromoBlock = "preorder" | "sale" | null
@@ -21,15 +21,14 @@ type Variant = {
 
 export function promoBlock(v: Variant, currency: string, camp: { id: string; settings: { promo_codes: boolean } } | null): PromoBlock {
   if (isPreorderVariant(v.product?.metadata, v.id)) return "preorder"
-  const price = Number(v.prices?.find((p) => p.currency_code === currency)?.amount ?? 0)
-  const compareAt = Number(v.metadata?.compare_at_price ?? 0)
+  void currency
   const inCamp = Boolean(camp && v.metadata?.campaign_id === camp.id)
-  if (compareAt > price && price > 0 && !(inCamp && camp!.settings.promo_codes)) return "sale"
+  if (inCamp && !camp!.settings.promo_codes) return "sale"
   return null
 }
 
 /**
- * Отметить строки корзины «скидки не действуют» (is_discountable) для предзаказа и товаров со скидкой —
+ * Отметить строки корзины «скидки не действуют» (is_discountable) для предзаказа и товаров распродажи без промокодов —
  * тогда промокоды и автоматические акции Medusa их пропускают. Возвращает, изменилось ли что-то, и что заблокировано.
  */
 export async function syncPromoScope(c: MedusaContainer, cartId: string): Promise<{ changed: boolean; blocked: PromoBlock[] }> {
