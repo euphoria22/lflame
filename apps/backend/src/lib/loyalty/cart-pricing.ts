@@ -4,6 +4,7 @@ import { updateCartPromotionsWorkflow } from "@medusajs/medusa/core-flows"
 import { getSettings as affiliateSettings, partnerByPromo } from "../affiliate/core"
 import { activeCampaignInfo } from "../campaign"
 import { applyCartLoyalty, CartLoyalty } from "./cart"
+import { syncPromoScope } from "./promo-scope"
 
 export type CartPromo = { code: string; applied: boolean; saved: number; note: string | null } | null
 export type CartPricing = { loyalty: CartLoyalty; promo: CartPromo; error?: string }
@@ -40,7 +41,10 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
   let cart = await load(c, cartId)
   if (!cart || cart.completed_at) return { loyalty: null, promo: null }
   const wanted = code === undefined ? normalize(cart.metadata?.promo_code) : normalize(code)
-  const active = (cart.promotions ?? []).map((p) => p.code).filter(Boolean)
+  const active = (cart.promotions ?? []).map((p) => p.code).filter(Boolean) as string[]
+  // Промокоды и акции не действуют на предзаказ и товары распродажи без промокодов (ТЗ, п. 6.7): строки помечаются «без скидок»
+  const scope = await syncPromoScope(c, cartId)
+  if (scope.changed) await setPromotions(c, cartId, active)
 
   if (!wanted) {
     if (active.length) await setPromotions(c, cartId, [])
@@ -100,7 +104,11 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
   const applied = (cart.promotions ?? []).some((p) => p.code?.toUpperCase() === wanted)
   // Только скидка по промокоду (без автоматических акций)
   const saved = applied ? Math.round((cart.items ?? []).flatMap((i) => i.adjustments ?? []).filter((a) => String(a.code ?? "").toUpperCase() === wanted).reduce((s, a) => s + Number(a.amount ?? 0), 0)) : 0
-  if (!error && (!applied || saved <= 0)) error = "Промокод не действует на товары в корзине"
+  if (!error && (!applied || saved <= 0)) {
+    error = scope.blocked.some(Boolean) && !scope.blocked.some((b) => !b)
+      ? "Промокод не действует на предзаказ и товары распродажи"
+      : "Промокод не действует на товары в корзине"
+  }
   // Автоматическая акция (распродажа) уже действует в корзине — промокод с ней не суммируется
   const auto = (cart.items ?? []).flatMap((i) => i.adjustments ?? []).some((a) => Number(a.amount ?? 0) > 0 && String(a.code ?? "").toUpperCase() !== wanted)
   if (!error && auto) error = "Промокод не суммируется с действующей акцией"

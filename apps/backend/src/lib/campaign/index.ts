@@ -93,7 +93,7 @@ export type CampaignSettings = {
   /** Скидка на предзаказы: выключено (по умолчанию) — товары с меткой «Предзаказ» в акции не участвуют */
   preorders: boolean
 }
-export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: true, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа", preorders: false }
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { markup_pct: 0, rounding: "10", min_discount_pct: 0, exclude_brands: [], loyalty: "stack", promo_codes: false, b2b: "sale", strike: true, promo_code: "", brand_pct: {}, label: "Финальная распродажа", preorders: false }
 
 export function cleanSettings(v: Partial<CampaignSettings> | null | undefined): CampaignSettings {
   const d = DEFAULT_CAMPAIGN_SETTINGS
