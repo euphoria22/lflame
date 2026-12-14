@@ -4,6 +4,7 @@ import { updateLineItemInCartWorkflow } from "@medusajs/medusa/core-flows"
 import { discountFor, getLoyaltySettings } from "./engine"
 import { loyaltyPrice } from "./rules"
 import { activeCampaignInfo } from "../campaign"
+import { promoBlock } from "./promo-scope"
 
 type CartItem = { id: string; variant_id: string | null; quantity: number; unit_price: unknown; is_custom_price?: boolean; metadata?: Record<string, unknown> | null; adjustments?: { code?: string | null; amount?: unknown }[] | null }
 type VariantRow = { id: string; metadata?: Record<string, unknown> | null; prices?: { amount: unknown; currency_code: string }[]; product?: { id?: string; brand?: { name?: string } | null; metadata?: Record<string, unknown> | null; discountable?: boolean | null } | null }
@@ -70,7 +71,9 @@ export async function applyCartLoyalty(c: MedusaContainer, cartId: string, custo
     // Товар акции: Club — по настройке акции (none — не действует); промокод партнёра — если промокоды разрешены
     const campOff = inCamp && (opts.force ? !camp!.settings.promo_codes : camp!.settings.loyalty === "none")
     const pct = discount && !excluded.has(brand) && !v.product?.metadata?.no_loyalty && discountable && !hasAutoPromo(item, cart.metadata)
-      && !(opts.force && v.product?.metadata?.outlet) && !campOff ? discount.pct : 0
+      && !(opts.force && v.product?.metadata?.outlet) && !campOff
+      // Промокод партнёра — не на предзаказ и не на товар со скидкой (ТЗ, п. 6.7)
+      && !(opts.force && !opts.force.prices && promoBlock(v, cart.currency_code, camp)) ? discount.pct : 0
     // «Большая из двух»: скидка Club от цены до акции или цена акции — что выгоднее покупателю
     // Промокод секретной акции: цена размера из таблицы (только у товаров акции), процент не применяется
     const secret = opts.force?.prices ? opts.force.prices.get(v.id) : undefined
