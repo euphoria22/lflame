@@ -12,7 +12,7 @@ export function slugKey(s: string): string {
 }
 
 const OLD_CATEGORY: Record<string, string> = { cumki_i_ryukzaki: "sumki-i-ryukzaki", khudi_i_svitshoty: "hudi-i-svitshoty" }
-const OLD_BRAND: Record<string, string> = { "yeezy-x-gap": "yeezy-gap" }
+const OLD_BRAND: Record<string, string> = { "yeezy-x-gap": "yeezy-gap", carhartt: "carhartt-wip" }
 
 export function oldSiteTarget(path: string, items: CatalogItem[], taxonomy: Taxonomy): string {
   const parts = path.replace(/^\/+|\/+$/g, "").split("/").slice(1) // без «catalog»
@@ -20,8 +20,9 @@ export function oldSiteTarget(path: string, items: CatalogItem[], taxonomy: Taxo
   // Только бренды, товары которых сейчас есть на сайте: пустая страница бренда хуже общего списка
   const present = new Set(items.map((i) => i.brand?.handle).filter(Boolean))
   const brands = taxonomy.brands.map((b) => b.handle).filter((h) => present.has(h))
-  const men: GenderSlug = "men"
-  if (!parts.length) return routes.gender(men)
+  // Фильтр «для кого» старого сайта: /catalog/filter/dlya_kogo-is-zhenskoe-…/apply — женский раздел
+  const g: GenderSlug = /zhensk/.test(path) && !/muzhsk/.test(path) ? "women" : "men"
+  if (!parts.length) return routes.gender(g)
 
   // Бренд: /catalog/brand-stone-island
   if (parts[0].startsWith("brand-")) {
@@ -45,9 +46,46 @@ export function oldSiteTarget(path: string, items: CatalogItem[], taxonomy: Taxo
     // Бренд из адреса — самый длинный совпавший, чтобы «calvin-klein-jeans» не стал «calvin-klein»
     const slug = `-${parts[2].replace(/_/g, "-")}-`
     const brand = brands.filter((b) => slug.includes(`-${b}-`) || slugKey(slug).includes(slugKey(b))).sort((a, b) => b.length - a.length)[0]
-    if (category && brand) return routes.categoryBrand(men, category, brand)
-    if (category) return routes.category(men, category)
-    return brand ? routes.brand(brand) : routes.gender(men)
+    if (category && brand) return routes.categoryBrand(g, category, brand)
+    if (category) return routes.category(g, category)
+    return brand ? routes.brand(brand) : routes.gender(g)
   }
-  return category ? routes.category(men, category) : routes.gender(men)
+  return category ? routes.category(g, category) : routes.gender(g)
+}
+
+/**
+ * Товара с таким адресом на сайте нет (удалён, скрыт или пересоздан под другим адресом): куда вести 301 (ТЗ, п. 7.6).
+ * Адрес товара — «{тип}-{бренд}-{модель}-{цвет}»: бренд и тип берём из него. Цель — «пол + категория + бренд»,
+ * где сейчас есть товары того же типа и бренда; иначе категория по типу; иначе страница бренда.
+ * null — в адресе нет ни бренда, ни известного типа: настоящий 404.
+ */
+export function goneProductTarget(handle: string, items: CatalogItem[], taxonomy: Taxonomy): string | null {
+  const h = handle.toLowerCase().replace(/[^a-z0-9-]/g, "")
+  if (!h) return null
+  const present = new Set(items.map((i) => i.brand?.handle).filter(Boolean))
+  const brand = taxonomy.brands.map((b) => b.handle).filter((b) => present.has(b) && `-${h}-`.includes(`-${b}-`))
+    .sort((a, b) => b.length - a.length)[0]
+  // Тип товара — слова до бренда («shapka», «uteplennaya-kurtka»); без бренда — первое слово
+  const type = brand ? h.slice(0, Math.max(0, `-${h}-`.indexOf(`-${brand}-`) - 1)) : h.split("-")[0]
+  // Самая частая пара «пол + категория» среди похожих товаров
+  const top = (list: CatalogItem[]) => {
+    const n = new Map<string, number>()
+    for (const i of list) if (i.category) {
+      const k = `${i.gender === "women" ? "women" : "men"}|${i.category.handle}`
+      n.set(k, (n.get(k) ?? 0) + 1)
+    }
+    const best = [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+    return best ? (best.split("|") as [GenderSlug, string]) : null
+  }
+  if (type) {
+    const sameType = items.filter((i) => i.handle.startsWith(`${type}-`))
+    const withBrand = brand ? top(sameType.filter((i) => i.brand?.handle === brand)) : null
+    if (withBrand) return routes.categoryBrand(withBrand[0], withBrand[1], brand!)
+    const cat = top(sameType)
+    if (cat) {
+      const has = brand && items.some((i) => i.brand?.handle === brand && i.category?.handle === cat[1] && (i.gender === "women" ? "women" : "men") === cat[0])
+      return has ? routes.categoryBrand(cat[0], cat[1], brand!) : routes.category(cat[0], cat[1])
+    }
+  }
+  return brand ? routes.brand(brand) : null
 }

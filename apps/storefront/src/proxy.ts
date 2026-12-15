@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server"
 
 /**
  * Нормализация адресов одним 301-редиректом (ТЗ, п. 7.2, 7.4, 7.9):
- * слеш на конце, заглавные буквы, двойные слеши, index.html, ?page=1.
- * http→https и www→без www — на уровне веб-сервера (nginx).
+ * www, слеш на конце, заглавные буквы, двойные слеши, index.html, ?page=1.
+ * http→https — на уровне веб-сервера (Caddy); www Caddy передаёт сюда, чтобы
+ * «www + слеш + старый адрес» давали один редирект, а не цепочку из трёх.
  */
 export function proxy(req: NextRequest) {
   // Обычный URL, а не req.nextUrl: NextURL сам дописывает слеш по настройкам и даёт цикл
@@ -31,6 +32,10 @@ export function proxy(req: NextRequest) {
     const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
     return NextResponse.redirect(new URL(`${proto}://b2b.${host}${path.slice(4) || "/"}`), 301)
   }
+
+  // Зеркало www — на основной домен тем же редиректом, что и остальная нормализация
+  const www = hostname.startsWith("www.")
+  if (www) changed = true
 
   const fixed = path
     .replace(/\/{2,}/g, "/")
@@ -61,7 +66,23 @@ export function proxy(req: NextRequest) {
 
   if (url.searchParams.get("page") === "1") { url.searchParams.delete("page"); changed = true }
 
+  // Каталог старого сайта: обработчик app/catalog/[...path] сам отвечает 301 на итоговую страницу.
+  // Здесь только приводим адрес и передаём ему — иначе было бы два редиректа подряд
+  if (path.startsWith("/catalog/")) {
+    if (!changed) return NextResponse.next()
+    const inner = new URL(req.url)
+    inner.pathname = path
+    return NextResponse.rewrite(inner)
+  }
+
   if (!changed) return NextResponse.next()
+  if (www) {
+    const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
+    const target = new URL(`${proto}://${host.replace(/^www\./, "")}`)
+    target.pathname = path || "/"
+    target.search = url.search
+    return NextResponse.redirect(target, 301)
+  }
   url.pathname = path || "/"
   return NextResponse.redirect(url, 301)
 }
