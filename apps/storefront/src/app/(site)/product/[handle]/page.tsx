@@ -11,7 +11,8 @@ import { fitHint, ProductReviews } from "@/components/product-reviews"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
 import { sizeChartFor } from "@/lib/blog"
-import { getCatalog, getProduct } from "@/lib/catalog"
+import { getCatalog, getProduct, getTaxonomy } from "@/lib/catalog"
+import { goneProductTarget } from "@/lib/old-site"
 import { getReviews, type Reviews } from "@/lib/reviews"
 import { formatPrice } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
@@ -63,7 +64,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProductPage({ params }: Props) {
   const { handle } = await params
   const product = await getProduct(handle)
-  if (!product) notFound()
+  if (!product) {
+    // Товара с таким адресом нет: по типу и бренду из адреса — на похожие товары, иначе 404 (ТЗ, п. 7.6)
+    const [items, taxonomy] = await Promise.all([getCatalog(), getTaxonomy()])
+    const to = goneProductTarget(handle, items, taxonomy)
+    if (to) permanentRedirect(to)
+    notFound()
+  }
 
   const g = genderOf(product)
   // Снят с продажи навсегда: 301 на «категория + бренд», иначе на категорию (ТЗ, п. 7.6)

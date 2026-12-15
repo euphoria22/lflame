@@ -22,8 +22,14 @@
 	respond @denied "Доступ закрыт" 403
 }
 
+# www — тоже на сайт: редирект на основной домен делает apps/storefront/src/proxy.ts вместе со слешем
+# и адресами старого сайта, одним прыжком (ТЗ, п. 7.9)
 www.{$SITE_DOMAIN} {
-	redir https://{$SITE_DOMAIN}{uri} permanent
+	import security
+	# Файлы, которые сайт отдаёт без proxy.ts (robots, sitemap, значки), — сразу на основной домен
+	@files path /robots.txt /sitemap* /favicon.ico /_next/* /api/*
+	redir @files https://{$SITE_DOMAIN}{uri} permanent
+	reverse_proxy storefront:8000
 }
 
 {$SITE_DOMAIN} {

@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 
 import { CatalogListing, SearchParams } from "@/components/catalog-listing"
 import { getCatalog, getShopOptions, getTaxonomy } from "./catalog"
@@ -292,7 +292,16 @@ export function listingPage(kind: ListingKind, fixed: Record<string, string> = {
 
   async function Page({ params, searchParams }: RouteProps) {
     const ctx = await load(params)
-    if (!ctx) notFound()
+    if (!ctx) {
+      // Посадочная «раздел + цвет» или «раздел + бренд» без товаров (кончились) — временно в сам раздел:
+      // страница вернётся с поступлением, а поисковик не выкинет адрес, как при 404
+      const p = { ...(await params), ...fixed }
+      // Только для настоящего цвета или бренда — выдуманный адрес остаётся 404 (ТЗ, п. 7.9)
+      const tx = await getTaxonomy()
+      const known = kind === "categoryColor" ? Boolean(colorBySlug(p.color ?? "")) : kind === "categoryBrand" && tx.brands.some((b) => b.handle === p.brand)
+      if (known && p.gender && genderInfo(p.gender) && tx.categories.some((c) => c.handle === p.category)) redirect(routes.category(p.gender as GenderSlug, p.category))
+      notFound()
+    }
     // Outlet выключен в «Настройках сайта» — раздела нет
     if (kind === "outlet" && !(await getShopOptions()).features.outlet) notFound()
     return <CatalogListing {...ctx} searchParams={searchParams} />
