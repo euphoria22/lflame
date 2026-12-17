@@ -1,6 +1,7 @@
 import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
+import { orderSources } from "./order-source"
 import { CHANNEL_LABEL, Channel } from "./source"
 
 /**
@@ -32,6 +33,8 @@ export type SiteReport = {
   pages: { key: string; views: number; entries: number }[]
   products: { key: string; title: string; views: number; carts: number }[]
   searches: { key: string; count: number }[]
+  /** Заказы периода с источником: последние сверху (ТЗ, п. 9.8) */
+  order_sources: { id: string; n: number; at: string; total: number; source: string | null; channel: string | null; first: string | null; visits: number; reason: string | null }[]
 }
 
 type Session = {
@@ -62,12 +65,12 @@ async function sessions(container: MedusaContainer, from: Date, to: Date): Promi
 async function orders(container: MedusaContainer, from: Date, to: Date) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
-    entity: "order", fields: ["display_id", "created_at", "status", "total"],
+    entity: "order", fields: ["id", "display_id", "created_at", "status", "total", "metadata"],
     filters: { created_at: { $gte: from, $lt: to } }, pagination: { take: 20000 },
   })
-  return (data as { display_id: number | string; created_at: string | Date; status: string; total?: unknown }[])
+  return (data as { id: string; display_id: number | string; created_at: string | Date; status: string; total?: unknown; metadata: Record<string, unknown> | null }[])
     .filter((o) => o.status !== "canceled")
-    .map((o) => ({ n: Number(o.display_id), day: mskDay(new Date(o.created_at)), total: num(o.total) }))
+    .map((o) => ({ id: o.id, n: Number(o.display_id), day: mskDay(new Date(o.created_at)), at: o.created_at, total: num(o.total), metadata: o.metadata }))
 }
 
 function group(list: Session[], key: (s: Session) => string | null, revenueOf: (s: Session) => number, limit = 20): Row[] {
@@ -145,6 +148,10 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
     pg.raw(`select min(day) as d from site_session where deleted_at is null`),
   ])
 
+  // Заказы с источником — последние 200 за период
+  const recent = [...ords].sort((a, b) => b.n - a.n).slice(0, 200)
+  const srcs = await orderSources(container, recent.map((o) => ({ display_id: o.n, created_at: o.at, metadata: o.metadata })))
+
   const prevVisits = prev.length
   const sources = group(list, (s) => s.source, rev, 50)
   const channelOf = (s: Session) => CHANNEL_LABEL[s.channel as Channel] ?? s.channel
@@ -194,5 +201,14 @@ export async function siteReport(container: MedusaContainer, from: Date, to: Dat
     pages: pages.rows,
     products: products.rows,
     searches: searches.rows,
+    order_sources: recent.map((o) => {
+      const x = srcs.get(o.n)
+      return {
+        id: o.id, n: o.n, at: new Date(o.at).toISOString(), total: Math.round(o.total),
+        source: x?.source?.source ?? (x?.partner ? `Партнёр ${x.partner}` : null), channel: x?.source?.channel_label ?? null,
+        first: x?.first && x.source && x.first.at !== x.source.at ? x.first.source : null,
+        visits: x?.visits ?? 0, reason: x?.source ? null : x?.reason ?? null,
+      }
+    }),
   }
 }

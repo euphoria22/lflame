@@ -1,5 +1,6 @@
 import { Container, Heading, Text } from "@medusajs/ui"
 import { Fragment, useState } from "react"
+import { Link } from "react-router-dom"
 
 /** Раздел «Посещаемость» на странице «Статистика»: данные из /admin/stats/site */
 type Row = { key: string; visits: number; visitors: number; bounce: number; orders: number; revenue: number; conversion: number }
@@ -17,6 +18,7 @@ export type SiteReport = {
   pages: { key: string; views: number; entries: number }[]
   products: { key: string; title: string; views: number; carts: number }[]
   searches: { key: string; count: number }[]
+  order_sources?: { id: string; n: number; at: string; total: number; source: string | null; channel: string | null; first: string | null; visits: number; reason: string | null }[]
 }
 
 const rub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`
@@ -225,6 +227,34 @@ function Simple({ title, note, head, rows }: { title: string; note?: string; hea
   )
 }
 
+function OrderSources({ rows }: { rows: NonNullable<SiteReport["order_sources"]> }) {
+  const [all, setAll] = useState(false)
+  const list = all ? rows : rows.slice(0, 15)
+  const when = (s: string) => new Date(s).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" })
+  return (
+    <Box title="Заказы: откуда пришёл покупатель" note="Источник — последний визит до заказа не напрямую и не с оплаты (как в Метрике). «Впервые» — откуда человек пришёл на сайт в первый раз. Нажмите на номер — откроется заказ">
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-ui-fg-subtle">
+          <th className="py-1 font-normal">Заказ</th><th className="py-1 font-normal">Источник</th><th className="py-1 pl-3 font-normal">Впервые</th>
+          <th className="py-1 pl-3 text-right font-normal">Визитов</th><th className="py-1 pl-3 text-right font-normal">Сумма</th>
+        </tr></thead>
+        <tbody>
+          {list.map((o) => (
+            <tr key={o.id} className="border-t border-ui-border-base">
+              <td className="whitespace-nowrap py-1.5"><Link to={`/orders/${o.id}`} className="text-ui-fg-interactive hover:underline">#{o.n}</Link> <span className="text-xs text-ui-fg-subtle">{when(o.at)}</span></td>
+              <td className="py-1.5">{o.source ? <>{o.source}{o.channel && <span className="text-xs text-ui-fg-subtle"> · {o.channel}</span>}</> : <span className="text-xs text-ui-fg-subtle">{o.reason ?? "—"}</span>}</td>
+              <td className="py-1.5 pl-3 text-ui-fg-subtle">{o.first ?? ""}</td>
+              <td className="py-1.5 pl-3 text-right">{o.visits || ""}</td>
+              <td className="whitespace-nowrap py-1.5 pl-3 text-right">{rub(o.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > 15 && <button className="mt-2 text-xs text-ui-fg-interactive hover:underline" onClick={() => setAll(!all)}>{all ? "Свернуть" : `Показать все (${rows.length})`}</button>}
+    </Box>
+  )
+}
+
 export function SiteSection({ data }: { data: SiteReport }) {
   const s = data.summary
   if (!s.since) {
@@ -253,6 +283,7 @@ export function SiteSection({ data }: { data: SiteReport }) {
       </div>
       <Daily rows={data.by_day} />
       <Table title="Источники" note="Конкретные сайты и метки utm. Заказ засчитывается источнику, если оформлен в том же визите. Нажмите на строку — из каких стран пришли" rows={data.sources} first="Источник" detail={data.source_countries} />
+      {!!data.order_sources?.length && <OrderSources rows={data.order_sources} />}
       {data.campaigns.length > 0 && <Table title="Рекламные кампании (utm_campaign)" rows={data.campaigns} first="Кампания" />}
       {data.countries && (
         <Table title="Страны" first="Страна" rows={data.countries.map((r) => ({ ...r, key: countryName(r.key) }))}

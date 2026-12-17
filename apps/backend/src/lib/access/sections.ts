@@ -11,7 +11,7 @@ export const SECTIONS: Section[] = [
   {
     id: "orders", label: "Заказы", hint: "заказы сайта, отправления, возвраты, оплаты, СДЭК",
     prefixes: ["/admin/orders", "/admin/returns", "/admin/exchanges", "/admin/claims", "/admin/draft-orders", "/admin/order-edits", "/admin/order-changes",
-      "/admin/fulfillments", "/admin/payments", "/admin/payment-collections", "/admin/reservations", "/admin/cdek", "/admin/order-delivery", "/admin/order-shipment", "/admin/tbank"],
+      "/admin/fulfillments", "/admin/payments", "/admin/payment-collections", "/admin/reservations", "/admin/cdek", "/admin/order-delivery", "/admin/order-source", "/admin/order-shipment", "/admin/tbank"],
   },
   {
     id: "products", label: "Товары", hint: "карточки, фото, флажки, бренды, массовое редактирование, отзывы, остатки",
