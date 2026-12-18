@@ -11,7 +11,7 @@ type Shifts = {
   day_start: string; day_end: string; hours: Record<string, Hours>
 }
 type BotChat = { id: string; title: string; type: string }
-type Resp = { shifts: Shifts; today: string; bot: { configured: boolean; ok_at: string | null; error: string | null; last_sent: string | null; chats: BotChat[] } }
+type Resp = { shifts: Shifts; today: string; bot: { configured: boolean; ok_at: string | null; error: string | null; last_sent: string | null; chats: BotChat[] }; notify?: { chat_id: string; thread_id: number | null; title: string } | null }
 
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
 const WD = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
@@ -305,6 +305,11 @@ const Reminder = ({ resp, onSaved }: { resp: Resp; onSaved: () => void }) => {
         <div className="flex items-center gap-3"><Heading level="h2">Напоминания в Telegram</Heading>{status}</div>
         <Text size="small" className="text-ui-fg-subtle">Каждый день в заданное время (по Омску) бот пишет в рабочий чат, кто сегодня и завтра на смене. В чате работают команды: /smena — кто сегодня и завтра, /grafik — на 2 недели, /grafik mesyac — весь месяц, /grafik next — следующий месяц.</Text>
         {bot.error && <Text size="small" className="mt-2 text-ui-fg-error">{bot.error}</Text>}
+      </div>
+      <div className="px-6 py-4">
+        <Label size="small">Оповещения сайта (заказы, оплаты, возвраты)</Label>
+        <Text size="small" className="mt-1">{resp.notify?.thread_id ? `Приходят в тему: ${resp.notify.title}` : resp.notify ? `Приходят в общий чат: ${resp.notify.title}` : "Приходят в общий чат уведомлений"}</Text>
+        <Text size="small" className="text-ui-fg-subtle">Чтобы перенести их в тему форума, напишите боту команду /opovesheniya внутри нужной темы — бот ответит «Готово». Вернуть в общий чат — та же команда вне темы.</Text>
       </div>
       <div className="flex flex-col gap-4 px-6 py-4">
         <div className="flex flex-col gap-1">

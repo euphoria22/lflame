@@ -1,4 +1,4 @@
-import { telegramApi } from "../notify/telegram"
+import { esc, loadNotifyTarget, saveNotifyTarget, telegramApi } from "../notify/telegram"
 import { BotChat, HELP_TEXT, loadBot, loadShifts, omskNow, patchBot, reminderText, saveShifts, scheduleText, todayText } from "./shifts"
 
 /**
@@ -13,7 +13,12 @@ type Log = { info: (m: string) => void; warn: (m: string) => void }
 type Chat = { id: number; type: string; title?: string; first_name?: string; last_name?: string; username?: string }
 type Update = {
   update_id: number
-  message?: { chat: Chat; text?: string; migrate_to_chat_id?: number }
+  message?: {
+    chat: Chat; text?: string; migrate_to_chat_id?: number
+    /** Тема форума, в которой написано сообщение */
+    message_thread_id?: number; is_topic_message?: boolean
+    reply_to_message?: { forum_topic_created?: { name?: string } }
+  }
   my_chat_member?: { chat: Chat; new_chat_member?: { status?: string } }
 }
 
@@ -21,8 +26,23 @@ const LISTEN_MS = 48_000
 
 const chatTitle = (c: Chat) => c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") || (c.username ? `@${c.username}` : String(c.id))
 
-async function send(chatId: string, text: string) {
-  await telegramApi("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true })
+async function send(chatId: string, text: string, thread?: number | null) {
+  await telegramApi("sendMessage", { chat_id: chatId, ...(thread ? { message_thread_id: thread } : {}), text, parse_mode: "HTML", disable_web_page_preview: true })
+}
+
+/**
+ * /opovesheniya в теме форума — оповещения сайта (заказы, оплаты, возвраты…) теперь приходят в эту тему.
+ * В общем чате (вне темы) — снова в общий чат. Принимается только в рабочем чате и в чате уведомлений,
+ * чтобы посторонний не перенаправил заказы в свою группу.
+ */
+const NOTIFY_CMD = /^\/(opovesheniya|opoveshcheniya|opoveshenia|notify|оповещения)(?:@\w+)?\s*$/i
+async function setNotifyHere(chatId: string, chatName: string, msg: NonNullable<Update["message"]>) {
+  const thread = msg.is_topic_message && msg.message_thread_id ? msg.message_thread_id : null
+  const topic = msg.reply_to_message?.forum_topic_created?.name ?? ""
+  await saveNotifyTarget({ chat_id: chatId, thread_id: thread, title: thread ? `${chatName} → ${topic || "тема"}` : chatName, set_at: new Date().toISOString() })
+  return thread
+    ? `Готово: оповещения сайта теперь приходят в эту тему${topic ? ` «${esc(topic)}»` : ""}.`
+    : "Готово: оповещения сайта приходят в общий чат. Чтобы перенести их в тему, напишите /opovesheniya внутри нужной темы."
 }
 
 /** Напоминание за сегодня, если подошло время и ещё не отправлено (не позже чем через 3 часа после времени) */
@@ -74,16 +94,19 @@ async function handle(u: Update, chats: Map<string, BotChat>, log: Log) {
   if (!msg) return
   const s = await loadShifts()
   // Группа стала супергруппой — у чата новый номер
-  if (msg.migrate_to_chat_id && s.chat_id === id) {
-    await saveShifts({ chat_id: String(msg.migrate_to_chat_id), chat_title: s.chat_title })
+  if (msg.migrate_to_chat_id) {
+    if (s.chat_id === id) await saveShifts({ chat_id: String(msg.migrate_to_chat_id), chat_title: s.chat_title })
+    const t = await loadNotifyTarget()
+    if (t?.chat_id === id) await saveNotifyTarget({ ...t, chat_id: String(msg.migrate_to_chat_id) })
     return
   }
   if (!msg.text?.startsWith("/")) return
   // Отвечаем только в рабочем чате и в чате уведомлений магазина
-  const allowed = [s.chat_id, process.env.TELEGRAM_CHAT_ID ?? ""].filter(Boolean)
+  const allowed = [s.chat_id, process.env.TELEGRAM_CHAT_ID ?? "", (await loadNotifyTarget())?.chat_id ?? ""].filter(Boolean)
   if (!allowed.includes(id)) return
-  const reply = await answer(msg.text)
-  if (reply) await send(id, reply).catch((e: Error) => log.warn(`Смены: ответ не отправлен: ${e.message}`))
+  const thread = msg.is_topic_message ? msg.message_thread_id ?? null : null
+  const reply = NOTIFY_CMD.test(msg.text.trim()) ? await setNotifyHere(id, chatTitle(chat), msg) : await answer(msg.text)
+  if (reply) await send(id, reply, thread).catch((e: Error) => log.warn(`Смены: ответ не отправлен: ${e.message}`))
 }
 
 /** Одна минута работы бота: напоминание + приём команд */
@@ -140,6 +163,7 @@ export async function registerCommands() {
     commands: [
       { command: "smena", description: "Кто работает сегодня и завтра" },
       { command: "grafik", description: "График смен на 2 недели" },
+      { command: "opovesheniya", description: "Присылать оповещения сайта в эту тему" },
     ],
   }).catch(() => undefined)
 }
