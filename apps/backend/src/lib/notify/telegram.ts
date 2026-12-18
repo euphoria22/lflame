@@ -1,11 +1,49 @@
+import { container } from "@medusajs/framework"
+import { Modules } from "@medusajs/framework/utils"
+
+/**
+ * Куда слать оповещения сайта: чат и тема (форум в Telegram). Тему выбирают командой /opovesheniya в нужной теме
+ * (lib/shifts/bot.ts), хранится в metadata магазина: telegram_notify. Без выбора — TELEGRAM_CHAT_ID из .env, без темы.
+ */
+export type NotifyTarget = { chat_id: string; thread_id: number | null; title: string; set_at: string }
+let cached: { at: number; value: NotifyTarget | null } | null = null
+
+export async function loadNotifyTarget(): Promise<NotifyTarget | null> {
+  if (cached && Date.now() - cached.at < 60_000) return cached.value
+  let value: NotifyTarget | null = null
+  try {
+    const stores = (await container.resolve(Modules.STORE).listStores({}, { take: 1 })) as { metadata?: Record<string, unknown> | null }[]
+    const t = stores[0]?.metadata?.telegram_notify as NotifyTarget | undefined
+    value = t?.chat_id ? t : null
+  } catch { value = cached?.value ?? null }
+  cached = { at: Date.now(), value }
+  return value
+}
+
+export async function saveNotifyTarget(t: NotifyTarget | null): Promise<void> {
+  const store = container.resolve(Modules.STORE)
+  const [s] = (await store.listStores({}, { take: 1 })) as { id: string; metadata?: Record<string, unknown> | null }[]
+  if (!s) throw new Error("Магазин не найден")
+  await store.updateStores(s.id, { metadata: { ...(s.metadata ?? {}), telegram_notify: t } })
+  cached = { at: Date.now(), value: t }
+}
+
+/** Чат и тема для оповещения; тема удалена — сообщение уйдёт в общий чат */
+async function target(): Promise<{ chat: string; thread: number | null } | null> {
+  const t = await loadNotifyTarget()
+  if (t) return { chat: t.chat_id, thread: t.thread_id }
+  return process.env.TELEGRAM_CHAT_ID ? { chat: process.env.TELEGRAM_CHAT_ID, thread: null } : null
+}
+const threadGone = (m: string) => /thread not found|TOPIC_DELETED|TOPIC_CLOSED/i.test(m)
+
 /**
  * Уведомления магазину в Telegram (ТЗ, п. 6.6): бот @BotFather, TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в .env.
  * Без них сообщения печатаются в журнал сервера.
  */
 export async function sendTelegram(text: string, log: { info: (m: string) => void; warn: (m: string) => void } = console): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN
-  const chat = process.env.TELEGRAM_CHAT_ID
-  if (!token || !chat) {
+  const to = await target()
+  if (!token || !to) {
     log.info(`[Telegram не настроен] ${text}`)
     return
   }
@@ -15,19 +53,27 @@ export async function sendTelegram(text: string, log: { info: (m: string) => voi
   const api = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
   // Токен не должен попадать в журнал вместе с текстом ошибки
   const hide = (m: string) => m.split(token).join("***")
-  try {
-    const res = await fetch(`${api}/bot${token}/sendMessage`, {
+  const post = (thread: number | null) => fetch(`${api}/bot${token}/sendMessage`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         // Секрет посредника (infra/telegram-relay): без него посредник не пропустит сообщение
         ...(process.env.TELEGRAM_RELAY_SECRET ? { "X-Relay-Secret": process.env.TELEGRAM_RELAY_SECRET } : {}),
       },
-      body: JSON.stringify({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: to.chat, ...(thread ? { message_thread_id: thread } : {}), text, parse_mode: "HTML", disable_web_page_preview: true }),
       // Недоступный Telegram не должен задерживать заказы и задачи
       signal: AbortSignal.timeout(10_000),
     })
-    if (!res.ok) log.warn(hide(`Telegram: ${res.status} ${await res.text().catch(() => "")}`))
+  try {
+    let res = await post(to.thread)
+    let body = res.ok ? "" : await res.text().catch(() => "")
+    // Тему удалили или закрыли — не теряем оповещение, шлём в общий чат
+    if (!res.ok && to.thread && threadGone(body)) {
+      log.warn("Telegram: тема оповещений не найдена — сообщение ушло в общий чат. Выберите тему заново командой /opovesheniya")
+      res = await post(null)
+      body = res.ok ? "" : await res.text().catch(() => "")
+    }
+    if (!res.ok) log.warn(hide(`Telegram: ${res.status} ${body}`))
   } catch (e) {
     log.warn(hide(`Telegram недоступен: ${(e as Error).message}`))
   }
@@ -86,18 +132,27 @@ export async function telegramApi<T = unknown>(method: string, body: Record<stri
  */
 /** true — файл дошёл. false — не отправился (например, прокси Telegram не пропускает файлы): тогда шлём хотя бы текст */
 export async function sendTelegramFile(file: { name: string; mime: string; data: Buffer }, caption: string, log: { info: (m: string) => void; warn: (m: string) => void } = console): Promise<boolean> {
-  const chat = process.env.TELEGRAM_CHAT_ID
-  if (!process.env.TELEGRAM_BOT_TOKEN || !chat) {
+  const to = await target()
+  if (!process.env.TELEGRAM_BOT_TOKEN || !to) {
     log.info(`[Telegram не настроен] файл ${file.name}: ${caption}`)
     return false
   }
+  const form = (thread: number | null) => {
+    const f = new FormData()
+    f.append("chat_id", to.chat)
+    if (thread) f.append("message_thread_id", String(thread))
+    f.append("caption", caption.slice(0, 1000))
+    f.append("parse_mode", "HTML")
+    f.append("document", new Blob([new Uint8Array(file.data)], { type: file.mime }), file.name)
+    return f
+  }
   try {
-    const form = new FormData()
-    form.append("chat_id", chat)
-    form.append("caption", caption.slice(0, 1000))
-    form.append("parse_mode", "HTML")
-    form.append("document", new Blob([new Uint8Array(file.data)], { type: file.mime }), file.name)
-    await telegramApi("sendDocument", form)
+    try {
+      await telegramApi("sendDocument", form(to.thread))
+    } catch (e) {
+      if (!to.thread || !threadGone((e as Error).message)) throw e
+      await telegramApi("sendDocument", form(null))
+    }
     return true
   } catch (e) {
     log.warn(`Telegram: файл ${file.name} не отправлен: ${(e as Error).message}`)

@@ -1,10 +1,11 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { loadNotifyTarget } from "../../../lib/notify/telegram"
 import { registerCommands } from "../../../lib/shifts/bot"
 import { loadBot, loadShifts, omskNow, saveShifts, Shifts } from "../../../lib/shifts/shifts"
 
 /** График смен для админки: график, настройки напоминания, чаты, где есть бот, и состояние бота */
 export async function GET(_req: MedusaRequest, res: MedusaResponse) {
-  const [shifts, bot] = await Promise.all([loadShifts(), loadBot()])
+  const [shifts, bot, notify] = await Promise.all([loadShifts(), loadBot(), loadNotifyTarget()])
   res.json({
     shifts,
     today: omskNow().date,
@@ -15,6 +16,8 @@ export async function GET(_req: MedusaRequest, res: MedusaResponse) {
       last_sent: bot.last_sent || null,
       chats: bot.chats,
     },
+    // Куда приходят оповещения сайта: тема, выбранная командой /opovesheniya, или общий чат
+    notify,
   })
 }
 
