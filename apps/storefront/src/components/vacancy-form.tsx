@@ -38,7 +38,7 @@ function check(q: Question, v: Value | undefined, relaxed: boolean): string | nu
   if (q.type === "number") {
     const n = Number(s)
     if (!Number.isInteger(n) || n < 14 || n > 80) return "Укажите возраст числом"
-    if (n < 18) return "Мы рассматриваем кандидатов от 18 лет"
+    if (n < 21) return "Мы рассматриваем кандидатов от 21 года"
   }
   if (q.type === "phone") {
     const d = s.replace(/\D/g, "")

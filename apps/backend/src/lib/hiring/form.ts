@@ -67,7 +67,7 @@ export function validateAnswers(input: Record<string, unknown>, withResume = fal
         const n = Number(String(v ?? "").trim())
         if (!String(v ?? "").trim()) throw miss()
         if (!Number.isInteger(n) || n < 14 || n > 80) throw new Error("Укажите возраст числом")
-        if (n < 18) throw new Error("Мы рассматриваем кандидатов от 18 лет")
+        if (n < 21) throw new Error("Мы рассматриваем кандидатов от 21 года")
         out[q.key] = n
         break
       }
