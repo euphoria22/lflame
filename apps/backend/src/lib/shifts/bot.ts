@@ -101,6 +101,12 @@ async function handle(u: Update, chats: Map<string, BotChat>, log: Log) {
     return
   }
   if (!msg.text?.startsWith("/")) return
+  // Личка с ботом: подсказка для получателя откликов на вакансии (выбирается в админке «Вакансии», ТЗ, п. 6.8)
+  if (chat.type === "private" && /^\/start\b/i.test(msg.text)) {
+    await send(id, "Здравствуйте! Чтобы получать сюда отклики на вакансии, откройте в админке раздел «Вакансии» и выберите себя в блоке «Уведомления в Telegram».")
+      .catch((e: Error) => log.warn(`Бот: ответ в личку не отправлен: ${e.message}`))
+    return
+  }
   // Отвечаем только в рабочем чате и в чате уведомлений магазина
   const allowed = [s.chat_id, process.env.TELEGRAM_CHAT_ID ?? "", (await loadNotifyTarget())?.chat_id ?? ""].filter(Boolean)
   if (!allowed.includes(id)) return

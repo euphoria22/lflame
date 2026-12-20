@@ -1,3 +1,4 @@
+import { VACANCIES } from "@/lib/vacancy"
 import { listInfoPages, safePosts } from "./blog"
 import { getCatalog } from "./catalog"
 import { LANDING_MIN_ITEMS } from "./listing"
@@ -19,6 +20,7 @@ export async function sitemapFiles(): Promise<Record<string, SitemapEntry[]>> {
 
   const files: Record<string, SitemapEntry[]> = {
     pages: [{ loc: `${SITE_URL}/` }, { loc: `${SITE_URL}${routes.brands()}` }, { loc: `${SITE_URL}/loyalty` }, { loc: `${SITE_URL}/loyalty/rules` }, { loc: `${SITE_URL}/gift-cards` },
+      { loc: `${SITE_URL}/vacancies` }, ...VACANCIES.map((v) => ({ loc: `${SITE_URL}/vacancies/${v.slug}` })),
       ...(await listInfoPages().catch(() => [])).map((slug) => ({ loc: `${SITE_URL}${routes.page(slug)}` }))],
     landings,
     blog: [{ loc: `${SITE_URL}${routes.blog()}` }, ...(await safePosts()).map((p) => ({ loc: `${SITE_URL}${routes.post(p.slug)}`, lastmod: p.publishedAt ?? undefined }))],
