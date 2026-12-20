@@ -19,12 +19,12 @@ describe("анкета на вакансию", () => {
     expect(() => validateAnswers({ ...full, about: "" })).toThrow("О себе")
   })
   it("с резюме хватает контактов и согласия", () => {
-    const a = validateAnswers({ name: "Аня", age: 19, phone: "+7 913 111 22 33", telegram: "anya_k", social: "vk.com/a", consent: true }, true)
+    const a = validateAnswers({ name: "Аня", age: 22, phone: "+7 913 111 22 33", telegram: "anya_k", social: "vk.com/a", consent: true }, true)
     expect(a.name).toBe("Аня")
-    expect(() => validateAnswers({ name: "Аня", age: 19, phone: "+79131112233", telegram: "anya_k", consent: true }, true)).toThrow("ВКонтакте")
+    expect(() => validateAnswers({ name: "Аня", age: 22, phone: "+79131112233", telegram: "anya_k", consent: true }, true)).toThrow("ВКонтакте")
   })
-  it("отклоняет младше 18 и без согласия", () => {
-    expect(() => validateAnswers({ ...full, age: "17" })).toThrow("от 18")
+  it("отклоняет младше 21 и без согласия", () => {
+    expect(() => validateAnswers({ ...full, age: "20" })).toThrow("от 21")
     expect(() => validateAnswers({ ...full, consent: false })).toThrow("согласие")
   })
   it("резюме: тип по содержимому", () => {
