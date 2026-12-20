@@ -31,7 +31,7 @@ export const canSee = (me: Me, section?: string) => !section || me.owner || (me.
 const NAV: [string, string[]][] = [
   ["/app/orders", ["orders"]], ["/app/products", ["products"]], ["/app/inventory", ["products"]], ["/app/customers", ["customers"]],
   ["/app/promotions", ["promo"]], ["/app/price-lists", ["promo"]], ["/app/stats", ["stats", "reports", "recon"]], ["/app/wholesale", ["wholesale"]],
-  ["/app/showroom", ["merch"]], ["/app/site-settings", ["settings", "moysklad"]],
+  ["/app/showroom", ["merch"]], ["/app/hiring", ["hiring"]], ["/app/site-settings", ["settings", "moysklad"]],
 ]
 export function useNavFilter() {
   useEffect(() => {

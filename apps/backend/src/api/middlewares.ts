@@ -50,6 +50,12 @@ export default defineMiddlewares({
       bodyParser: false,
     },
     {
+      // Отклик на вакансию: резюме (до 10 МБ) приходит в теле запроса в base64
+      method: ["POST"],
+      matcher: "/store/job-applications",
+      bodyParser: { sizeLimit: "15mb" },
+    },
+    {
       // Акции: таблица распродажи Excel (с фото внутри бывает 10–20 МБ)
       method: ["POST"],
       matcher: "/admin/sale-campaigns*",
