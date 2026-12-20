@@ -70,7 +70,7 @@ function Field({ q, value, error, relaxed, onChange }: { q: Question; value: Val
           const on = list.includes(o)
           return (
             <button key={o} type="button" role={q.type === "multi" ? "checkbox" : "radio"} aria-checked={on} onClick={() => toggle(o)}
-              className={`h-11 rounded-full border px-5 text-[14px] transition-colors ${on ? "border-foreground bg-foreground text-background" : "border-line bg-background hover:border-foreground"}`}>
+              className={`h-11 touch-manipulation select-none rounded-full border px-5 text-[14px] ${on ? "border-foreground bg-foreground text-background" : "border-line bg-background hover:border-foreground"}`}>
               {o}
             </button>
           )
@@ -224,7 +224,7 @@ export function VacancyForm({ vacancy }: { vacancy: string }) {
   )
 
   return (
-    <div ref={top} className="relative scroll-mt-24">
+    <div ref={top} className="relative scroll-mt-24 touch-manipulation">
       {bot.field}
       <div className="flex items-center gap-2" aria-label={`Шаг ${step + 1} из ${STEPS.length}`}>
         {STEPS.map((s, i) => (

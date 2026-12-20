@@ -6,7 +6,7 @@ import { StoreApiError, storeFetch } from "@/lib/store-api"
 
 /** Отклик на вакансию (ТЗ, п. 6.8): анкета и резюме уходят в Medusa, оттуда — в админку и владельцу в Telegram */
 export async function POST(req: NextRequest) {
-  const limited = rateLimit(req, "vacancy", 5, 3600)
+  const limited = rateLimit(req, "vacancy", 10, 3600)
   if (limited) return limited
   const body = (await req.json().catch(() => ({}))) as { vacancy?: string; answers?: Record<string, unknown>; resume?: { name?: string; data?: string } | null } & HumanFields
   if (looksLikeBot(body)) return NextResponse.json({ ok: true })
