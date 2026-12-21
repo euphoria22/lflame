@@ -80,3 +80,46 @@ export function buildReceipt(lines: ReceiptLine[], contact: { email?: string | n
     })),
   }
 }
+
+/** Позиция заказа для чека возврата: цена за штуку уже со скидкой. */
+export type RefundSource = { name: string; price: number; quantity: number; kind?: "commodity" | "service" }
+
+const cents = (rub: number) => Math.round(rub * 100)
+
+/**
+ * Позиции чека возврата на сумму amount (ТЗ, п. 4.1): Т-Касса принимает частичный возврат только с чеком,
+ * где позиции дают ровно эту сумму. Сначала — возвращённые товары (оформленный возврат, с доставкой и без),
+ * иначе — подходящий набор штук заказа. Не нашли — null: сотрудник оформит возврат товара или вернёт деньги в кабинете Т-Кассы.
+ */
+export function refundLines(amount: number, order: RefundSource[], returned: RefundSource[][]): RefundSource[] | null {
+  const want = cents(amount)
+  const total = (ls: RefundSource[]) => ls.reduce((s, l) => s + cents(l.price) * l.quantity, 0)
+  const delivery = order.filter((l) => l.kind === "service")
+  for (const r of returned) {
+    if (!r.length) continue
+    if (total(r) === want) return r
+    if (delivery.length && total(r) + total(delivery) === want) return [...r, ...delivery]
+  }
+  // Подбор по штукам: заказы в магазине небольшие, перебор ограничен 16 штуками
+  const units: RefundSource[] = order.flatMap((l) => Array.from({ length: l.quantity }, () => ({ ...l, quantity: 1 })))
+  if (units.length > 16) return null
+  for (let mask = 1; mask < 1 << units.length; mask++) {
+    let s = 0
+    for (let i = 0; i < units.length; i++) if (mask & (1 << i)) s += cents(units[i].price)
+    if (s !== want) continue
+    const picked = units.filter((_, i) => mask & (1 << i))
+    const merged: RefundSource[] = []
+    for (const u of picked) {
+      const same = merged.find((m) => m.name === u.name && m.price === u.price && m.kind === u.kind)
+      if (same) same.quantity++
+      else merged.push({ ...u })
+    }
+    return merged
+  }
+  return null
+}
+
+/** Чек возврата: те же правила, что у чека оплаты (без НДС, полная предоплата). */
+export function buildRefundReceipt(lines: RefundSource[], contact: { email?: string | null; phone?: string | null }, taxation: string) {
+  return buildReceipt(lines.map((l) => ({ name: l.name, price: l.price, quantity: l.quantity, kind: l.kind })), contact, taxation)
+}

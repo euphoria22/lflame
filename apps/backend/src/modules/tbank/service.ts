@@ -25,7 +25,7 @@ import type {
   WebhookActionResult,
 } from "@medusajs/framework/types"
 import { esc, sendTelegram } from "../../lib/notify/telegram"
-import { buildReceipt, kopecks, ReceiptLine, TbankConfig, tbankCall, tbankVerify } from "../../lib/payments/tbank-client"
+import { buildReceipt, buildRefundReceipt, kopecks, ReceiptLine, RefundSource, refundLines, TbankConfig, tbankCall, TbankError, tbankVerify } from "../../lib/payments/tbank-client"
 
 type Options = { terminalKey?: string; password?: string; apiUrl?: string; taxation?: string; notificationUrl?: string }
 
@@ -160,7 +160,7 @@ class TbankPaymentProviderService extends AbstractPaymentProvider<Options> {
   async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentOutput> {
     this.ensureConfigured()
     const amount = new BigNumber(input.amount).numeric
-    const d = (input.data ?? {}) as SessionInput & { PaymentId?: string }
+    const d = (input.data ?? {}) as SessionInput & { PaymentId?: string; Amount?: number }
     if (await this.paidWithoutOrder(d.session_id)) {
       this.logger.error(`Т-Касса: автоматический возврат платежа ${d.PaymentId} без заказа заблокирован — оплата прошла, заказ не создался`)
       await sendTelegram(
@@ -173,8 +173,61 @@ class TbankPaymentProviderService extends AbstractPaymentProvider<Options> {
       ).catch(() => null)
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Автоматический возврат оплаты без заказа отключён: магазин свяжется с покупателем")
     }
-    const r = await tbankCall(this.cfg, "Cancel", { PaymentId: String(d.PaymentId), Amount: kopecks(amount) })
-    return { data: { ...input.data, Status: r.Status } }
+    const prev = Number((d as { refunded?: number }).refunded ?? 0)
+    // Полный возврат Т-Касса оформляет по чеку оплаты сама; частичный — только с чеком возврата (ТЗ, п. 4.1)
+    const partial = !d.Amount || kopecks(amount) + kopecks(prev) < Number(d.Amount) || prev > 0
+    const receipt = this.cfg.taxation && partial ? await this.refundReceipt(d, amount) : undefined
+    try {
+      const r = await tbankCall(this.cfg, "Cancel", { PaymentId: String(d.PaymentId), Amount: kopecks(amount), ...(receipt ? { Receipt: receipt } : {}) })
+      return { data: { ...input.data, Status: r.Status, refunded: Math.round((prev + amount) * 100) / 100 } }
+    } catch (e) {
+      // Иначе админка показывает «An unknown error occurred» без причины
+      this.logger.error(`Т-Касса: возврат ${amount} ₽ по платежу ${d.PaymentId} не прошёл: ${(e as Error).message}`)
+      if (e instanceof TbankError) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Возврат не прошёл. ${e.message}`)
+      throw e
+    }
+  }
+
+  /** Чек частичного возврата: позиции заказа на сумму возврата (оформленный возврат товара или подходящие товары). */
+  private async refundReceipt(d: SessionInput, amount: number) {
+    const query = container.resolve(ContainerRegistrationKeys.QUERY)
+    const { data: sessions } = await query.graph({ entity: "payment_session", fields: ["payment_collection_id"], filters: { id: d.session_id } })
+    const pc = (sessions[0] as { payment_collection_id?: string } | undefined)?.payment_collection_id
+    const { data: links } = pc ? await query.graph({ entity: "order_payment_collection", fields: ["order_id"], filters: { payment_collection_id: pc } }) : { data: [] }
+    const orderId = (links[0] as { order_id?: string } | undefined)?.order_id
+    if (!orderId) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Частичный возврат: не найден заказ этой оплаты. Верните деньги в личном кабинете Т-Кассы.")
+    const { data: orders } = await query.graph({
+      entity: "order",
+      fields: ["items.id", "items.title", "items.product_title", "items.variant_title", "items.quantity", "items.total",
+        "shipping_methods.total", "returns.status", "returns.created_at", "returns.items.item_id", "returns.items.quantity", "returns.items.received_quantity"],
+      filters: { id: orderId },
+    })
+    type Item = { id: string; title?: string; product_title?: string; variant_title?: string; quantity: unknown; total: unknown }
+    type Ret = { status?: string; created_at?: string; items?: { item_id: string; quantity: unknown; received_quantity?: unknown }[] }
+    const o = orders[0] as { items?: Item[]; shipping_methods?: { total: unknown }[]; returns?: Ret[] } | undefined
+    const price = (i: Item) => Math.round((Number(i.total) / Number(i.quantity)) * 100) / 100
+    const name = (i: Item) => [i.product_title ?? i.title, i.variant_title].filter(Boolean).join(", ")
+    const items = (o?.items ?? []).filter((i) => Number(i.quantity) > 0)
+    const ship = (o?.shipping_methods ?? []).reduce((s, m) => s + Number(m.total ?? 0), 0)
+    const lines: RefundSource[] = [
+      ...items.map((i) => ({ name: name(i), price: price(i), quantity: Number(i.quantity) })),
+      ...(ship > 0 ? [{ name: "Доставка", price: Math.round(ship * 100) / 100, quantity: 1, kind: "service" as const }] : []),
+    ]
+    const returned = (o?.returns ?? [])
+      .filter((r) => r.status !== "canceled")
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+      .map((r) => (r.items ?? []).flatMap((ri) => {
+        const i = items.find((x) => x.id === ri.item_id)
+        const q = Number(ri.received_quantity) || Number(ri.quantity)
+        return i && q > 0 ? [{ name: name(i), price: price(i), quantity: q }] : []
+      }))
+    const picked = refundLines(amount, lines, returned)
+    if (!picked) {
+      throw new MedusaError(MedusaError.Types.NOT_ALLOWED,
+        `Для частичного возврата Т-Кассе нужен чек: сумма ${amount} ₽ не совпадает ни с товарами возврата, ни с ценами товаров заказа. ` +
+        `Укажите сумму возвращённых товаров (с доставкой или без) или верните деньги в личном кабинете Т-Кассы.`)
+    }
+    return buildRefundReceipt(picked, d, this.cfg.taxation!)
   }
 
   /**
