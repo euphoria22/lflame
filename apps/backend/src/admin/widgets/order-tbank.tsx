@@ -1,9 +1,9 @@
 import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import type { DetailWidgetProps, AdminOrder } from "@medusajs/framework/types"
-import { Badge, Button, Container, Heading, Text, toast } from "@medusajs/ui"
+import { Badge, Button, Container, Heading, Input, Text, toast } from "@medusajs/ui"
 import { useCallback, useEffect, useState } from "react"
 
-type P = { id: string; payment_id: string | null; amount: number; refunded: number; captured_at: string | null; status: string | null; error: string | null }
+type P = { id: string; payment_id: string | null; amount: number; refunded: number; captured_at: string | null; status: string | null; error: string | null; cabinet: { missing: number | null; sure: boolean } | null }
 
 const STATUS: Record<string, { label: string; color: "green" | "orange" | "red" | "grey" | "blue" }> = {
   CONFIRMED: { label: "Оплачен", color: "green" },
@@ -18,6 +18,38 @@ const STATUS: Record<string, { label: string; color: "green" | "orange" | "red" 
 }
 
 const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`
+
+/** Возврат сделали в кабинете Т-Кассы, а в заказе его нет: подтвердить сумму. Деньги второй раз не отправляются. */
+const CabinetRefund = ({ orderId, p }: { orderId: string; p: P }) => {
+  const [sum, setSum] = useState(p.cabinet?.missing ? String(p.cabinet.missing) : "")
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      const r = await fetch(`/admin/tbank/payments/${orderId}`, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payment_id: p.id, amount: Number(sum.replace(/\s/g, "").replace(",", ".")) }),
+      })
+      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message ?? `Ошибка ${r.status}`)
+      toast.success("Возврат отмечен в заказе")
+      // Суммы и платежи заказа рисует сама Medusa — перечитываем страницу
+      window.location.reload()
+    } catch (e) {
+      toast.error((e as Error).message)
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="bg-ui-bg-subtle flex flex-col gap-y-2 rounded-lg p-3">
+      <Text size="small" weight="plus">Возврат сделан в кабинете Т-Кассы, в заказе он не отмечен</Text>
+      <Text size="small" className="text-ui-fg-subtle">Сверьте сумму с кабинетом и подтвердите. Деньги второй раз не отправятся.</Text>
+      <div className="flex items-center gap-2">
+        <Input size="small" inputMode="decimal" placeholder="Сумма, ₽" value={sum} onChange={(e) => setSum(e.target.value)} />
+        <Button size="small" className="shrink-0" isLoading={busy} disabled={!sum.trim()} onClick={save}>Отметить возврат</Button>
+      </div>
+    </div>
+  )
+}
 
 /** Блок «Т-Касса» в заказе: номер платежа в Т-Кассе, статус, возвраты. */
 const OrderTbankWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
@@ -48,7 +80,8 @@ const OrderTbankWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
       setBusy(false)
     }
   }
-  useEffect(() => { load().catch(() => setRows([])) }, [load])
+  // Сразу — из базы, затем сверка с Т-Кассой: возврат из кабинета виден при открытии заказа
+  useEffect(() => { load().then((l) => (l.length ? load(true) : l)).catch(() => setRows((r) => r ?? [])) }, [load])
 
   if (!rows?.length) return null
 
@@ -67,6 +100,7 @@ const OrderTbankWidget = ({ data: order }: DetailWidgetProps<AdminOrder>) => {
               Сумма {rub(p.amount)}{p.refunded ? ` · возвращено ${rub(p.refunded)}` : ""}
             </Text>
             {p.error && <Text size="small" className="text-ui-fg-error">{p.error}</Text>}
+            {p.cabinet && <CabinetRefund key={String(p.cabinet.missing)} orderId={order.id} p={p} />}
             <Text size="small" className="text-ui-fg-subtle">Возврат: блок «Платежи» → ⋯ → «Возврат». Деньги вернутся на карту покупателя.</Text>
             <div className="flex items-center gap-2">
               <Button size="small" variant="secondary" isLoading={busy} onClick={check}>Проверить в Т-Кассе</Button>

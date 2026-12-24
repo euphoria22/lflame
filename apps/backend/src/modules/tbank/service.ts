@@ -25,7 +25,7 @@ import type {
   WebhookActionResult,
 } from "@medusajs/framework/types"
 import { esc, sendTelegram } from "../../lib/notify/telegram"
-import { buildReceipt, buildRefundReceipt, kopecks, ReceiptLine, RefundSource, refundLines, TbankConfig, tbankCall, TbankError, tbankVerify } from "../../lib/payments/tbank-client"
+import { buildReceipt, buildRefundReceipt, CABINET_KEY, kopecks, ReceiptLine, RefundSource, refundLines, TbankConfig, tbankCall, TbankError, tbankVerify } from "../../lib/payments/tbank-client"
 
 type Options = { terminalKey?: string; password?: string; apiUrl?: string; taxation?: string; notificationUrl?: string }
 
@@ -174,6 +174,10 @@ class TbankPaymentProviderService extends AbstractPaymentProvider<Options> {
       throw new MedusaError(MedusaError.Types.NOT_ALLOWED, "Автоматический возврат оплаты без заказа отключён: магазин свяжется с покупателем")
     }
     const prev = Number((d as { refunded?: number }).refunded ?? 0)
+    // Деньги уже вернули в кабинете Т-Кассы — только отметка в заказе (lib/payments/cabinet-refund.ts)
+    if (input.context?.idempotency_key?.startsWith(CABINET_KEY)) {
+      return { data: { ...input.data, refunded: Math.round((prev + amount) * 100) / 100 } }
+    }
     // Полный возврат Т-Касса оформляет по чеку оплаты сама; частичный — только с чеком возврата (ТЗ, п. 4.1)
     const partial = !d.Amount || kopecks(amount) + kopecks(prev) < Number(d.Amount) || prev > 0
     const receipt = this.cfg.taxation && partial ? await this.refundReceipt(d, amount) : undefined

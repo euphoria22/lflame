@@ -55,6 +55,9 @@ export function tbankVerify(payload: Record<string, unknown>, password: string):
 /** Рубли -> копейки. */
 export const kopecks = (rub: number) => Math.round(rub * 100)
 
+/** Префикс ключа возврата: провайдер видит его и не обращается в Т-Кассу — деньги уже вернули. */
+export const CABINET_KEY = "tkassa-cabinet:"
+
 export type ReceiptLine = { name: string; price: number; quantity: number; kind?: "commodity" | "service"; id?: string }
 
 /**
