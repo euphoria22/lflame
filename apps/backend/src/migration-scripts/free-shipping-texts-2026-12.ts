@@ -8,7 +8,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
  */
 const SP = "[ \u00a0\u202f]"
 const fix = (col: string) =>
-  `regexp_replace(regexp_replace(${col}, '(бесплатн[а-яё]*[^.\\\\]{0,60}от${SP})12(${SP})000', '\\120\\2000', 'gi'), '(от${SP})12(${SP})000(${SP}₽${SP}*[—–-]?${SP}*бесплатн)', '\\120\\2000\\3', 'gi')`
+  `regexp_replace(regexp_replace(${col}, '(бесплатн[а-яё]*[^.\\\\]{0,60}от${SP})12(${SP})000', '\\120\\2000', 'gi'), '(от${SP})12(${SP})000(${SP}₽${SP}*[—–-]{0,1}${SP}*бесплатн)', '\\120\\2000\\3', 'gi')`
 
 export default async function freeShippingTexts({ container }: { container: MedusaContainer }) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
