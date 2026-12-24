@@ -42,20 +42,22 @@ export type PageMetaInput = {
   type?: "website" | "article"
   /** false — без « | Laflamme» на конце (длинные названия товаров) */
   suffix?: boolean
+  /** Title уже готов целиком: без обрезки и суффикса (товары, ТЗ, п. 7.5) */
+  exact?: boolean
 }
 
 /**
  * Метаданные страницы. Пагинация: canonical на саму страницу, «— страница N» в title (п. 7.4).
  * Пока INDEXING не включён (staging), всё закрыто от индексации (п. 7.8).
  */
-export function pageMeta({ title, description, path, page = 1, index = true, image, type = "website", suffix = true }: PageMetaInput): Metadata {
+export function pageMeta({ title, description, path, page = 1, index = true, image, type = "website", suffix = true, exact = false }: PageMetaInput): Metadata {
   // «Название | Laflamme»: обрезается само название, суффикс остаётся (title ≤ 70)
   const cores = (Array.isArray(title) ? title : [title])
     .map((t) => (t.endsWith(TITLE_SUFFIX) ? t.slice(0, -TITLE_SUFFIX.length) : t))
     .map((t) => (page > 1 ? `${t} — страница ${page}` : t))
   const core = cores.find((t) => t.length <= 70) ?? cores[cores.length - 1]
   // Длинное название — без « | Laflamme»: место нужнее для модели и цвета (бренд магазина поисковики показывают рядом)
-  const fullTitle = suffix && core.length <= 70 - TITLE_SUFFIX.length ? `${core}${TITLE_SUFFIX}` : clipTitle(core, 70)
+  const fullTitle = exact ? [title].flat()[0] : suffix && core.length <= 70 - TITLE_SUFFIX.length ? `${core}${TITLE_SUFFIX}` : clipTitle(core, 70)
   const canonical = `${SITE_URL}${path === "/" ? "" : path}${page > 1 ? `?page=${page}` : ""}` || SITE_URL
   const desc = clip(page > 1 ? `Страница ${page}. ${description}` : description, 160)
   const allowIndex = INDEXING_ENABLED && index

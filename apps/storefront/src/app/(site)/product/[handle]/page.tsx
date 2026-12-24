@@ -14,8 +14,9 @@ import { sizeChartFor } from "@/lib/blog"
 import { getCatalog, getProduct, getShopOptions, getTaxonomy, type ShopOptions } from "@/lib/catalog"
 import { goneProductTarget } from "@/lib/old-site"
 import { getReviews, type Reviews } from "@/lib/reviews"
-import { formatPrice } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
+import { productDescription, productTitle } from "@/lib/product-meta"
+import { isComposition, SPEC_LINE, specLines, specRows } from "@/lib/product-specs"
 import { listingHref } from "@/lib/listing-href"
 import { GenderSlug, genderInfo, routes } from "@/lib/routes"
 import { clip, pageMeta } from "@/lib/seo"
@@ -47,17 +48,14 @@ const genderOf = (p: CatalogItem): GenderSlug => (p.gender === "women" ? "women"
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const product = await getProduct((await params).handle)
   if (!product || product.discontinued) return {}
-  const color = product.color_name ? ` ${product.color_name.toLowerCase()}` : ""
-  // Свой заголовок из админки (массовое редактирование, ТЗ, п. 9.7) — как есть, суффикс магазина — если влезает
+  // ТЗ, п. 7.5: свой заголовок и описание из админки (п. 9.7) главнее; пусто — правило из product-meta.ts
   const own = product.seo_title?.trim()
   return pageMeta({
-    // ТЗ, п. 7.5: «{Бренд} {Название} — купить за {цена} ₽ | Laflamme» (суффикс добавляет pageMeta)
-    // Длинное название — без «купить за …», чтобы цена не обрезалась посередине
-    title: own || (`${product.title} — купить за ${formatPrice(product.price)}`.length <= 70 - TITLE_SUFFIX.length ? `${product.title} — купить за ${formatPrice(product.price)}` : product.title),
-    description: product.seo_description?.trim() || `${product.title}${color} — оригинал по цене ${formatPrice(product.price)}${product.compare_at ? ` вместо ${formatPrice(product.compare_at)}` : ""}. Доставка по России, оплата частями, обмен и возврат в ${SITE_NAME}.`,
+    title: own ? (own.endsWith(TITLE_SUFFIX) || own.length > 70 - TITLE_SUFFIX.length ? own : `${own}${TITLE_SUFFIX}`) : productTitle(product),
+    // Название модели не обрезается: 70 знаков для товара — рекомендация
+    exact: true,
+    description: product.seo_description?.trim() || productDescription(product),
     path: routes.product(product.handle),
-    // Длинное название (с цветом на конце) важнее имени магазина: не обрезаем его ради суффикса
-    suffix: (own || product.title).length <= 70 - TITLE_SUFFIX.length,
     image: product.images[0] ?? product.thumbnail,
     index: product.status === "published",
   })
@@ -229,22 +227,6 @@ function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews, sh
       },
     },
   }
-}
-
-const specLines = (specs: string | null | undefined) => (specs ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean)
-const SPEC_LINE = /^([^:]{1,40}):\s*(.+)$/
-const isComposition = (l: string) => /\d\s*%/.test(l)
-
-/**
- * «Состав: 100% хлопок» → ключ и значение; строка без подписи с процентами — «Состав».
- * Остальные строки без подписи — это текст о товаре (на старом сайте он бывал внутри характеристик), он идёт в «Описание».
- */
-function specRows(specs: string | null | undefined): { key: string; value: string }[] {
-  return specLines(specs).flatMap((l) => {
-    const m = SPEC_LINE.exec(l)
-    if (m) return [{ key: m[1].trim(), value: m[2].trim() }]
-    return isComposition(l) ? [{ key: "Состав", value: l }] : []
-  })
 }
 
 /** Абзацы «Описания»: описание товара плюс текст из характеристик без подписи (если его ещё нет в описании). */
