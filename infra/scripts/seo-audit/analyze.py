@@ -1,6 +1,7 @@
 import json,gzip,re,collections as C,html
 from lxml import html as L
-B="https://laflamme.ru"
+from web import SITE as B
+from ld import flatten, product
 S=json.load(open("crawl.json")); R={}
 def typ(u):
     p=u[len(B):]
@@ -8,7 +9,7 @@ def typ(u):
         if p.startswith(k): return k
     return "other"
 for u,v in S.items():
-    r=dict(u=u,c=v["c"],t=v["t"],rd=v["rd"],len=v["len"],src=v["src"],typ=typ(u),nl=len(set(v["links"])))
+    r=dict(u=u,c=v["c"],t=v["t"],rd=v["rd"],nloc=v.get("nloc",int(bool(v["rd"]))),page=int((re.search(r"\?page=(\d+)$",u) or [0,1])[1]),len=v["len"],src=v["src"],typ=typ(u),nl=len(set(v["links"])))
     if v["c"]==200:
         raw=gzip.open(f"html/{v['h']}.gz").read().decode("utf8","ignore")
         d=L.fromstring(raw.encode(),parser=L.HTMLParser(encoding="utf8"))
@@ -18,12 +19,11 @@ for u,v in S.items():
         r["og"]=g('//meta[@property="og:image"]/@content')
         r["h1"]=[" ".join(h.text_content().split()) for h in d.xpath("//h1")]
         ims=d.xpath("//img"); r["img"]=len(ims); r["noalt"]=sum(1 for i in ims if i.get("alt") is None); r["emptyalt"]=sum(1 for i in ims if i.get("alt")=="")
-        ld=[]
-        for j in d.xpath('//script[@type="application/ld+json"]/text()'):
-            try: j=json.loads(j); ld+= j if isinstance(j,list) else [j]
-            except Exception: ld.append({"@type":"BAD"})
-        r["ld"]=[x.get("@type") for x in ld]; r["prod"]=next((x for x in ld if x.get("@type")=="Product"),None)
-        r["n_items"]=next((x.get("numberOfItems") for x in ld if x.get("@type")=="ItemList"),None)
+        ld=flatten(d.xpath('//script[@type="application/ld+json"]/text()'))
+        r["ld"]=[x.get("@type") for x in ld]; r["prod"]=product(ld)
+        lst=next((x for x in ld if x.get("@type")=="ItemList"),None)
+        r["n_items"]=lst and lst.get("numberOfItems"); r["items"]=[e.get("url") for e in lst.get("itemListElement",[])] if lst else []
+        st=next((x for x in ld if x.get("@type")=="ClothingStore"),None); r["store"]=st and {"geo":"geo" in st,"shipping":"hasShippingService" in st}
         for e in d.xpath("//script|//style|//header|//footer|//nav|//template|//noscript"): 
             if e.getparent() is not None: e.drop_tree()
         r["words"]=len(re.findall(r"[А-Яа-яA-Za-zёЁ]{2,}",d.text_content()))

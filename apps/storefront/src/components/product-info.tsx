@@ -29,14 +29,16 @@ const ReturnIcon = ({ className }: { className?: string }) => (
  * Без лишнего текста: цвет — в «Характеристиках», условия — тремя короткими ссылками,
  * вопрос в мессенджер — одной строкой.
  */
-export function ProductInfo({ product, twin = null, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; twin?: { handle: string; price: number; outlet: boolean } | null; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: { label: string; title: string } | null }) {
+export function ProductInfo({ product, brandEmpty = false, twin = null, sizeChart, rating = null, fitHint = null }: { product: CatalogProduct; /** Товаров бренда в наличии нет — без ссылки на пустую страницу */ brandEmpty?: boolean; twin?: { handle: string; price: number; outlet: boolean } | null; sizeChart: SizeChart | null; rating?: { average: number; count: number } | null; fitHint?: { label: string; title: string } | null }) {
   const ask = `${SUPPORT.telegram}?text=${encodeURIComponent(`Здравствуйте! Вопрос по товару «${product.title}»: ${SITE_URL}${routes.product(product.handle)}`)}`
   // Стеклянные плитки — как шапка и плашки на фото: на белом фоне видны по мягкой тени и кромке
   const cond = "glass flex min-w-0 flex-col items-start gap-1.5 break-words rounded-2xl px-2.5 py-3 text-[12px] leading-tight transition-transform duration-300 hover:-translate-y-0.5"
   return (
     <>
       {product.brand && (
-        <Link href={routes.brand(product.brand.handle)} className="eyebrow hover:opacity-60">{product.brand.name}</Link>
+        brandEmpty
+          ? <span className="eyebrow">{product.brand.name}</span>
+          : <Link href={routes.brand(product.brand.handle)} className="eyebrow hover:opacity-60">{product.brand.name}</Link>
       )}
       <div className="mt-2 flex items-start justify-between gap-4">
         <h1 className="text-[20px] font-normal leading-snug tracking-tight md:text-[26px]">{product.title}</h1>

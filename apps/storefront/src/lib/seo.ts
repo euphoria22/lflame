@@ -31,7 +31,8 @@ export function clipTitle(text: string, max: number): string {
 }
 
 export type PageMetaInput = {
-  title: string
+  /** Несколько вариантов — от полного к короткому: берётся первый, который помещается в 70 знаков целиком */
+  title: string | string[]
   description: string
   /** Путь без параметров: canonical (ТЗ, п. 7.3) */
   path: string
@@ -49,8 +50,10 @@ export type PageMetaInput = {
  */
 export function pageMeta({ title, description, path, page = 1, index = true, image, type = "website", suffix = true }: PageMetaInput): Metadata {
   // «Название | Laflamme»: обрезается само название, суффикс остаётся (title ≤ 70)
-  const core0 = title.endsWith(TITLE_SUFFIX) ? title.slice(0, -TITLE_SUFFIX.length) : title
-  const core = page > 1 ? `${core0} — страница ${page}` : core0
+  const cores = (Array.isArray(title) ? title : [title])
+    .map((t) => (t.endsWith(TITLE_SUFFIX) ? t.slice(0, -TITLE_SUFFIX.length) : t))
+    .map((t) => (page > 1 ? `${t} — страница ${page}` : t))
+  const core = cores.find((t) => t.length <= 70) ?? cores[cores.length - 1]
   // Длинное название — без « | Laflamme»: место нужнее для модели и цвета (бренд магазина поисковики показывают рядом)
   const fullTitle = suffix && core.length <= 70 - TITLE_SUFFIX.length ? `${core}${TITLE_SUFFIX}` : clipTitle(core, 70)
   const canonical = `${SITE_URL}${path === "/" ? "" : path}${page > 1 ? `?page=${page}` : ""}` || SITE_URL

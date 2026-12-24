@@ -11,13 +11,15 @@ import { fitHint, ProductReviews } from "@/components/product-reviews"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
 import { sizeChartFor } from "@/lib/blog"
-import { getCatalog, getProduct, getTaxonomy } from "@/lib/catalog"
+import { getCatalog, getProduct, getShopOptions, getTaxonomy, type ShopOptions } from "@/lib/catalog"
 import { goneProductTarget } from "@/lib/old-site"
 import { getReviews, type Reviews } from "@/lib/reviews"
 import { formatPrice } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
+import { listingHref } from "@/lib/listing-href"
 import { GenderSlug, genderInfo, routes } from "@/lib/routes"
 import { clip, pageMeta } from "@/lib/seo"
+import { offerShipping } from "@/lib/shipping-ld"
 import { SITE_NAME, SITE_URL, TITLE_SUFFIX } from "@/lib/site"
 import type { CatalogItem, CatalogProduct } from "@/lib/types"
 
@@ -75,14 +77,12 @@ export default async function ProductPage({ params }: Props) {
   const g = genderOf(product)
   // Снят с продажи навсегда: 301 на «категория + бренд», иначе на категорию (ТЗ, п. 7.6)
   if (product.discontinued) {
-    if (product.category && product.brand) permanentRedirect(routes.categoryBrand(g, product.category.handle, product.brand.handle))
-    if (product.category) permanentRedirect(routes.category(g, product.category.handle))
-    permanentRedirect(routes.gender(g))
+    permanentRedirect(listingHref(await getCatalog(), g, { category: product.category?.handle, brand: product.brand?.handle }))
   }
   // Таблица размеров под этот товар: мужская / женская, одежда / джинсы / обувь…
   const sizeChart = await sizeChartFor({ gender: product.gender, category: product.category?.handle ?? null, brand: product.brand?.name ?? null })
 
-  const [items, reviews] = await Promise.all([getCatalog(), getReviews(product.id)])
+  const [items, reviews, shop] = await Promise.all([getCatalog(), getReviews(product.id), getShopOptions()])
   const pool = scopeItems(items, {}).filter((i) => i.handle !== product.handle)
   const sameBrand = product.brand ? pool.filter((i) => i.brand?.handle === product.brand!.handle) : []
   const similar = pool
@@ -90,11 +90,17 @@ export default async function ProductPage({ params }: Props) {
     .sort((a, b) => Math.abs(a.price - product.price) - Math.abs(b.price - product.price))
   const inStock = product.variants.some((v) => v.available > 0)
   const gInfo = genderInfo(g)!
+  // Ссылки — только туда, где есть товары: у распроданной вещи её бренд в разделе мог кончиться совсем
+  const scope = { category: product.category?.handle, brand: product.brand?.handle }
+  const categoryHref = product.category ? listingHref(items, g, { category: scope.category }) : null
+  const brandHref = product.category && product.brand && sameBrand.some((i) => i.category?.handle === scope.category && (i.gender === g || i.gender === "unisex"))
+    ? routes.categoryBrand(g, product.category.handle, product.brand.handle)
+    : null
 
   const crumbs = [
     { name: gInfo.name, href: routes.gender(g) },
-    ...(product.category ? [{ name: product.category.name, href: routes.category(g, product.category.handle) }] : []),
-    ...(product.category && product.brand ? [{ name: product.brand.name, href: routes.categoryBrand(g, product.category.handle, product.brand.handle) }] : []),
+    ...(product.category && categoryHref !== routes.gender(g) ? [{ name: product.category.name, href: categoryHref! }] : []),
+    ...(product.brand && brandHref ? [{ name: product.brand.name, href: brandHref }] : []),
     { name: product.title, href: routes.product(product.handle) },
   ]
 
@@ -113,7 +119,7 @@ export default async function ProductPage({ params }: Props) {
         {/* Информация: на десктопе закреплена при прокрутке */}
         <div className="md:order-1">
           <div className="px-4 py-6 md:sticky md:top-[84px] md:px-8 md:py-10 md:has-[#reviews[open]]:static">
-            <ProductInfo product={product} twin={twinOf(product, items)} sizeChart={sizeChart} rating={reviews.summary} fitHint={fitHint(reviews.summary)} />
+            <ProductInfo product={product} brandEmpty={!sameBrand.length && !product.in_stock} twin={twinOf(product, items)} sizeChart={sizeChart} rating={reviews.summary} fitHint={fitHint(reviews.summary)} />
 
             <div className="mt-8 divide-y divide-line border-y border-line">
               <Accordion title="Описание" open>
@@ -141,13 +147,13 @@ export default async function ProductPage({ params }: Props) {
 
       {product.brand && (
         <ProductRail title={`Ещё ${product.brand.name}`} items={sameBrand}
-          href={product.category ? routes.categoryBrand(g, product.category.handle, product.brand.handle) : routes.brand(product.brand.handle)} />
+          href={brandHref ?? routes.brand(product.brand.handle)} />
       )}
       <ProductRail title="Похожие товары" items={similar}
-        href={product.category ? routes.category(g, product.category.handle) : undefined} />
+        href={categoryHref ?? undefined} />
       <RecentlyViewed current={toItem(product)} />
 
-      <JsonLd data={productJsonLd(product, inStock, reviews)} />
+      <JsonLd data={productJsonLd(product, inStock, reviews, shop)} />
     </>
   )
 }
@@ -174,7 +180,7 @@ function toItem(p: CatalogProduct): CatalogItem {
 }
 
 /** Product + AggregateOffer (ТЗ, п. 7.7). Цена — обычная, без персональных скидок. */
-function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews) {
+function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews, shop: ShopOptions) {
   const url = `${SITE_URL}${routes.product(p.handle)}`
   const prices = p.variants.map((v) => v.price).filter((x) => x > 0)
   return {
@@ -211,6 +217,7 @@ function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews) {
       itemCondition: "https://schema.org/NewCondition",
       url,
       seller: { "@type": "Organization", name: SITE_NAME },
+      shippingDetails: offerShipping(Math.min(...prices), shop),
       // Условия возврата со страницы «Обмен и возврат»: 7 дней, отправка за счёт покупателя
       hasMerchantReturnPolicy: {
         "@type": "MerchantReturnPolicy",

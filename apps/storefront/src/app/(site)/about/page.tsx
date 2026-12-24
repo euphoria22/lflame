@@ -13,7 +13,7 @@ import { plural } from "@/lib/format"
 import { scopeItems } from "@/lib/listing"
 import { routes } from "@/lib/routes"
 import { pageMeta } from "@/lib/seo"
-import { SITE_NAME, SITE_URL, SOCIAL } from "@/lib/site"
+import { SITE_NAME, SITE_URL, SOCIAL, STORE_GEO } from "@/lib/site"
 
 export const metadata: Metadata = pageMeta({
   title: "О магазине оригинальной брендовой одежды в Омске",
@@ -25,7 +25,7 @@ const ADDRESS = "Омск, ул. Партизанская, 5а/8"
 const HOURS = "Ежедневно с 12:00 до 21:00"
 const MAP = "https://yandex.ru/maps/?text=" + encodeURIComponent("Омск, Партизанская улица, 5А/8")
 // Магазин на карте (Партизанская, 5а/8)
-const STORE = { lat: 54.98475, lon: 73.363576 }
+const STORE = STORE_GEO
 
 /** История по умолчанию — пока в CMS («Страница „О магазине“») не заполнена своя */
 const HISTORY: AboutStep[] = [
@@ -250,6 +250,8 @@ export default async function AboutPage() {
       <JsonLd data={{
         "@context": "https://schema.org",
         "@type": "ClothingStore",
+        // Тот же магазин, что в общей разметке (layout.tsx): сведения дополняют друг друга
+        "@id": `${SITE_URL}/#store`,
         name: SITE_NAME,
         url: SITE_URL,
         foundingDate: "2017",

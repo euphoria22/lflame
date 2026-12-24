@@ -9,6 +9,10 @@ export const GENDERS: { slug: GenderSlug; name: string; adjective: string; forWh
   { slug: "women", name: "Женское", adjective: "женские", forWhom: "для женщин" },
 ]
 
+/** «мужские брюки», но «мужская обувь»: разделы в единственном числе женского рода */
+const FEMININE = new Set(["obuv"])
+export const genderAdjective = (g: { adjective: string }, category: string) => (FEMININE.has(category) ? g.adjective.replace(/ие$/, "ая") : g.adjective)
+
 export const genderInfo = (slug: string) => GENDERS.find((g) => g.slug === slug)
 
 export const routes = {

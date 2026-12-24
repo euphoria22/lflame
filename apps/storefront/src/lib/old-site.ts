@@ -1,4 +1,5 @@
 import type { CatalogItem, Taxonomy } from "./types"
+import { listingHref } from "./listing-href"
 import { routes, type GenderSlug } from "./routes"
 
 /**
@@ -18,7 +19,7 @@ export function oldSiteTarget(path: string, items: CatalogItem[], taxonomy: Taxo
   const parts = path.replace(/^\/+|\/+$/g, "").split("/").slice(1) // без «catalog»
   const cats = new Set(taxonomy.categories.map((c) => c.handle))
   // Только бренды, товары которых сейчас есть на сайте: пустая страница бренда хуже общего списка
-  const present = new Set(items.map((i) => i.brand?.handle).filter(Boolean))
+  const present = new Set(items.filter((i) => i.in_stock).map((i) => i.brand?.handle).filter(Boolean))
   const brands = taxonomy.brands.map((b) => b.handle).filter((h) => present.has(h))
   // Фильтр «для кого» старого сайта: /catalog/filter/dlya_kogo-is-zhenskoe-…/apply — женский раздел
   const g: GenderSlug = /zhensk/.test(path) && !/muzhsk/.test(path) ? "women" : "men"
@@ -46,11 +47,10 @@ export function oldSiteTarget(path: string, items: CatalogItem[], taxonomy: Taxo
     // Бренд из адреса — самый длинный совпавший, чтобы «calvin-klein-jeans» не стал «calvin-klein»
     const slug = `-${parts[2].replace(/_/g, "-")}-`
     const brand = brands.filter((b) => slug.includes(`-${b}-`) || slugKey(slug).includes(slugKey(b))).sort((a, b) => b.length - a.length)[0]
-    if (category && brand) return routes.categoryBrand(g, category, brand)
-    if (category) return routes.category(g, category)
+    if (category) return listingHref(items, g, { category, brand })
     return brand ? routes.brand(brand) : routes.gender(g)
   }
-  return category ? routes.category(g, category) : routes.gender(g)
+  return category ? listingHref(items, g, { category }) : routes.gender(g)
 }
 
 /**
@@ -59,9 +59,11 @@ export function oldSiteTarget(path: string, items: CatalogItem[], taxonomy: Taxo
  * где сейчас есть товары того же типа и бренда; иначе категория по типу; иначе страница бренда.
  * null — в адресе нет ни бренда, ни известного типа: настоящий 404.
  */
-export function goneProductTarget(handle: string, items: CatalogItem[], taxonomy: Taxonomy): string | null {
+export function goneProductTarget(handle: string, all: CatalogItem[], taxonomy: Taxonomy): string | null {
   const h = handle.toLowerCase().replace(/[^a-z0-9-]/g, "")
   if (!h) return null
+  // Только товары в наличии: редирект на пустую страницу бесполезен и дал бы второй переход
+  const items = all.filter((i) => i.in_stock)
   const present = new Set(items.map((i) => i.brand?.handle).filter(Boolean))
   const brand = taxonomy.brands.map((b) => b.handle).filter((b) => present.has(b) && `-${h}-`.includes(`-${b}-`))
     .sort((a, b) => b.length - a.length)[0]

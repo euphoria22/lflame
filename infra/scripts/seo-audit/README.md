@@ -1,9 +1,14 @@
 # SEO-аудит снаружи
 
-Обходит живой сайт как поисковик (5 запросов одновременно, ~10 минут). Запускать в отдельной пустой папке, результаты не коммитить.
+Обходит сайт как поисковик, вместе со страницами списков `?page=N`. Запускать в отдельной пустой папке, результаты не коммитить.
+Нужны Python с `lxml`, `curl`; ниже `A` — путь к этой папке.
 
-1. Скачать `pages.xml`, `landings.xml`, `blog.xml`, `products-1.xml` из `https://laflamme.ru/sitemaps/`; для `duplicates.py` ещё `/feed/google.xml` как `feed-google.xml`.
-2. `python3 crawl.py 6000` → `python3 analyze.py` → `python3 report.py`; затем `products.py` и `duplicates.py`.
-3. Скорость на телефоне: `node perf.js <адрес> …`
+1. `python3 $A/crawl.py` — карту сайта скачивает сам, 5 запросов одновременно, ~10 минут.
+2. `python3 $A/analyze.py`, затем `report.py` (сводка), `products.py` (карточки), `duplicates.py` (страницы с одинаковым набором товаров).
+3. `python3 $A/check.py [адрес]` — коды и сырые заголовки: один `Location` при первом (MISS) и повторном (HIT) заходе, код после перехода, пагинация, www. ~1 минута, код выхода 1 — есть ошибки.
+4. Скорость на телефоне: `node $A/perf.js <адрес> …`
+
+Локальная сборка вместо живого сайта: `FETCH=http://localhost:8000` для `crawl.py`, адрес параметром — для `check.py`.
+`ld.py` читает разметку и `Product + AggregateOffer`, и `ProductGroup` с `Product` и `Offer` на каждый размер; самопроверка — `python3 ld.py`.
 
 Показатели «до» — `docs/seo-plan.md`.

@@ -70,7 +70,7 @@ export default buildConfig({
       await payload.updateGlobal({
         slug: "announcement",
         data: { enabled: true, theme: "dark", items: [
-          { text: "Бесплатная доставка от 12 000 ₽", link: "/delivery", linkLabel: "Подробнее" },
+          { text: "Бесплатная доставка от 20 000 ₽", link: "/delivery", linkLabel: "Подробнее" },
           { text: "Скидка до 15% в Laflamme Club", link: "/loyalty", linkLabel: "Как получить" },
         ] },
       }).catch(() => null)

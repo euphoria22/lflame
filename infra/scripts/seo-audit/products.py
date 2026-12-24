@@ -26,9 +26,9 @@ sameModel=0
 for n in g.values():
     k={" ".join(x.split()[:-2]) for x in n}; sameModel+= len(n) if len(k)<=2 else 0
 print("dup products",sum(map(len,g.values())),"~colour variants",sameModel)
-pr=[(u.split("/")[-1],v["offers"].get("availabilityStarts"),v["pre"]) for u,v in O.items() if "PreOrder" in v["offers"]["availability"]]
+pr=[(u.split("/")[-1],v["offers"].get("availabilityStarts"),v["pre"]) for u,v in O.items() if v["offers"]["availability"]=="PreOrder"]
 print("pre",len(pr),C.Counter(p[1] for p in pr)); print(pr[:3])
-print("size-level preorder pages",E(lambda v:v["pre"] and "PreOrder" not in v["offers"]["availability"]))
+print("size-level preorder pages",E(lambda v:v["pre"] and v["offers"]["availability"]!="PreOrder"))
 print("price differs by size",E(lambda v:v["offers"]["lowPrice"]!=v["offers"]["highPrice"]))
 print("name lens >50",E(lambda v:len(v["name"])>50),">70",E(lambda v:len(v["name"])>70),max(len(v["name"]) for v in O.values()))
 for t in ("quater","greeen","beenie","sweatshit","t-shrit","jaket","hooide","pertext","jogers"): print(t,E(lambda v:t in v["name"].lower()),end="; ")

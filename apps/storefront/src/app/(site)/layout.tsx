@@ -10,7 +10,9 @@ import { Footer } from "@/components/footer"
 import { Header } from "@/components/header"
 import { JsonLd } from "@/components/json-ld"
 import { safeAnnouncement } from "@/lib/blog"
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, SOCIAL } from "@/lib/site"
+import { getShopOptions } from "@/lib/catalog"
+import { storeShipping } from "@/lib/shipping-ld"
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, SOCIAL, STORE_GEO } from "@/lib/site"
 import { CookieConsent } from "@/components/cookie-consent"
 import { SiteStats } from "@/components/site-stats"
 import "./globals.css"
@@ -48,7 +50,7 @@ export const viewport: Viewport = {
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   // Полоска с акциями: её высота сдвигает шапку и начало страницы (переменная --bar)
-  const bar = await safeAnnouncement()
+  const [bar, shop] = await Promise.all([safeAnnouncement(), getShopOptions()])
   return (
     <html lang="ru" data-scroll-behavior="smooth" className={`${onest.variable} ${martian.variable} antialiased`} style={{ "--bar": bar ? "34px" : "0px" } as React.CSSProperties}>
       <body className="flex min-h-screen flex-col">
@@ -79,6 +81,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             email: "admin@laflamme.ru",
             priceRange: "₽₽₽",
             address: { "@type": "PostalAddress", addressCountry: "RU", addressRegion: "Омская область", addressLocality: "Омск", streetAddress: "ул. Партизанская, 5а/8" },
+            geo: { "@type": "GeoCoordinates", latitude: STORE_GEO.lat, longitude: STORE_GEO.lon },
+            ...storeShipping(shop),
             openingHoursSpecification: [{ "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], opens: "12:00", closes: "21:00" }],
             sameAs: SOCIAL.map((s) => s.url),
           },

@@ -44,6 +44,9 @@ async function store<T>(path: string): Promise<T> {
   return res.json() as Promise<T>
 }
 
+/** «Худи и Свитшоты» из МойСклад → «Худи и свитшоты»: заглавная только первая */
+const sentence = <T extends { name: string } | null>(c: T): T => (c ? { ...c, name: c.name.charAt(0).toUpperCase() + c.name.slice(1).toLowerCase() } : c)
+
 export class NotFoundError extends Error {}
 
 /**
@@ -61,6 +64,7 @@ export async function getCatalog(): Promise<CatalogItem[]> {
   // Стартовый ассортимент (первая загрузка из МойСклад) новинкой сам по себе не считается.
   const withNew = items.map((i) => ({
     ...i,
+    category: sentence(i.category),
     is_new: Boolean(i.new_manual) || (!i.initial_import && now - new Date(i.created_at).getTime() < NEW_DAYS * 86400 * 1000),
   }))
   return withNew
@@ -85,7 +89,8 @@ export async function getTaxonomy(): Promise<Taxonomy> {
   "use cache"
   cacheTag("catalog")
   cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
-  return store<Taxonomy>("/store/catalog/taxonomy")
+  const t = await store<Taxonomy>("/store/catalog/taxonomy")
+  return { ...t, categories: t.categories.map(sentence) }
 }
 
 /** Карточка товара; null — товара нет (404). */
@@ -95,7 +100,7 @@ export async function getProduct(handle: string): Promise<CatalogProduct | null>
   cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   try {
     const { product } = await store<{ product: CatalogProduct }>(`/store/catalog/products/${encodeURIComponent(handle)}`)
-    return product
+    return { ...product, category: sentence(product.category) }
   } catch (e) {
     if (e instanceof NotFoundError) return null
     throw e
@@ -103,7 +108,7 @@ export async function getProduct(handle: string): Promise<CatalogProduct | null>
 }
 
 /** Настройки магазина для витрины: Сплит (бейджи), логотипы оплаты в подвале. Кэш 10 минут; сброс — тег settings. */
-export type ShopOptions = { split_payment: boolean; split_merchant_id: string | null; payment_logos: { name: string; logo: string | null }[]; affiliate: boolean; gift_cards: boolean; features: SiteFeatures }
+export type ShopOptions = { split_payment: boolean; split_merchant_id: string | null; payment_logos: { name: string; logo: string | null }[]; affiliate: boolean; gift_cards: boolean; features: SiteFeatures; free_shipping_from: number; free_shipping_methods: string[] }
 /** Разделы сайта, включаемые в админке («Настройки сайта»). По умолчанию — всё включено */
 export type SiteFeatures = { blog: boolean; outlet: boolean; vk_reviews: boolean; b2b_apply: boolean }
 const ALL_ON: SiteFeatures = { blog: true, outlet: true, vk_reviews: true, b2b_apply: true }
@@ -113,9 +118,9 @@ export async function getShopOptions(): Promise<ShopOptions> {
   cacheLife({ stale: 300, revalidate: DAY, expire: WEEK })
   try {
     const o = await store<Partial<ShopOptions>>("/store/checkout/options")
-    return { split_payment: Boolean(o.split_payment), split_merchant_id: o.split_merchant_id ?? null, payment_logos: o.payment_logos ?? [], affiliate: Boolean(o.affiliate), gift_cards: o.gift_cards !== false, features: { ...ALL_ON, ...(o.features ?? {}) } }
+    return { split_payment: Boolean(o.split_payment), split_merchant_id: o.split_merchant_id ?? null, payment_logos: o.payment_logos ?? [], affiliate: Boolean(o.affiliate), gift_cards: o.gift_cards !== false, features: { ...ALL_ON, ...(o.features ?? {}) }, free_shipping_from: Number(o.free_shipping_from) || 0, free_shipping_methods: o.free_shipping_methods ?? [] }
   } catch {
-    return { split_payment: false, split_merchant_id: null, payment_logos: [], affiliate: false, gift_cards: true, features: ALL_ON }
+    return { split_payment: false, split_merchant_id: null, payment_logos: [], affiliate: false, gift_cards: true, features: ALL_ON, free_shipping_from: 0, free_shipping_methods: [] }
   }
 }
 
