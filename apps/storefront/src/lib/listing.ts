@@ -268,6 +268,12 @@ export function runListing(scoped: CatalogItem[], f: ListingFilters, ctx?: SortC
   }
 }
 
+/** Страницы с таким номером у списка нет — дальше последней (ТЗ, п. 7.4). ?page=0 и ?page=abc отсекает proxy.ts */
+export function pageMissing(items: CatalogItem[], scope: ListingScope, f: ListingFilters): boolean {
+  if (f.page === 1) return false
+  return f.page > Math.ceil(scopeItems(items, scope).filter((i) => matches(i, f)).length / PAGE_SIZE)
+}
+
 /** Область листинга в параметры адреса — для подгрузки «Показать ещё» через /api/listing. */
 export function scopeToQuery(scope: ListingScope): string {
   const p = new URLSearchParams()

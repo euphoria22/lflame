@@ -12,7 +12,7 @@ describe("бесплатная доставка", () => {
   })
   it("настройки по умолчанию и проверка", () => {
     delete process.env.FREE_SHIPPING_FROM
-    expect(defaultSettings().free_shipping_from).toBe(12000)
+    expect(defaultSettings().free_shipping_from).toBe(20000)
     expect(validateSettings({ free_shipping_from: -1 }).error).toBeTruthy()
     expect(validateSettings({ free_shipping_from: "15000.4" as unknown as number }).value).toEqual({ free_shipping_from: 15000 })
     expect(validateSettings({ cdek_shipment_point: " oms9 " }).value).toEqual({ cdek_shipment_point: "OMS9" })

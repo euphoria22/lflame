@@ -15,6 +15,9 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:8
 /** Индексация разрешена только на production (ТЗ, п. 7.8: staging закрыт). */
 export const INDEXING_ENABLED = process.env.INDEXING === "on"
 
+/** Точка магазина на карте: страница «О магазине» и микроразметка */
+export const STORE_GEO = { lat: 54.98475, lon: 73.363576 } as const
+
 /** Соцсети магазина: подвал, «Контакты», микроразметка. */
 /** Поддержка покупателей: вопросы по товару, размеру, заказу */
 export const SUPPORT = {

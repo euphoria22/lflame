@@ -77,7 +77,7 @@ export const DEFAULT_DELIVERY_TEXTS: Record<DeliveryKind, DeliveryText> = {
 }
 
 export function defaultSettings(): ShopSettings {
-  const free = Number(process.env.FREE_SHIPPING_FROM ?? 12000)
+  const free = Number(process.env.FREE_SHIPPING_FROM ?? 20000)
   return {
     features: { ...DEFAULT_FEATURES },
     free_shipping_from: Number.isFinite(free) && free > 0 ? free : 0,

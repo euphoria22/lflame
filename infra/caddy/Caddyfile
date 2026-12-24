@@ -24,6 +24,15 @@
 
 # www — тоже на сайт: редирект на основной домен делает apps/storefront/src/proxy.ts вместе со слешем
 # и адресами старого сайта, одним прыжком (ТЗ, п. 7.9)
+# http://www — сразу на https основного домена: без этого блока Caddy сначала вёл бы на https://www (второй переход)
+http://www.{$SITE_DOMAIN} {
+	@files path /robots.txt /sitemap* /favicon.ico /_next/* /api/*
+	redir @files https://{$SITE_DOMAIN}{uri} permanent
+	reverse_proxy storefront:8000 {
+		header_up X-Forwarded-Proto https
+	}
+}
+
 www.{$SITE_DOMAIN} {
 	import security
 	# Файлы, которые сайт отдаёт без proxy.ts (robots, sitemap, значки), — сразу на основной домен
