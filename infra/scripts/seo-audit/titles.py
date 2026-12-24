@@ -9,6 +9,7 @@ for url, p in P.items():
     h, t, d = url.split("/")[-1], p["title"], p["meta"]
     titles[t].append(h); metas[d].append(h)
     if p["name"] not in t: bad["название модели не целиком (или заголовок задан вручную)"].append(h)
+    if re.search("нет в наличии", d, re.I) and re.search("купить|предзаказ", t, re.I): bad["распродан, но в title «купить»"].append(h)
     if "…" in t or "..." in t: bad["многоточие в title"].append(h)
     if "…" in d: bad["description обрезан"].append(h)
     if len(d) > 160: bad["description длиннее 160"].append(h)
