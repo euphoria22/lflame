@@ -17,6 +17,8 @@ from urllib.parse import urlsplit
 from web import get, target
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "https://laflamme.ru").rstrip("/")
+# Одна часть проверки: redirects, pages или www
+ONLY = sys.argv[2] if len(sys.argv) > 2 else ""
 GENDERS = ("men", "women")
 COLORS = ("chernye", "belye", "serye", "sinie", "golubye", "zelenye", "haki", "bezhevye", "korichnevye",
           "krasnye", "bordovye", "rozovye", "oranzhevye", "zheltye", "fioletovye", "raznocvetnye")
@@ -44,6 +46,16 @@ def redirect(path):
 def main():
     bad = []
     if not head("/men")[0]: sys.exit(f"{BASE} не отвечает — проверка не выполнена")
+    if ONLY in ("", "redirects"): redirects(bad)
+    if ONLY in ("", "pages"): pagination(bad)
+    if ONLY in ("", "www"): www(bad)
+    print(f"\nВсего ошибок: {len(bad)}")
+    for b in bad[:60]: print(" -", b)
+    if len(bad) > 60: print(f" … и ещё {len(bad) - 60}")
+    return 1 if bad else 0
+
+
+def redirects(bad):
     rnd = "".join(random.choices(string.ascii_lowercase, k=8))
     cats = sorted(set(re.findall(r'href="/men/([a-z-]+)"', head("/men", True)[3])) | {"obuv", "shorty", "bryuki", "dzhinsy", "kurtki"})
     paths = [f"/{g}/{c}/color/{col}" for g in GENDERS for c in cats for col in COLORS]
@@ -62,6 +74,8 @@ def main():
         if rnd in p and "/product/" not in p and two[0][0] != 404:
             bad.append(f"выдуманный адрес {p}: {two[0][0]}, нужен 404")
 
+
+def pagination(bad):
     # Пагинация (ТЗ, п. 7.4): страницы до последней — 200 и canonical на себя; дальше — 404; ?page=1 — 301
     n0 = len(bad)
     lists = ["/men", "/women", "/new", "/outlet", "/men/futbolki-i-longslivy", "/men/kurtki", "/women/obuv", "/men/hudi-i-svitshoty/hudi",
@@ -90,10 +104,12 @@ def main():
         return path, last, errs
     with ThreadPoolExecutor(5) as ex:
         for path, last, errs in ex.map(pages, lists):
-            print(f"  {path}: страниц {last}, ошибок {len(errs)}")
+            print(f"  {path}: страниц {last}, ошибок {len(errs)}", flush=True)
             bad += errs
     print(f"Пагинация: ошибок {len(bad) - n0}")
 
+
+def www(bad):
     if BASE.startswith("https://") and "localhost" not in BASE:
         host = BASE.split("//")[1]
         for u in (f"http://www.{host}/men/", f"https://www.{host}/men/", f"http://{host}/men"):
@@ -104,11 +120,6 @@ def main():
                 x, hops = target(x, loc), hops + 1
             print(f"  {u}: переходов {hops} → {c}")
             if hops > 1 or c != 200: bad.append(f"{u}: переходов {hops}, код {c}")
-
-    print(f"\nВсего ошибок: {len(bad)}")
-    for b in bad[:60]: print(" -", b)
-    if len(bad) > 60: print(f" … и ещё {len(bad) - 60}")
-    return 1 if bad else 0
 
 
 if __name__ == "__main__":
