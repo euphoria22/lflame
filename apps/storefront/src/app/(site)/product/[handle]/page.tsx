@@ -11,17 +11,17 @@ import { fitHint, ProductReviews } from "@/components/product-reviews"
 import { RecentlyViewed } from "@/components/recently-viewed"
 import { ChevronIcon } from "@/components/icons"
 import { sizeChartFor } from "@/lib/blog"
-import { getCatalog, getProduct, getShopOptions, getTaxonomy, type ShopOptions } from "@/lib/catalog"
+import { getCatalog, getProduct, getShopOptions, getTaxonomy } from "@/lib/catalog"
 import { goneProductTarget } from "@/lib/old-site"
-import { getReviews, type Reviews } from "@/lib/reviews"
+import { getReviews } from "@/lib/reviews"
 import { scopeItems } from "@/lib/listing"
 import { productDescription, productTitle } from "@/lib/product-meta"
-import { isComposition, SPEC_LINE, specLines, specRows } from "@/lib/product-specs"
+import { productJsonLd } from "@/lib/product-ld"
+import { productText, specRows } from "@/lib/product-specs"
 import { listingHref } from "@/lib/listing-href"
 import { GenderSlug, genderInfo, routes } from "@/lib/routes"
-import { clip, pageMeta } from "@/lib/seo"
-import { offerShipping } from "@/lib/shipping-ld"
-import { SITE_NAME, SITE_URL, TITLE_SUFFIX } from "@/lib/site"
+import { pageMeta } from "@/lib/seo"
+import { TITLE_SUFFIX } from "@/lib/site"
 import type { CatalogItem, CatalogProduct } from "@/lib/types"
 
 type Props = { params: Promise<{ handle: string }> }
@@ -86,7 +86,6 @@ export default async function ProductPage({ params }: Props) {
   const similar = pool
     .filter((i) => i.category?.handle === product.category?.handle && (i.gender === product.gender || i.gender === "unisex"))
     .sort((a, b) => Math.abs(a.price - product.price) - Math.abs(b.price - product.price))
-  const inStock = product.variants.some((v) => v.available > 0)
   const gInfo = genderInfo(g)!
   // Ссылки — только туда, где есть товары: у распроданной вещи её бренд в разделе мог кончиться совсем
   const scope = { category: product.category?.handle, brand: product.brand?.handle }
@@ -151,7 +150,7 @@ export default async function ProductPage({ params }: Props) {
         href={categoryHref ?? undefined} />
       <RecentlyViewed current={toItem(product)} />
 
-      <JsonLd data={productJsonLd(product, inStock, reviews, shop)} />
+      <JsonLd data={productJsonLd(product, reviews, shop)} />
     </>
   )
 }
@@ -175,66 +174,6 @@ function toItem(p: CatalogProduct): CatalogItem {
     color: p.color, color_name: p.color_name, thumbnail: p.thumbnail, hover_image: p.hover_image,
     price: p.price, compare_at: p.compare_at, sizes: p.sizes, in_stock: p.in_stock, created_at: p.created_at,
   }
-}
-
-/** Product + AggregateOffer (ТЗ, п. 7.7). Цена — обычная, без персональных скидок. */
-function productJsonLd(p: CatalogProduct, inStock: boolean, reviews: Reviews, shop: ShopOptions) {
-  const url = `${SITE_URL}${routes.product(p.handle)}`
-  const prices = p.variants.map((v) => v.price).filter((x) => x > 0)
-  return {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: p.title,
-    description: clip(productText(p.description, p.specs).join(" ") || p.title, 500),
-    image: p.images.length ? p.images : p.thumbnail ? [p.thumbnail] : [],
-    sku: p.variants[0]?.sku ?? p.id,
-    ...(p.brand ? { brand: { "@type": "Brand", name: p.brand.name } } : {}),
-    ...(p.color_name ? { color: p.color_name } : {}),
-    ...(p.category ? { category: p.category.name } : {}),
-    url,
-    // Оценка покупателей (ТЗ, п. 9.9) — только по опубликованным отзывам
-    ...(reviews.summary.count > 0 ? {
-      aggregateRating: { "@type": "AggregateRating", ratingValue: reviews.summary.average, reviewCount: reviews.summary.count, bestRating: 5, worstRating: 1 },
-      review: reviews.reviews.slice(0, 5).map((r) => ({
-        "@type": "Review",
-        author: { "@type": "Person", name: r.name },
-        datePublished: r.created_at.slice(0, 10),
-        reviewBody: clip(r.text, 500),
-        reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
-      })),
-    } : {}),
-    offers: {
-      "@type": "AggregateOffer",
-      priceCurrency: "RUB",
-      lowPrice: Math.min(...prices),
-      highPrice: Math.max(...prices),
-      offerCount: p.variants.length,
-      // Предзаказ — отдельный статус: «в наличии» для него поисковики считают обманом
-      availability: p.preorder ? "https://schema.org/PreOrder" : inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-      ...(p.preorder && p.preorder_date ? { availabilityStarts: p.preorder_date } : {}),
-      itemCondition: "https://schema.org/NewCondition",
-      url,
-      seller: { "@type": "Organization", name: SITE_NAME },
-      shippingDetails: offerShipping(Math.min(...prices), shop),
-      // Условия возврата со страницы «Обмен и возврат»: 7 дней, отправка за счёт покупателя
-      hasMerchantReturnPolicy: {
-        "@type": "MerchantReturnPolicy",
-        applicableCountry: "RU",
-        returnPolicyCategory: "https://schema.org/MerchantReturnFiniteReturnWindow",
-        merchantReturnDays: 7,
-        returnMethod: "https://schema.org/ReturnByMail",
-        returnFees: "https://schema.org/ReturnShippingFees",
-      },
-    },
-  }
-}
-
-/** Абзацы «Описания»: описание товара плюс текст из характеристик без подписи (если его ещё нет в описании). */
-function productText(description: string | null | undefined, specs: string | null | undefined): string[] {
-  const paras = (description ?? "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
-  const all = paras.join(" ")
-  const extra = specLines(specs).filter((l) => !SPEC_LINE.test(l) && !isComposition(l) && !all.includes(l))
-  return [...paras, ...extra]
 }
 
 /**

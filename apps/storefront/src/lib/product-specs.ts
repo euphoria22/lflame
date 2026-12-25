@@ -14,3 +14,23 @@ export function specRows(specs: string | null | undefined): { key: string; value
     return isComposition(l) ? [{ key: "Состав", value: l }] : []
   })
 }
+
+/** Абзацы «Описания»: описание товара плюс текст из характеристик без подписи (если его ещё нет в описании). */
+export function productText(description: string | null | undefined, specs: string | null | undefined): string[] {
+  const paras = (description ?? "").split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
+  const all = paras.join(" ")
+  const extra = specLines(specs).filter((l) => !SPEC_LINE.test(l) && !isComposition(l) && !all.includes(l))
+  return [...paras, ...extra]
+}
+
+/**
+ * Описание для товарных выгрузок: текст со страницы товара, по целым предложениям. Предел: Яндекс — 3000 знаков, Google — 5000.
+ * Подпись «Таблица размеров» убирается; кроме названия почти ничего нет — это не описание: null, выгрузка подставит свою строку.
+ */
+export function feedText(text: string, title: string, max: number): string | null {
+  const t = text.replace(/Таблица размеров\.?/gi, "").trim()
+  if (t.replace(title, "").trim().length < 40 || /^Оригинальный товар/i.test(t)) return null
+  if (t.length <= max) return t
+  const cut = t.slice(0, max)
+  return cut.slice(0, Math.max(cut.lastIndexOf(". ") + 1, cut.lastIndexOf("\n")) || max).trim()
+}

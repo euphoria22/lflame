@@ -27,6 +27,8 @@ export type CatalogItem = {
   preorder_sizes?: string[]
   /** Ожидаемая дата поступления предзаказа, ГГГГ-ММ-ДД */
   preorder_date?: string | null
+  /** Та же дата для разметки и выгрузок: только если предзаказ можно оформить и она не прошла (lib/preorder.ts) */
+  preorder_starts?: string | null
   /** Outlet: вещь с небольшим дефектом и его описание */
   outlet?: boolean
   outlet_note?: string | null
@@ -65,6 +67,8 @@ export type CatalogVariant = {
   available: number
   /** Размер под предзаказ */
   preorder?: boolean
+  /** Штрихкод производителя (проверенный); внутренние коды магазина сюда не попадают */
+  gtin?: string | null
 }
 
 export type CatalogProduct = CatalogItem & {

@@ -1,6 +1,8 @@
 import "server-only"
 
-import { getCatalog } from "./catalog"
+import { getCatalog, getFeedDetails, type FeedDetails } from "./catalog"
+import { groupId } from "./product-ld"
+import { feedText, productText } from "./product-specs"
 import { routes } from "./routes"
 import { SITE_NAME, SITE_URL } from "./site"
 import type { CatalogItem } from "./types"
@@ -9,6 +11,7 @@ import type { CatalogItem } from "./types"
  * Товарные фиды: Яндекс (YML — «Товары» в поиске Яндекса, Яндекс Бизнес) и Google (Merchant Center).
  * Одно предложение на размер в наличии, размеры одной модели связаны group_id / item_group_id.
  * Предзаказ: в Яндексе available="false" («под заказ»), в Google — preorder с датой или backorder.
+ * Описание — то же, что на странице товара; штрихкод — только производителя.
  * Строятся из закэшированного каталога; цены и наличие — те же, что на сайте.
  * Meta (Facebook / Instagram, реклама по каталогу) — тот же каталог, что для Google (все товары в наличии),
  * ссылки с метками utm и выбранным размером — продажи с рекламы видны в статистике сайта.
@@ -20,16 +23,13 @@ const esc = (s: unknown) =>
 const GENDER_RU: Record<string, string> = { men: "Мужской", women: "Женский", unisex: "Унисекс" }
 const GENDER_G: Record<string, string> = { men: "male", women: "female", unisex: "unisex" }
 
-/** Числовой group_id (Яндекс требует цифры, не длиннее 9 знаков) — стабильный по адресу товара. */
-function groupId(handle: string): number {
-  let h = 0
-  for (const ch of handle) h = (h * 31 + ch.charCodeAt(0)) % 999_999_937
-  return h + 1
-}
-
 const url = (i: CatalogItem) => `${SITE_URL}${routes.product(i.handle)}`
 const pictures = (i: CatalogItem) => [i.thumbnail, i.hover_image].filter((x): x is string => Boolean(x))
-const describe = (i: CatalogItem) =>
+/** Не отдались описания и штрихкоды — выгрузка выходит без них, а не ошибкой */
+const feedData = () => Promise.all([getCatalog(), getFeedDetails().catch((): FeedDetails => ({}))])
+
+const describe = (i: CatalogItem, d: FeedDetails[string] | undefined, max: number) =>
+  feedText(productText(d?.description, d?.specs).join("\n"), i.title, max) ??
   `${i.title}. Оригинальный товар${i.brand ? ` бренда ${i.brand.name}` : ""}${i.color_name ? `, цвет: ${i.color_name.toLowerCase()}` : ""}. Доставка по России, обмен и возврат.`
 
 /** Размеры в наличии; у товара без размеров — одно предложение. */
@@ -44,7 +44,8 @@ function forSale(items: CatalogItem[]) {
 }
 
 export async function yandexFeed(): Promise<string> {
-  const items = forSale(await getCatalog())
+  const [all, details] = await feedData()
+  const items = forSale(all)
   const cats = new Map<string, { id: number; name: string }>()
   for (const i of items) if (i.category && !cats.has(i.category.handle)) cats.set(i.category.handle, { id: cats.size + 1, name: i.category.name })
   const date = new Date().toISOString().slice(0, 16).replace("T", " ")
@@ -60,7 +61,7 @@ ${pictures(i).map((p) => `<picture>${esc(p)}</picture>`).join("\n")}
 <delivery>true</delivery>
 <pickup>true</pickup>
 <name>${esc(i.title)}</name>${i.brand ? `\n<vendor>${esc(i.brand.name)}</vendor>` : ""}
-<description>${esc(describe(i))}</description>
+<description>${esc(describe(i, details[i.id], 3000))}</description>${details[i.id]?.gtin[o.id] ? `\n<barcode>${details[i.id].gtin[o.id]}</barcode>` : ""}
 ${i.outlet ? `<condition type="reduction"><reason>${esc(i.outlet_note || "Небольшой дефект")}</reason></condition>` : ""}${o.size ? `\n<param name="Размер">${esc(o.size)}</param>` : ""}${i.color_name ? `\n<param name="Цвет">${esc(i.color_name)}</param>` : ""}
 <param name="Пол">${esc(GENDER_RU[i.gender] ?? "Унисекс")}</param>
 </offer>`)
@@ -88,15 +89,17 @@ const withUtm = (link: string, size: string | null) =>
   `${link}?${new URLSearchParams({ utm_source: "facebook", utm_medium: "paid", utm_campaign: "catalog", ...(size ? { size } : {}) })}`
 
 export async function googleFeed(): Promise<string> {
-  return rssFeed(forSale(await getCatalog()), false)
+  const [items, details] = await feedData()
+  return rssFeed(forSale(items), details, false)
 }
 
 /** Фид для Meta (Commerce Manager): формат Google, все товары в наличии, ссылки с utm и размером */
 export async function metaFeed(): Promise<string> {
-  return rssFeed(forSale(await getCatalog()), true)
+  const [items, details] = await feedData()
+  return rssFeed(forSale(items), details, true)
 }
 
-function rssFeed(items: CatalogItem[], ads: boolean): string {
+function rssFeed(items: CatalogItem[], details: FeedDetails, ads: boolean): string {
   const out: string[] = []
   for (const i of items) {
     const [main, ...rest] = pictures(i)
@@ -106,13 +109,13 @@ function rssFeed(items: CatalogItem[], ads: boolean): string {
 <g:id>${esc(o.id)}</g:id>
 <g:item_group_id>${groupId(i.handle)}</g:item_group_id>
 <title>${esc(i.title)}</title>
-<description>${esc(describe(i))}</description>
+<description>${esc(describe(i, details[i.id], 5000))}</description>
 <link>${esc(ads ? withUtm(url(i), o.size) : url(i))}</link>
 <g:image_link>${esc(main)}</g:image_link>${rest.map((p) => `\n<g:additional_image_link>${esc(p)}</g:additional_image_link>`).join("")}
-<g:availability>${o.preorder ? (i.preorder_date ? "preorder" : "backorder") : "in_stock"}</g:availability>${o.preorder && i.preorder_date ? `\n<g:availability_date>${i.preorder_date}T00:00+06:00</g:availability_date>` : ""}
+<g:availability>${o.preorder ? (i.preorder_starts ? "preorder" : "backorder") : "in_stock"}</g:availability>${o.preorder && i.preorder_starts ? `\n<g:availability_date>${i.preorder_starts}T00:00+06:00</g:availability_date>` : ""}
 <g:price>${(sale ? i.compare_at! : i.price).toFixed(2)} RUB</g:price>${sale ? `\n<g:sale_price>${i.price.toFixed(2)} RUB</g:sale_price>` : ""}${i.brand ? `\n<g:brand>${esc(i.brand.name)}</g:brand>` : ""}
 <g:condition>new</g:condition>
-<g:identifier_exists>no</g:identifier_exists>
+${details[i.id]?.gtin[o.id] ? `<g:gtin>${details[i.id].gtin[o.id]}</g:gtin>` : "<g:identifier_exists>no</g:identifier_exists>"}
 <g:age_group>adult</g:age_group>
 <g:gender>${GENDER_G[i.gender] ?? "unisex"}</g:gender>${i.color_name ? `\n<g:color>${esc(i.color_name)}</g:color>` : ""}${o.size ? `\n<g:size>${esc(o.size)}</g:size>` : ""}${i.category ? `\n<g:product_type>${esc(i.category.name)}</g:product_type>` : ""}
 </item>`)

@@ -4,6 +4,7 @@ import { sortSizes } from "./sizes"
 import { modelKeys } from "./model-key"
 import { Subtype, subtypeOf } from "./subtypes"
 import { salesByMoyskladId, salesUnitsByMoyskladId } from "../moysklad/sales"
+import { realGtin } from "./gtin"
 import { isPreorderVariant, wholePreorder } from "./preorder"
 
 /**
@@ -97,6 +98,8 @@ export type CatalogVariant = {
   available: number
   /** Размер под предзаказ */
   preorder?: boolean
+  /** Штрихкод производителя — для разметки; внутренние коды сюда не попадают (lib/catalog/gtin.ts) */
+  gtin?: string | null
 }
 
 export type CatalogProduct = CatalogItem & {
@@ -133,6 +136,7 @@ type Row = {
     id: string
     title: string
     sku?: string | null
+    barcode?: string | null
     variant_rank?: number | null
     metadata?: Record<string, unknown> | null
     prices?: { amount: number; currency_code: string }[]
@@ -145,7 +149,7 @@ const FIELDS = [
   "categories.handle", "categories.name",
   "brand.handle", "brand.name", "brand.name_ru", "brand.is_active",
   "sales_channels.id",
-  "variants.id", "variants.title", "variants.sku", "variants.variant_rank", "variants.metadata",
+  "variants.id", "variants.title", "variants.sku", "variants.barcode", "variants.variant_rank", "variants.metadata",
   "variants.prices.amount", "variants.prices.currency_code",
 ]
 
@@ -186,6 +190,7 @@ function toVariants(row: Row, stock: Map<string, number>): CatalogVariant[] {
     compare_at: (v.metadata?.compare_at_price as number | null | undefined) ?? null,
     available: Math.min(10, stock.get(v.id) ?? 0),
     preorder: isPreorderVariant(row.metadata, v.id),
+    gtin: realGtin(v.barcode),
   }))
   const order = sortSizes(variants.map((v) => v.size))
   return variants
@@ -348,6 +353,32 @@ export async function loadCatalogProduct(container: MedusaContainer, handle: str
     status: row.status === "published" ? "published" : "draft",
     discontinued,
     updated_at: new Date(row.updated_at).toISOString(),
+  }
+}
+
+export type FeedDetails = { description: string | null; specs: string | null; gtin: Record<string, string> }
+
+/** Описание, характеристики и штрихкоды производителя опубликованных товаров — для выгрузок (в лёгком каталоге их нет). */
+export async function loadFeedDetails(container: MedusaContainer): Promise<Record<string, FeedDetails>> {
+  const query = resolveQuery(container)
+  const out: Record<string, FeedDetails> = {}
+  const take = 500
+  for (let skip = 0; ; skip += take) {
+    const { data } = await query.graph({
+      entity: "product",
+      fields: ["id", "description", "metadata", "variants.id", "variants.barcode"],
+      filters: { status: "published" },
+      pagination: { take, skip, order: { created_at: "DESC" } },
+    })
+    for (const r of data as Row[]) {
+      const codes = (r.variants ?? []).flatMap((v) => { const g = realGtin(v.barcode); return g ? [[v.id, g]] : [] })
+      out[r.id] = {
+        description: r.description ?? null,
+        specs: typeof r.metadata?.old_site_specs === "string" ? r.metadata.old_site_specs : null,
+        gtin: Object.fromEntries(codes),
+      }
+    }
+    if (data.length < take) return out
   }
 }
 
