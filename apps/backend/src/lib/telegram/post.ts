@@ -1,3 +1,4 @@
+import { currentPreorderDate } from "../catalog/preorder"
 import type { PromoPrice } from "../promotions/auto-price"
 import type { TelegramRecConfig } from "../sort/config"
 
@@ -55,10 +56,9 @@ const stripHtml = (s: string) => s.replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/
 
 /** «25 ноября» из ГГГГ-ММ-ДД; прошедшая дата не показывается (товар вот-вот будет) */
 export function arrival(iso: string | null | undefined, now = new Date()): string | null {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null
-  const d = new Date(`${iso}T12:00:00Z`)
-  if (Number.isNaN(d.getTime()) || d.getTime() < now.getTime() - 86_400_000) return null
-  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" })
+  const day = currentPreorderDate(iso, now.getTime())
+  if (!day) return null
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" })
 }
 
 /** Видимая длина подписи: Telegram считает текст без тегов */

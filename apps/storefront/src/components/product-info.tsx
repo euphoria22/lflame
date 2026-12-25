@@ -33,6 +33,8 @@ export function ProductInfo({ product, brandEmpty = false, twin = null, sizeChar
   const ask = `${SUPPORT.telegram}?text=${encodeURIComponent(`Здравствуйте! Вопрос по товару «${product.title}»: ${SITE_URL}${routes.product(product.handle)}`)}`
   // Стеклянные плитки — как шапка и плашки на фото: на белом фоне видны по мягкой тени и кромке
   const cond = "glass flex min-w-0 flex-col items-start gap-1.5 break-words rounded-2xl px-2.5 py-3 text-[12px] leading-tight transition-transform duration-300 hover:-translate-y-0.5"
+  // Размеры, которые есть сейчас, — для плашки «Предзаказ»
+  const ready = product.variants.filter((v) => v.available > 0 && !v.preorder).map((v) => v.size)
   return (
     <>
       {product.brand && (
@@ -56,16 +58,17 @@ export function ProductInfo({ product, brandEmpty = false, twin = null, sizeChar
         <YourPrice price={product.price} brand={product.brand?.name} noLoyalty={product.no_loyalty} size="lg" />
         <SplitBadge amount={product.price} productId={product.variants[0]?.id} size="m" variant="detailed" className="mt-3" />
       </div>
+      {/* data-arrival — по нему ночная задача Medusa проверяет, что прошедшая дата пропала (lib/catalog/refresh-pages.ts) */}
       {product.preorder && (
         <p className="mt-4 rounded-xl bg-surface px-4 py-3 text-[13px] leading-relaxed">
           <span className="eyebrow mr-2 rounded-full bg-foreground px-2 py-0.5 text-background">Предзаказ</span>
-          Товар ещё едет к нам{arrivalDate(product.preorder_date) ? <>, ожидаем <b className="font-medium">{arrivalDate(product.preorder_date)}</b></> : null}. Оформите заказ сейчас — мы свяжемся, когда он поступит, и отправим в первую очередь.
+          Товар ещё едет к нам{arrivalDate(product.preorder_starts) ? <>, ожидаем <b data-arrival={product.preorder_starts} className="font-medium">{arrivalDate(product.preorder_starts)}</b></> : null}. Оформите заказ сейчас — мы свяжемся, когда он поступит, и отправим в первую очередь.
         </p>
       )}
       {!product.preorder && (product.preorder_sizes?.length ?? 0) > 0 && (
         <p className="mt-4 rounded-xl bg-surface px-4 py-3 text-[13px] leading-relaxed">
           <span className="eyebrow mr-2 rounded-full bg-foreground px-2 py-0.5 text-background">Предзаказ</span>
-          {product.preorder_sizes!.length > 1 ? "Размеры" : "Размер"} {product.preorder_sizes!.join(", ")} ещё {product.preorder_sizes!.length > 1 ? "едут" : "едет"} к нам{arrivalDate(product.preorder_date) ? <>, ожидаем <b className="font-medium">{arrivalDate(product.preorder_date)}</b></> : null}. Остальные размеры — в наличии, отправим сразу.
+          {product.preorder_sizes!.length > 1 ? "Размеры" : "Размер"} {product.preorder_sizes!.join(", ")} ещё {product.preorder_sizes!.length > 1 ? "едут" : "едет"} к нам{arrivalDate(product.preorder_starts) ? <>, ожидаем <b data-arrival={product.preorder_starts} className="font-medium">{arrivalDate(product.preorder_starts)}</b></> : null}.{ready.length > 0 && ` ${ready.length > 1 ? "Размеры" : "Размер"} ${ready.join(", ")} — в наличии, отправим сразу.`}
         </p>
       )}
       {product.outlet && (

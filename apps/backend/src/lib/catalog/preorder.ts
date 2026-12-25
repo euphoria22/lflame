@@ -26,3 +26,9 @@ export function wholePreorder(meta: Meta, variants: { id: string; in_stock: bool
   const pool = variants.some((v) => v.in_stock) ? variants.filter((v) => v.in_stock) : variants
   return pool.length > 0 && pool.every((v) => isPreorderVariant(meta, v.id))
 }
+
+/** Дата поступления, пока она не прошла: устаревшую покупателям и партнёрам не показываем (в карточке она остаётся). «Сегодня» — по Омску (UTC+6) */
+export function currentPreorderDate(iso: unknown, now = Date.now()): string | null {
+  if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso))) return null
+  return iso >= new Date(now + 6 * 3_600_000).toISOString().slice(0, 10) ? iso : null
+}

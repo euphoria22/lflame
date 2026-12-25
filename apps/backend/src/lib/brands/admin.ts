@@ -26,15 +26,32 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** Сбросить кэш витрины: бренды видны в меню, фильтрах и на страницах брендов. */
 /** soft — автоматическое обновление (остатки, порядок товаров): посетители не ждут, страницы обновляются в фоне */
 export async function revalidateCatalog(tags: string[] = ["catalog"], opts: { soft?: boolean } = {}): Promise<void> {
+  await resetStorefrontCache(tags, opts)
+}
+
+/** То же, но с ответом: null — кэш сброшен (или витрина не настроена), строка — причина сбоя. Исключений не бросает */
+export async function resetStorefrontCache(tags: string[] = ["catalog"], opts: { soft?: boolean } = {}): Promise<string | null> {
   const url = process.env.STOREFRONT_URL
   const secret = process.env.STOREFRONT_REVALIDATE_SECRET
-  if (!url || !secret) return
-  await fetch(`${url.replace(/\/+$/, "")}/api/revalidate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-revalidate-secret": secret },
-    body: JSON.stringify({ tags, soft: opts.soft === true }),
-    signal: AbortSignal.timeout(10_000),
-  }).catch(() => null)
+  if (!url || !secret) return null
+  try {
+    const res = await fetch(`${url.replace(/\/+$/, "")}/api/revalidate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-revalidate-secret": secret },
+      body: JSON.stringify({ tags, soft: opts.soft === true }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    await res.text().catch(() => "")
+    return res.ok ? null : `HTTP ${res.status}`
+  } catch (e) {
+    return fetchError(e)
+  }
+}
+
+/** «fetch failed» прячет причину внутрь (ECONNREFUSED и т. п.) */
+export const fetchError = (e: unknown): string => {
+  const x = e as Error & { cause?: { code?: string; message?: string } }
+  return x?.cause?.code ?? x?.cause?.message ?? x?.message ?? String(e)
 }
 
 async function productIdsByBrand(container: MedusaContainer): Promise<Map<string, string[]>> {

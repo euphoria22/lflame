@@ -1,6 +1,7 @@
 import "server-only"
 import { cacheLife, cacheTag } from "next/cache"
 
+import { salePreorder } from "./preorder"
 import type { SortData } from "./sort/order"
 import type { CatalogItem, CatalogProduct, Taxonomy } from "./types"
 
@@ -63,7 +64,7 @@ export async function getCatalog(): Promise<CatalogItem[]> {
   // Новинка: отмечена вручную в админке или поступила после запуска сайта и не старше 45 дней.
   // Стартовый ассортимент (первая загрузка из МойСклад) новинкой сам по себе не считается.
   const withNew = items.map((i) => ({
-    ...i,
+    ...salePreorder(i, now),
     category: sentence(i.category),
     is_new: Boolean(i.new_manual) || (!i.initial_import && now - new Date(i.created_at).getTime() < NEW_DAYS * 86400 * 1000),
   }))
@@ -100,9 +101,23 @@ export async function getProduct(handle: string): Promise<CatalogProduct | null>
   cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
   try {
     const { product } = await store<{ product: CatalogProduct }>(`/store/catalog/products/${encodeURIComponent(handle)}`)
-    return { ...product, category: sentence(product.category) }
+    return { ...salePreorder(product, Date.now()), category: sentence(product.category) }
   } catch (e) {
     if (e instanceof NotFoundError) return null
+    throw e
+  }
+}
+
+/** Для выгрузок: описание, характеристики и штрихкоды производителя (в лёгком каталоге их нет). Нет ответа — выгрузка без них. */
+export type FeedDetails = Record<string, { description: string | null; specs: string | null; gtin: Record<string, string> }>
+export async function getFeedDetails(): Promise<FeedDetails> {
+  "use cache"
+  cacheTag("catalog")
+  cacheLife({ stale: 60, revalidate: DAY, expire: WEEK })
+  try {
+    return (await store<{ products: FeedDetails }>("/store/catalog/feed")).products
+  } catch (e) {
+    if (e instanceof NotFoundError) return {}
     throw e
   }
 }
