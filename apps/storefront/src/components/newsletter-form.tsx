@@ -39,7 +39,7 @@ export function NewsletterForm() {
 
   return (
     // Полоса над колонками подвала: слева предложение, справа поле
-    <div className="grid gap-6 border-b border-line pb-12 md:grid-cols-2 md:items-end">
+    <div className="grid grid-cols-1 gap-6 border-b border-line pb-12 md:grid-cols-2 md:items-end">
       <div>
         <p className="text-[22px] tracking-tight md:text-[26px]">{cfg.discount_pct ? `−${cfg.discount_pct}% на первый заказ за подписку` : "Подпишитесь на новости"}</p>
         <p className="mt-2 text-[13px] leading-6 text-muted">
