@@ -42,10 +42,13 @@ export async function dismissNotice(container: MedusaContainer, id: string): Pro
   await container.resolve(Modules.STORE).updateStores(s.id, { metadata: { ...(s.metadata ?? {}), admin_notices: list } })
 }
 
-export async function addNotice(container: MedusaContainer, n: Omit<AdminNotice, "id" | "at">): Promise<void> {
+/** Список оповещений с новым сверху (не больше 20) — для тех, кто пишет его вместе с другими отметками */
+export const withNotice = (meta: Record<string, unknown> | null | undefined, n: Omit<AdminNotice, "id" | "at">): AdminNotice[] =>
+  [{ id: `n${Date.now()}`, at: new Date().toISOString(), ...n }, ...((meta?.admin_notices ?? []) as AdminNotice[])].slice(0, 20)
+
+async function addNotice(container: MedusaContainer, n: Omit<AdminNotice, "id" | "at">): Promise<void> {
   const s = await storeRow(container)
-  const list = [{ id: `n${Date.now()}`, at: new Date().toISOString(), ...n }, ...((s.metadata?.admin_notices ?? []) as AdminNotice[])].slice(0, 20)
-  await container.resolve(Modules.STORE).updateStores(s.id, { metadata: { ...(s.metadata ?? {}), admin_notices: list } })
+  await container.resolve(Modules.STORE).updateStores(s.id, { metadata: { ...(s.metadata ?? {}), admin_notices: withNotice(s.metadata, n) } })
 }
 
 /** Снять «Новинку», которой больше 45 дней. Новинкам без даты (поставлены до этого правила) — отсчёт с сегодня */
