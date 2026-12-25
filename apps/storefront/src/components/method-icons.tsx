@@ -28,6 +28,20 @@ export const HandIcon = ({ className }: P) => (
   <svg {...base} className={className}><path d="M3 14.5h3l3.5-2h4a1.5 1.5 0 0 1 0 3H11" /><path d="m13.5 15.5 5-2.5a1.6 1.6 0 0 1 1.5 2.8L13 19.5H3" /><rect x="10" y="4" width="8" height="5.5" rx="1" /></svg>
 )
 
+/**
+ * Оплата картой: чёрная карта Laflamme с золотым чипом, за ней красная (цвета сайта: foreground, club, sale).
+ * Цветная — чтобы не терялась рядом с логотипами Сплита и служб доставки; размеры как у загруженных логотипов.
+ */
+export const BankCardIcon = ({ className }: P) => (
+  <svg viewBox="0 0 144 84" aria-hidden className={className}>
+    <rect x="38" y="9" width="82" height="52" rx="8" fill="var(--sale)" transform="rotate(8 79 35)"/>
+    <rect x="21" y="20" width="90" height="57" rx="9" fill="var(--foreground)" stroke="var(--surface)" strokeWidth="3"/>
+    <rect x="32" y="34" width="17" height="13" rx="3" fill="var(--club)"/>
+    <path d="M32 61h30" stroke="#fff" strokeWidth="5" strokeLinecap="round"/>
+    <path fill="#fff" transform="translate(62.02 11.76) scale(0.02094)" d="M1476.4,848.1c12.5,53,22,132.8-16.2,205c-46.9,88.8-124,86.8-195.4,167.5c-78.5,88.8-111.9,234.4-73.1,358.9c49.9,159.8,212.3,269.5,377.2,269.4c183.3-0.1,296.6-135.6,313.9-156.9c119.8-148.2,128.3-373.4,21.5-569.2c-11.3,18.7-37.8,56.9-86.9,85.2c-50.4,29.1-97.9,32.5-119.8,32.7c6.8-14.7,55-123.1-0.4-238C1632.4,868.6,1486,849.2,1476.4,848.1z"/>
+  </svg>
+)
+
 /** Рамка под логотип/значок — одинакового размера для всех способов */
 export function MethodLogo({ logo, alt, Fallback }: { logo?: string | null; alt: string; Fallback: (p: P) => React.ReactElement }) {
   return (
