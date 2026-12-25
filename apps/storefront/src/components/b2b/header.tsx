@@ -24,7 +24,7 @@ export function B2bHeader({ company, drop = false }: { company: string | null; d
   // Адрес в браузере — b2b.<домен>/x (внутри сайта это страница /b2b/x); на всякий случай понимаем оба вида
   const pub = path.replace(/^\/b2b(?=\/|$)/, "") || "/"
   const active = (p: string) => (p === "/" ? pub === "/" || pub.startsWith("/product") : p === "/prices" ? pub.startsWith("/price") : pub.startsWith(p))
-  const tab = (href: string, label: React.ReactNode) => (
+  const tab = (href: string, label: React.ComponentProps<typeof Link>["children"]) => (
     <Link href={href} className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] ${active(href) ? "bg-foreground text-background" : "hover:bg-black/5"}`}>{label}</Link>
   )
   return (
