@@ -1,7 +1,7 @@
 "use client"
 
 import { formatPrice } from "@/lib/format"
-import { CardIcon, HandIcon, PartsIcon } from "./method-icons"
+import { BankCardIcon, HandIcon, PartsIcon } from "./method-icons"
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -150,7 +150,7 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
           ) : (
           <div className="space-y-2">
             {offered.includes("tbank") && (
-              <PayOption checked={payment === "tbank"} onSelect={() => setPayment("tbank")} title="Картой или СБП онлайн" icon={<CardIcon className="size-5 text-muted" />}
+              <PayOption checked={payment === "tbank"} onSelect={() => setPayment("tbank")} title="Картой или СБП онлайн" icon={<BankCardIcon className="h-7 w-12" />}
                 hint="Visa, Mastercard, МИР, СБП, T-Pay — безопасная оплата на странице Т-Банка" />
             )}
             {offered.includes("split") && (
@@ -158,7 +158,7 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
                 hint={`${cart ? `4 платежа по ${formatPrice(Math.ceil((cart.goods_total + (quote?.amount ?? 0)) / 4))} ` : "4 платежа "}раз в 2 недели, без переплаты. Первый — сейчас, одобрение за минуту на странице Яндекс Пэй`} />
             )}
             {offered.includes("manual") && (
-              <PayOption checked={payment === "manual"} onSelect={() => setPayment("manual")} title="Предоплата по ссылке" icon={<CardIcon className="size-5 text-muted" />}
+              <PayOption checked={payment === "manual"} onSelect={() => setPayment("manual")} title="Предоплата по ссылке" icon={<BankCardIcon className="h-7 w-12" />}
                 hint="Подтвердим наличие и пришлём ссылку на оплату. Отправим заказ после оплаты." />
             )}
             {offered.includes("cod") && (
