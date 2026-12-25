@@ -361,16 +361,19 @@ export type FeedDetails = { description: string | null; specs: string | null; gt
 /** Описание, характеристики и штрихкоды производителя опубликованных товаров — для выгрузок (в лёгком каталоге их нет). */
 export async function loadFeedDetails(container: MedusaContainer): Promise<Record<string, FeedDetails>> {
   const query = resolveQuery(container)
+  const channel = await salesChannelId(container)
   const out: Record<string, FeedDetails> = {}
   const take = 500
   for (let skip = 0; ; skip += take) {
     const { data } = await query.graph({
       entity: "product",
-      fields: ["id", "description", "metadata", "variants.id", "variants.barcode"],
+      fields: ["id", "description", "metadata", "variants.id", "variants.barcode", "sales_channels.id"],
       filters: { status: "published" },
       pagination: { take, skip, order: { created_at: "DESC" } },
     })
     for (const r of data as Row[]) {
+      // Только товары интернет-магазина — те же, что в каталоге
+      if (!r.sales_channels?.some((s) => s.id === channel)) continue
       const codes = (r.variants ?? []).flatMap((v) => { const g = realGtin(v.barcode); return g ? [[v.id, g]] : [] })
       out[r.id] = {
         description: r.description ?? null,
