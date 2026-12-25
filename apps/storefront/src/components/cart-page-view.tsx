@@ -12,7 +12,7 @@ import { OrderSummary } from "./order-summary"
 import { SplitBadge } from "./split-badge"
 
 export function CartPageView() {
-  const { cart, error } = useCart()
+  const { cart, ready, error } = useCart()
   return (
     <div className="mx-auto max-w-5xl px-4 pt-8 md:px-8">
       <h1 className="text-[28px] tracking-tight md:text-[40px]">Корзина</h1>
@@ -36,7 +36,7 @@ export function CartPageView() {
         </div>
       ) : (
         <div className="py-24 text-center">
-          <p className="text-[15px]">{cart === null ? "В корзине пока пусто" : "Загружаем корзину…"}</p>
+          <p className="text-[15px]">{ready ? "В корзине пока пусто" : "Загружаем корзину…"}</p>
           <Link href={routes.newIn()} className="mt-4 inline-block rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Смотреть новинки</Link>
         </div>
       )}
