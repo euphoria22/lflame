@@ -107,7 +107,7 @@ export default async function ProductPage({ params }: Props) {
         <Breadcrumbs items={crumbs} />
       </div>
 
-      <div className="grid border-t border-line md:grid-cols-[minmax(340px,420px)_1fr] lg:grid-cols-[440px_1fr]">
+      <div className="grid grid-cols-1 border-t border-line md:grid-cols-[minmax(340px,420px)_1fr] lg:grid-cols-[440px_1fr]">
         {/* Галерея: на телефоне сверху, на десктопе справа */}
         <div className="md:order-2 md:border-l md:border-line">
           <ProductGallery images={product.images} title={product.title} />

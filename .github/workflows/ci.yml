@@ -1,7 +1,8 @@
 # Проверки при каждом изменении (ТЗ, п. 8.4): линтер, типы, тесты, уязвимости зависимостей.
 name: CI
 on:
-  push: { branches: [main] }
+  # Ветки — чтобы видеть результат до слияния; выкладка запускается только после CI на main (deploy.yml)
+  push: { branches: [main, "feat/**", "fix/**"] }
   pull_request:
 jobs:
   check:
@@ -21,3 +22,5 @@ jobs:
       - run: npx tsc --noEmit -p apps/backend/src/admin
       - name: Юнит-тесты бэкенда
         run: npm run test:unit -w @lflame/backend
+      - name: Юнит-тесты витрины
+        run: npm test -w @lflame/storefront
