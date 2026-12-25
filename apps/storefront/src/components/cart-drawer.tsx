@@ -8,6 +8,7 @@ import { formatPrice, plural } from "@/lib/format"
 import { routes } from "@/lib/routes"
 import { AskUs } from "./ask-us"
 import { useCart } from "./cart-context"
+import { CartEmpty } from "./cart-empty"
 import { CartLines } from "./cart-lines"
 import { CartProgress } from "./cart-progress"
 import { CloseIcon } from "./icons"
@@ -60,8 +61,7 @@ export function CartDrawer() {
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <p className="text-[15px]">В корзине пока пусто</p>
-            <Link href={routes.newIn()} onClick={() => setOpen(false)} className="mt-4 rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Смотреть новинки</Link>
+            <CartEmpty onNavigate={() => setOpen(false)} />
           </div>
         )}
       </div>

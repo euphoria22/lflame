@@ -3,9 +3,9 @@
 import Link from "next/link"
 
 import { formatPrice } from "@/lib/format"
-import { routes } from "@/lib/routes"
 import { AskUs } from "./ask-us"
 import { useCart } from "./cart-context"
+import { CartEmpty } from "./cart-empty"
 import { CartProgress } from "./cart-progress"
 import { CartLines } from "./cart-lines"
 import { OrderSummary } from "./order-summary"
@@ -36,8 +36,7 @@ export function CartPageView() {
         </div>
       ) : (
         <div className="py-24 text-center">
-          <p className="text-[15px]">{cart === null ? "В корзине пока пусто" : "Загружаем корзину…"}</p>
-          <Link href={routes.newIn()} className="mt-4 inline-block rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Смотреть новинки</Link>
+          <CartEmpty />
         </div>
       )}
     </div>

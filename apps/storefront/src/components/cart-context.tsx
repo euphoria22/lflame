@@ -11,6 +11,8 @@ type CartState = {
   cart: Cart | null
   open: boolean
   busy: boolean
+  /** Сервер хотя бы раз ответил, что в корзине: до этого и при сбое первой загрузки «пусто» писать нельзя */
+  ready: boolean
   error: string | null
   setOpen: (v: boolean) => void
   add: (variantId: string, quantity?: number) => Promise<boolean>
@@ -30,6 +32,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const last = useRef<Cart | null>(null)
 
@@ -52,6 +55,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       last.current = data.cart ?? null
       setCart(data.cart ?? null)
+      setReady(true)
       return true
     } catch {
       setError("Нет связи. Попробуйте ещё раз.")
@@ -102,7 +106,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  return <Ctx.Provider value={{ cart, open, busy, error, setOpen, add, update, remove, changeSize, refresh, clear, promo }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ cart, open, busy, ready, error, setOpen, add, update, remove, changeSize, refresh, clear, promo }}>{children}</Ctx.Provider>
 }
 
 export function useCart(): CartState {
