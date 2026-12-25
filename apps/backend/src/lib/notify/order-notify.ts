@@ -3,7 +3,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { sendMail } from "./mailer"
 import { sendTelegram } from "./telegram"
 import { MailOrder, OrderMailKind, orderMail, shopOrderMessage } from "./templates"
-import { isPreorderVariant } from "../catalog/preorder"
+import { currentPreorderDate, isPreorderVariant } from "../catalog/preorder"
 
 type Row = {
   id: string
@@ -59,7 +59,7 @@ export async function loadMailOrder(container: MedusaContainer, orderId: string,
     items: (o.items ?? []).map((i) => ({
       title: i.product_title || i.title, variant: i.variant_title || i.title, quantity: i.quantity, unit_price: Number(i.unit_price),
       preorder: isPreorderVariant(i.variant?.product?.metadata, i.variant_id),
-      preorder_date: (i.variant?.product?.metadata?.preorder_date as string | null | undefined) ?? null,
+      preorder_date: currentPreorderDate(i.variant?.product?.metadata?.preorder_date),
     })),
     tracking: label?.tracking_number ? { number: label.tracking_number, url: label.tracking_url } : null,
   }

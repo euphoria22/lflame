@@ -18,19 +18,19 @@ export function groupId(handle: string): number {
 
 /**
  * Микроразметка товара (ТЗ, п. 7.7). Цена — обычная, без персональных скидок.
- * - Несколько размеров: ProductGroup → Product → Offer на каждый размер (Google) и одновременно Product + AggregateOffer
- *   на всю карточку: по нему сниппет строит Яндекс, а ProductGroup в его справке нет.
+ * - Несколько размеров: ProductGroup → Product → Offer на каждый размер. Общего AggregateOffer нет: Google просит
+ *   не описывать им варианты одного товара. Бренд, цвет и описание повторены у размера — чтобы его поняли и те,
+ *   кто читает вложенный Product сам по себе.
  * - Один размер: Product + Offer.
  * Наличие — по факту: сначала остаток, потом предзаказ. Распроданный предзаказ — OutOfStock без даты.
  */
 export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOptions) {
   const url = `${SITE_URL}${routes.product(p.handle)}`
   const isPre = (v: CatalogVariant) => Boolean(p.preorder || v.preorder)
-  const status = (vs: CatalogVariant[]) => {
-    const open = vs.filter((v) => v.available > 0)
-    const pre = open.length > 0 && open.every(isPre)
+  const status = (v: CatalogVariant) => {
+    const pre = v.available > 0 && isPre(v)
     return {
-      availability: `${S}${!open.length ? "OutOfStock" : pre ? "PreOrder" : "InStock"}`,
+      availability: `${S}${v.available <= 0 ? "OutOfStock" : pre ? "PreOrder" : "InStock"}`,
       ...(pre && p.preorder_starts ? { availabilityStarts: p.preorder_starts } : {}),
     }
   }
@@ -49,18 +49,21 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
       returnFees: `${S}ReturnShippingFees`,
     },
   })
-  const offer = (v: CatalogVariant, link: string) => ({ "@type": "Offer", url: link, price: v.price, ...status([v]), ...terms(v.price) })
+  const offer = (v: CatalogVariant, link: string) => ({ "@type": "Offer", url: link, price: v.price, ...status(v), ...terms(v.price) })
   const code = (v: CatalogVariant) => ({ sku: v.sku ?? v.id, ...(v.gtin ? { gtin: v.gtin } : {}) })
 
   const vs = p.variants.filter((v) => v.price > 0)
   const images = p.images.length ? p.images : p.thumbnail ? [p.thumbnail] : []
-  const base = {
-    name: p.title,
+  const common = {
     description: clip(productText(p.description, p.specs).join(" ") || p.title, 500),
-    image: images,
     ...(p.brand ? { brand: { "@type": "Brand", name: p.brand.name } } : {}),
     ...(p.color_name ? { color: p.color_name } : {}),
     ...(p.category ? { category: p.category.name } : {}),
+  }
+  const base = {
+    name: p.title,
+    image: images,
+    ...common,
     url,
     // Оценка покупателей (ТЗ, п. 9.9) — только по опубликованным отзывам
     ...(reviews.summary.count > 0 ? {
@@ -80,22 +83,20 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
     return { "@context": "https://schema.org", "@type": "Product", ...base, ...(v ? { ...code(v), ...(v.size !== "One Size" ? { size: v.size } : {}), offers: offer(v, url) } : {}) }
   }
 
-  const prices = vs.map((v) => v.price)
-  const low = Math.min(...prices)
   return {
     "@context": "https://schema.org",
-    "@type": ["Product", "ProductGroup"],
+    "@type": "ProductGroup",
     "@id": `${url}#product`,
     ...base,
     productGroupID: String(groupId(p.handle)),
     variesBy: `${S}size`,
-    offers: { "@type": "AggregateOffer", url, lowPrice: low, highPrice: Math.max(...prices), offerCount: vs.length, ...status(vs), ...terms(low) },
     // Адрес размера — та же страница с выбранным размером; canonical у неё один, без ?size=
     hasVariant: vs.map((v) => ({
       "@type": "Product",
       name: `${p.title}, размер ${v.size}`,
       ...code(v),
       size: v.size,
+      ...common,
       ...(images.length ? { image: images[0] } : {}),
       offers: offer(v, `${url}?size=${encodeURIComponent(v.size)}`),
     })),

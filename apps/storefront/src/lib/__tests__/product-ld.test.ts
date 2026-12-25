@@ -4,7 +4,9 @@ import { test } from "node:test"
 import { futureDate, salePreorder } from "../preorder"
 import { productJsonLd } from "../product-ld"
 import { SITE_URL } from "../site"
+import { rssXml, yandexXml } from "../feed-xml"
 import { feedText } from "../product-specs"
+import { variantFromLink } from "../size-link"
 import type { CatalogProduct, CatalogVariant } from "../types"
 
 /** Микроразметка товара (ТЗ, п. 7.7) и предзаказ на витрине (п. 2.3). Запуск: npm test */
@@ -41,12 +43,11 @@ test("у каждого размера свой статус", () => {
   const p = product([v("S", 0), v("M", 3), v("XL", 1, { preorder: true }), v("XXL", 0, { preorder: true })], { preorder_sizes: ["XL", "XXL"], preorder_date: "2026-12-31" })
   const d = ld(p)
   assert.deepEqual(d.hasVariant!.map((x) => short(x.offers)), [["OutOfStock", undefined], ["InStock", undefined], ["PreOrder", "2026-12-31"], ["OutOfStock", undefined]])
-  assert.deepEqual(short(d.offers), ["InStock", undefined])
   // Плашка «Размеры … ещё едут» — только про размеры, которые можно заказать
   assert.deepEqual(p.preorder_sizes, ["XL"])
   const gone = product([v("M", 0), v("XL", 0, { preorder: true })], { preorder_sizes: ["XL"], preorder_date: "2026-12-31" })
   assert.deepEqual(gone.preorder_sizes, [])
-  assert.deepEqual(short(ld(gone).offers), ["OutOfStock", undefined])
+  assert.deepEqual(ld(gone).hasVariant!.map((x) => short(x.offers)), [["OutOfStock", undefined], ["OutOfStock", undefined]])
 })
 
 test("прошедшая и неверная дата не выводятся", () => {
@@ -58,10 +59,11 @@ test("прошедшая и неверная дата не выводятся", 
   assert.deepEqual(short(ld(product([v("M", 1)], { preorder: true, preorder_date: "2026-11-01" })).offers), ["PreOrder", undefined])
 })
 
-test("группа размеров: общее предложение для Яндекса, свой адрес и артикул у каждого размера", () => {
+test("группа размеров: предложение у каждого размера, общего AggregateOffer нет", () => {
   const d = ld(product([v("42 EU", 1), v("43 EU", 1, { price: 10990, gtin: "4006381333931" })]), 2)
-  assert.deepEqual(d["@type"], ["Product", "ProductGroup"])
-  assert.deepEqual([d.offers["@type"], d.offers.lowPrice, d.offers.highPrice, d.offers.offerCount], ["AggregateOffer", 9990, 10990, 2])
+  assert.deepEqual([d["@type"], d.offers], ["ProductGroup", undefined])
+  assert.ok(!JSON.stringify(d).includes("AggregateOffer"))
+  assert.deepEqual(d.hasVariant!.map((x) => [x["@type"], x.offers["@type"], x.offers.price, x.description, (x.brand as { name: string }).name]), [["Product", "Offer", 9990, "Текст.", "C.P. Company"], ["Product", "Offer", 10990, "Текст.", "C.P. Company"]])
   assert.ok(d.aggregateRating)
   assert.equal(d.variesBy, "https://schema.org/size")
   assert.equal(d.hasVariant![0].offers.url, `${SITE_URL}/product/tovar?size=42%20EU`)
@@ -80,4 +82,36 @@ test("описание в выгрузках: своё, целыми предл�
   assert.equal(feedText(good, "Куртка", 80), "Чёрная куртка из плотного хлопка с вельветовым воротником.")
   assert.equal(feedText("Кроссовки New Balance 1906D Reflection\nТаблица размеров", "Кроссовки New Balance 1906D Reflection", 3000), null)
   assert.equal(feedText("Оригинальный товар бренда Diesel. Доставка по России, обмен и возврат в магазине.", "Куртка", 3000), null)
+})
+
+test("размер из ссылки: закончившийся тоже выбирается", () => {
+  const vs = [v("S", 0), v("M", 1), v("42 EU", 0)]
+  assert.equal(variantFromLink(vs, "?size=S")?.available, 0)
+  assert.equal(variantFromLink(vs, "?utm_source=x&size=42%20EU")?.size, "42 EU")
+  assert.equal(variantFromLink(vs, "?size=XXL"), undefined)
+  assert.equal(variantFromLink(vs, ""), undefined)
+})
+
+/** Предложения выгрузки: размер → [наличие, дата, ссылка, есть ли gtin] */
+const rows = (xml: string) => xml.split("<item>").slice(1).map((x) => ["size", "availability", "availability_date"].map((t) => x.match(new RegExp(`<g:${t}>(.*?)</g:${t}>`))?.[1]))
+
+test("выгрузки: дата предзаказа прошла в полночь по Омску — в Google не передаём, статус не подменяем", () => {
+  const make = (now: string) => {
+    const p = product([v("S", 0), v("M", 3), v("XL", 1, { preorder: true })], { preorder_sizes: ["XL"], preorder_date: "2026-12-31", thumbnail: "https://img/1.jpg" })
+    return [salePreorder({ ...p, sizes: p.variants.map((x) => ({ size: x.size, in_stock: x.available > 0, variant_id: x.id, preorder: x.preorder })) }, Date.parse(now))]
+  }
+  const before = make("2026-12-31T17:59:00Z"), after = make("2026-12-31T18:01:00Z")
+  assert.deepEqual(rows(rssXml(before, {}, "google")), [["M", "in_stock", undefined], ["XL", "preorder", "2026-12-31T00:00+06:00"]])
+  assert.deepEqual(rows(rssXml(after, {}, "google")), [["M", "in_stock", undefined]])
+  assert.deepEqual(rows(rssXml(after, {}, "meta")), [["M", "in_stock", undefined], ["XL", "preorder", undefined]])
+  assert.equal(yandexXml(after, {}).match(/available="false"/g)?.length, 1)
+  assert.ok(rssXml(before, {}, "google").includes(`<link>${SITE_URL}/product/tovar?size=XL</link>`))
+})
+
+test("выгрузки: нет штрихкодов или запрос не удался — ни gtin, ни identifier_exists", () => {
+  const p = [product([v("M", 1)], { thumbnail: "https://img/1.jpg" })].map((x) => ({ ...x, sizes: [{ size: "M", in_stock: true, variant_id: "v_M" }] }))
+  for (const t of ["google", "meta"] as const) {
+    assert.doesNotMatch(rssXml(p, {}, t), /identifier_exists|g:gtin/)
+    assert.match(rssXml(p, { p: { description: null, specs: null, gtin: { v_M: "4006381333931" } } }, t), /<g:gtin>4006381333931<\/g:gtin>/)
+  }
 })

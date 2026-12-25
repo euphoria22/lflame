@@ -27,7 +27,7 @@ export function newUntil(meta: Record<string, unknown>): string | null {
 
 export type AdminNotice = { id: string; at: string; text: string; items: { id: string; title: string }[] }
 
-async function storeRow(container: MedusaContainer) {
+export async function storeRow(container: MedusaContainer) {
   const [s] = (await container.resolve(Modules.STORE).listStores({}, { take: 1 })) as { id: string; metadata?: Record<string, unknown> | null }[]
   return s
 }
@@ -42,7 +42,7 @@ export async function dismissNotice(container: MedusaContainer, id: string): Pro
   await container.resolve(Modules.STORE).updateStores(s.id, { metadata: { ...(s.metadata ?? {}), admin_notices: list } })
 }
 
-async function addNotice(container: MedusaContainer, n: Omit<AdminNotice, "id" | "at">): Promise<void> {
+export async function addNotice(container: MedusaContainer, n: Omit<AdminNotice, "id" | "at">): Promise<void> {
   const s = await storeRow(container)
   const list = [{ id: `n${Date.now()}`, at: new Date().toISOString(), ...n }, ...((s.metadata?.admin_notices ?? []) as AdminNotice[])].slice(0, 20)
   await container.resolve(Modules.STORE).updateStores(s.id, { metadata: { ...(s.metadata ?? {}), admin_notices: list } })

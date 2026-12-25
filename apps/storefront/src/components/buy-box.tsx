@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { formatPrice } from "@/lib/format"
 import type { SizeChart } from "@/lib/blog"
+import { variantFromLink } from "@/lib/size-link"
 import type { CatalogVariant } from "@/lib/types"
 import { useCart } from "./cart-context"
 import { RestockForm } from "./restock-form"
@@ -39,10 +40,8 @@ export function BuyBox({ variants, price, preorder = false, sizeChart = null, pr
   const lastOnes = allSingles ? [] : availableSizes.filter((v) => v.available === 1)
   const isPre = preorder || Boolean(chosen?.preorder) || (onlyOneSize && Boolean(variants[0]?.preorder))
 
-  // Размер из ссылки ?size=… (кнопки размеров в карточке каталога)
   useEffect(() => {
-    const size = new URLSearchParams(window.location.search).get("size")
-    const v = size ? variants.find((x) => x.size === size && x.available > 0) : null
+    const v = variantFromLink(variants, window.location.search)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- адрес доступен только в браузере
     if (v) setSelected(v.id)
   }, [variants])

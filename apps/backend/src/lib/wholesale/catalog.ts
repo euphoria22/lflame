@@ -5,7 +5,7 @@ import { heldStock } from "./stock-hold"
 import { sortSizes } from "../catalog/sizes"
 import { PriceRule, PricingConfig, Scope, wholesalePrice } from "./pricing"
 import { activeCampaignInfo, campaignPrices } from "../campaign"
-import { isPreorderVariant, wholePreorder } from "../catalog/preorder"
+import { currentPreorderDate, isPreorderVariant, wholePreorder } from "../catalog/preorder"
 
 /**
  * Каталог для оптовых партнёров: все опубликованные товары сайта, точный остаток по размерам, все фото,
@@ -159,7 +159,7 @@ async function buildWholesaleBase(container: MedusaContainer): Promise<BaseProdu
       color_name: typeof meta.color_name === "string" ? meta.color_name : null,
       // Карточка целиком — предзаказ, если все размеры в наличии под предзаказ; иначе отметка у размеров
       images, preorder: wholePreorder(meta, variants.map((v) => ({ id: v.id, in_stock: v.stock > 0 }))),
-      preorder_date: meta.preorder && typeof meta.preorder_date === "string" ? meta.preorder_date : null,
+      preorder_date: meta.preorder ? currentPreorderDate(meta.preorder_date) : null,
       outlet: Boolean(meta.outlet),
       cost: costs.get(r.id) ?? null,
       description: r.description ?? null,
