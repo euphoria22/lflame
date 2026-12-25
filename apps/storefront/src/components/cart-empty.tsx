@@ -1,0 +1,26 @@
+"use client"
+
+import Link from "next/link"
+
+import { routes } from "@/lib/routes"
+import { useCart } from "./cart-context"
+
+/** Корзина без товаров: пуста, ещё загружается или не загрузилась (тогда — «Повторить», а не «пусто»). */
+export function CartEmpty({ onNavigate }: { onNavigate?: () => void }) {
+  const { ready, error, busy, refresh } = useCart()
+  const button = "mt-4 inline-block rounded-full bg-foreground px-6 py-3 text-[14px] text-background disabled:opacity-60"
+  if (!ready && error) {
+    return (
+      <>
+        <p className="text-[15px]">Не получилось загрузить корзину</p>
+        <button type="button" onClick={refresh} disabled={busy} className={button}>Повторить</button>
+      </>
+    )
+  }
+  return (
+    <>
+      <p className="text-[15px]">{ready ? "В корзине пока пусто" : "Загружаем корзину…"}</p>
+      <Link href={routes.newIn()} onClick={onNavigate} className={button}>Смотреть новинки</Link>
+    </>
+  )
+}

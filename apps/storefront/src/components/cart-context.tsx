@@ -11,7 +11,7 @@ type CartState = {
   cart: Cart | null
   open: boolean
   busy: boolean
-  /** Первая загрузка корзины закончилась — до этого «пусто» писать рано */
+  /** Сервер хотя бы раз ответил, что в корзине: до этого и при сбое первой загрузки «пусто» писать нельзя */
   ready: boolean
   error: string | null
   setOpen: (v: boolean) => void
@@ -55,13 +55,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       last.current = data.cart ?? null
       setCart(data.cart ?? null)
+      setReady(true)
       return true
     } catch {
       setError("Нет связи. Попробуйте ещё раз.")
       return false
     } finally {
       setBusy(false)
-      setReady(true)
     }
   }, [])
 
