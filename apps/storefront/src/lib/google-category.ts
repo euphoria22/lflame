@@ -1,7 +1,9 @@
 /**
  * Категория Google для микроразметки (ТЗ, п. 7.7): код из справочника Google по типу вещи — первым русским словам названия.
  * По разделу витрины код не определить: в «Головных уборах» и шапки, и балаклавы, в «Аксессуарах» — ремни и кошельки.
- * Тип неоднозначен («Сумка», «Клатч», «Картхолдер») — null: лучше без кода, чем с чужим.
+ * Тип неоднозначен («Клатч», «Олимпийка») — null: лучше без кода, чем с чужим.
+ * «Сумка», «Картхолдер» и «Очки» сами по себе кода не дают: только модели из CHECKED, проверенные по карточке и фото
+ * (docs/seo/google-merchant-2026-12.md). Репортёрские, шоперы и сумки-рюкзаки остаются без кода, новая модель — тоже, пока её не проверят.
  */
 const TAXONOMY = "https://www.google.com/basepages/producttype/taxonomy-with-ids.en-US.txt"
 
@@ -27,8 +29,43 @@ const TYPES: [RegExp, number, string][] = [
   [/^сумка(?!-).*\bduffle\b/, 103, "Luggage & Bags > Duffel Bags"],
 ]
 
+/** Проверенные модели: название целиком, после него — только расцветка. «London Backpack Black» — другая модель, кода нет */
+const CHECKED: [string, number][] = [
+  ["картхолдер diesel", 2668], // Handbags, Wallets & Cases > Wallets & Money Clips
+  ["очки avavav panda", 178], // Clothing Accessories > Sunglasses
+  ["сумка stone island 9200014 coated nylon metal in econyl", 104], // Luggage & Bags > Fanny Packs
+  // Handbags, Wallets & Cases > Handbags
+  ["сумка calvin klein all day saddle", 3032],
+  ["сумка calvin klein drawstring crossbody bag", 3032],
+  ["сумка calvin klein knotted shoulder bag", 3032],
+  ["сумка calvin klein sherpa shoulder bag", 3032],
+  ["сумка calvin klein ultralight shoulder bag", 3032],
+  ["сумка carhartt wip essential handbag", 3032],
+  ["сумка misbhv hobo bag", 3032],
+  ["сумка misbhv hobo suede bag", 3032],
+  ["сумка misbhv jacquard monogram shoulder bag mini", 3032],
+  ["сумка misbhv jacquard monogram shoulder bag small", 3032],
+  ["сумка misbhv nylon monogram shoulder bag mini", 3032],
+  ["сумка misbhv london bag", 3032],
+  ["сумка misbhv london mini bag", 3032],
+]
+
+/** Слова расцветок. Незнакомое слово после модели считаем другой моделью: код не ставится, пока слово не добавят сюда */
+const COLOR_WORDS = new Set((
+  "black white off ivory cream creme bone chalk ecru natural grey gray anthracite charcoal silver ash slate stone granite pebble shale heather melange " +
+  "blue navy sky indigo denim sapphire lagoon mist green olive khaki pine moss mint sage pistachio lime forest cypress spruce highland " +
+  "beige sand tan taupe oat camel caramel desert tobacco brown chocolate walnut coco mahogany copper peanut cork " +
+  "red burgundy merlot sangria berry pink rose petal coral mauve orange pumpkin rust amber yellow gold honey taxi purple violet lavender lilac " +
+  "multi multicolor camo duck wind chime crockery beauty eclipse " +
+  "dark light deep pale bright washed baby trim and"
+).split(" "))
+
+const isColor = (rest: string) => rest.split(/[\s/&,-]+/).filter(Boolean).every((w) => COLOR_WORDS.has(w))
+
+const checked = (t: string) => CHECKED.find(([m]) => t === m || (t.startsWith(`${m} `) && isColor(t.slice(m.length))))
+
 export function googleCategory(title: string): { "@type": "CategoryCode"; inCodeSet: string; codeValue: string } | null {
-  const t = title.trim().toLowerCase()
-  const hit = TYPES.find(([re]) => re.test(t))
-  return hit ? { "@type": "CategoryCode", inCodeSet: TAXONOMY, codeValue: String(hit[1]) } : null
+  const t = title.trim().toLowerCase().replace(/\s+/g, " ")
+  const code = checked(t)?.[1] ?? TYPES.find(([re]) => re.test(t))?.[1]
+  return code ? { "@type": "CategoryCode", inCodeSet: TAXONOMY, codeValue: String(code) } : null
 }
