@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { futureDate, salePreorder } from "../preorder"
+import { googleCategory } from "../google-category"
 import { productJsonLd } from "../product-ld"
 import { SITE_URL } from "../site"
 import { rssXml, yandexXml } from "../feed-xml"
@@ -114,4 +115,55 @@ test("выгрузки: нет штрихкодов или запрос не у�
     assert.doesNotMatch(rssXml(p, {}, t), /identifier_exists|g:gtin/)
     assert.match(rssXml(p, { p: { description: null, specs: null, gtin: { v_M: "4006381333931" } } }, t), /<g:gtin>4006381333931<\/g:gtin>/)
   }
+})
+
+type Shop = Parameters<typeof productJsonLd>[2]
+const FREE = { free_shipping_from: 20000, free_shipping_methods: ["cdek-pvz"] } as unknown as Shop
+type Terms = { shippingDetails: { shippingRate?: { value: number }; deliveryTime: Record<string, unknown> }; hasMerchantReturnPolicy: Record<string, unknown> }
+const none = { summary: { count: 0, average: 0 }, reviews: [] } as unknown as Parameters<typeof productJsonLd>[1]
+const offers = (p: CatalogProduct, shop: Shop = FREE) => {
+  const d = productJsonLd(p, none, shop) as unknown as Node
+  return (d.hasVariant ?? [d]).map((x) => x.offers as unknown as Terms)
+}
+
+test("возврат: покупатель сам платит перевозчику — без суммы", () => {
+  for (const o of offers(product([v("S", 1), v("M", 0)]))) {
+    assert.equal(o.hasMerchantReturnPolicy.returnFees, "https://schema.org/ReturnFeesCustomerResponsibility")
+    assert.equal("returnShippingFeesAmount" in o.hasMerchantReturnPolicy, false)
+    assert.deepEqual([o.hasMerchantReturnPolicy.merchantReturnDays, o.hasMerchantReturnPolicy.returnMethod], [7, "https://schema.org/ReturnByMail"])
+  }
+})
+
+test("срок передачи перевозчику — только у размера в наличии", () => {
+  const day = (minValue: number, maxValue: number) => ({ "@type": "QuantitativeValue", minValue, maxValue, unitCode: "DAY" })
+  const times = (p: CatalogProduct) => offers(p).map((o) => o.shippingDetails.deliveryTime.handlingTime)
+  const mixed = product([v("S", 0), v("M", 3), v("XL", 1, { preorder: true }), v("XXL", 0, { preorder: true })], { preorder_sizes: ["XL", "XXL"], preorder_date: "2026-12-31" })
+  assert.deepEqual(times(mixed), [undefined, day(0, 1), undefined, undefined])
+  assert.deepEqual(times(product([v("M", 1)], { preorder: true, preorder_date: "2027-01-20" })), [undefined])
+  assert.deepEqual(times(product([v("M", 0)])), [undefined])
+  for (const o of offers(mixed)) assert.deepEqual(o.shippingDetails.deliveryTime.transitTime, day(1, 6))
+})
+
+test("стоимость доставки — ноль от порога, ниже порога не выдумываем", () => {
+  const rate = (price: number, shop?: Shop) => offers(product([v("M", 1, { price })]), shop)[0].shippingDetails.shippingRate?.value
+  assert.deepEqual([rate(19999), rate(20000), rate(20001)], [undefined, 0, 0])
+  assert.equal(rate(30000, { ...FREE, free_shipping_from: 0 } as Shop), undefined)
+  assert.equal(rate(30000, { ...FREE, free_shipping_methods: ["pochta"] } as Shop), undefined)
+})
+
+test("категория: код Google по типу вещи, раздел — у группы; неоднозначное не угадываем", () => {
+  const code = (t: string) => googleCategory(t)?.codeValue
+  assert.deepEqual(["Куртка Calvin Klein", "Утепленный бомбер Calvin Klein", "Утепленный жилет Calvin Klein Puffer Vest", "Джинсовая куртка Carhartt WIP", "Джинсы Diesel", "Шорты C.P. Company Eco-Chrome R Short Swim Blue", "Шорты Market", "Топ AVAVAV", "Худи шерпа Calvin Klein", "Женские трусы-стринги Calvin Klein", "Балаклава C.P. Company", "Бейсболка Oakley", "Рюкзак Diesel", "Сумка C.P. Company Nylon B Lens Waist Bag Black", "Кеды Nike"].map(code),
+    ["5598", "5598", "1831", "5598", "204", "211", "207", "212", "212", "2562", "1786", "173", "100", "104", "187"])
+  for (const t of ["Сумка MISBHV Hobo Bag Black", "Сумка-рюкзак C.P. Company", "Клатч Calvin Klein", "Картхолдер Diesel Black", "Набор футболок Calvin Klein 3-Pack", "Олимпийка Calvin Klein Tech Knit Track Black", "Топпер Nike"]) assert.equal(code(t), undefined, t)
+
+  const category = { handle: "golovnye-ubory", name: "Головные уборы" } as CatalogProduct["category"]
+  const cats = (title: string, sizes: string[]) => {
+    const d = productJsonLd(product(sizes.map((s) => v(s, 1)), { title, category }), none, FREE) as unknown as Node
+    return [d.category, d.hasVariant?.[0].category].map((c) => (c as { codeValue?: string })?.codeValue ?? c)
+  }
+  assert.deepEqual(cats("Балаклава Nike", ["S", "M"]), ["Головные уборы", "1786"])
+  assert.deepEqual(cats("Балаклава Nike", ["One Size"]), ["1786", undefined])
+  assert.deepEqual(cats("Сумка MISBHV Hobo Bag", ["S", "M"]), ["Головные уборы", undefined])
+  assert.deepEqual(cats("Сумка MISBHV Hobo Bag", ["One Size"]), ["Головные уборы", undefined])
 })

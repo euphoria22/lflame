@@ -1,4 +1,5 @@
 import type { ShopOptions } from "./catalog"
+import { googleCategory } from "./google-category"
 import { productText } from "./product-specs"
 import type { Reviews } from "./reviews"
 import { routes } from "./routes"
@@ -34,22 +35,23 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
       ...(pre && p.preorder_starts ? { availabilityStarts: p.preorder_starts } : {}),
     }
   }
-  const terms = (price: number) => ({
+  const terms = (v: CatalogVariant) => ({
     priceCurrency: "RUB",
     itemCondition: `${S}NewCondition`,
     seller: { "@type": "Organization", name: SITE_NAME },
-    shippingDetails: offerShipping(price, shop),
-    // Условия возврата со страницы «Обмен и возврат»: 7 дней, отправка за счёт покупателя
+    shippingDetails: offerShipping(v.price, shop, v.available > 0 && !isPre(v)),
+    // Условия возврата со страницы «Обмен и возврат»: 7 дней; покупатель сам выбирает перевозчика и платит ему.
+    // ReturnShippingFees здесь неверно: это плата, которую берёт магазин, и к ней нужна сумма
     hasMerchantReturnPolicy: {
       "@type": "MerchantReturnPolicy",
       applicableCountry: "RU",
       returnPolicyCategory: `${S}MerchantReturnFiniteReturnWindow`,
       merchantReturnDays: 7,
       returnMethod: `${S}ReturnByMail`,
-      returnFees: `${S}ReturnShippingFees`,
+      returnFees: `${S}ReturnFeesCustomerResponsibility`,
     },
   })
-  const offer = (v: CatalogVariant, link: string) => ({ "@type": "Offer", url: link, price: v.price, ...status(v), ...terms(v.price) })
+  const offer = (v: CatalogVariant, link: string) => ({ "@type": "Offer", url: link, price: v.price, ...status(v), ...terms(v) })
   const code = (v: CatalogVariant) => ({ sku: v.sku ?? v.id, ...(v.gtin ? { gtin: v.gtin } : {}) })
 
   const vs = p.variants.filter((v) => v.price > 0)
@@ -58,8 +60,11 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
     description: clip(productText(p.description, p.specs).join(" ") || p.title, 500),
     ...(p.brand ? { brand: { "@type": "Brand", name: p.brand.name } } : {}),
     ...(p.color_name ? { color: p.color_name } : {}),
-    ...(p.category ? { category: p.category.name } : {}),
   }
+  // Категория: код Google — у товара, который продаётся; название раздела — у группы. Кода нет — у размера категории нет,
+  // а у одиночного товара остаётся название раздела
+  const gpc = googleCategory(p.title)
+  const section = p.category ? { category: p.category.name } : {}
   const base = {
     name: p.title,
     image: images,
@@ -80,7 +85,7 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
 
   if (vs.length < 2) {
     const v = vs[0]
-    return { "@context": "https://schema.org", "@type": "Product", ...base, ...(v ? { ...code(v), ...(v.size !== "One Size" ? { size: v.size } : {}), offers: offer(v, url) } : {}) }
+    return { "@context": "https://schema.org", "@type": "Product", ...base, ...(gpc ? { category: gpc } : section), ...(v ? { ...code(v), ...(v.size !== "One Size" ? { size: v.size } : {}), offers: offer(v, url) } : {}) }
   }
 
   return {
@@ -88,6 +93,7 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
     "@type": "ProductGroup",
     "@id": `${url}#product`,
     ...base,
+    ...section,
     productGroupID: String(groupId(p.handle)),
     variesBy: `${S}size`,
     // Адрес размера — та же страница с выбранным размером; canonical у неё один, без ?size=
@@ -97,6 +103,7 @@ export function productJsonLd(p: CatalogProduct, reviews: Reviews, shop: ShopOpt
       ...code(v),
       size: v.size,
       ...common,
+      ...(gpc ? { category: gpc } : {}),
       ...(images.length ? { image: images[0] } : {}),
       offers: offer(v, `${url}?size=${encodeURIComponent(v.size)}`),
     })),
