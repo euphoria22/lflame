@@ -11,14 +11,19 @@ const RUSSIA = { "@type": "DefinedRegion", addressCountry: "RU" }
 const ZERO = { "@type": "MonetaryAmount", value: 0, currency: "RUB" }
 /** СДЭК до пункта выдачи: 1–6 рабочих дней */
 const TRANSIT = { "@type": "QuantitativeValue", minValue: 1, maxValue: 6, unitCode: "DAY" }
+/** Вещь из наличия передаём перевозчику в день заказа или на следующий рабочий день (подтверждено владельцем 26.12.2026) */
+const HANDLING = { "@type": "QuantitativeValue", minValue: 0, maxValue: 1, unitCode: "DAY" }
 const isFree = (o: Free) => o.free_shipping_from > 0 && o.free_shipping_methods.includes("cdek-pvz")
 
-/** У товара: доставка по России; цена — только если товар сам дотягивает до бесплатной доставки */
-export function offerShipping(price: number, o: Free) {
+/**
+ * У размера: доставка по России; цена — только если он сам дотягивает до бесплатной доставки.
+ * Срок передачи перевозчику — только у вещи в наличии: предзаказ ещё едет, распроданное не отправляем.
+ */
+export function offerShipping(price: number, o: Free, inStock: boolean) {
   return {
     "@type": "OfferShippingDetails",
     shippingDestination: RUSSIA,
-    deliveryTime: { "@type": "ShippingDeliveryTime", transitTime: TRANSIT },
+    deliveryTime: { "@type": "ShippingDeliveryTime", ...(inStock ? { handlingTime: HANDLING } : {}), transitTime: TRANSIT },
     ...(isFree(o) && price >= o.free_shipping_from ? { shippingRate: ZERO } : {}),
   }
 }
