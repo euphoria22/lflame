@@ -5,7 +5,7 @@ import { historyState } from "./check"
 import { cleanDescription } from "./fields"
 import { loadFacts, reviewApplied, sameFacts } from "./product"
 import { changedFacts, describeFacts, Facts, readFacts } from "./review"
-import { Actor, announce, db, getVersion, locked, lockProduct, Recheck, Skip, Trx, writeTexts } from "./write"
+import { Actor, announce, Busy, db, getVersion, locked, lockProduct, Recheck, Skip, Trx, writeTexts } from "./write"
 
 /**
  * Партии описаний (ТЗ, п. 9.12): черновик → согласование владельцем → публикация → откат.
@@ -167,7 +167,8 @@ async function loop(c: MedusaContainer, items: Item[], kind: "publish" | "rollba
       lines.push({ ...base, ...r })
     } catch (e) {
       const reason = human(e as Error)
-      if (e instanceof Skip) {
+      // Занят — не решение по товару: строка остаётся согласованной, повторный запуск её возьмёт
+      if (e instanceof Skip && !(e instanceof Busy)) {
         // Публикация: строка закрыта как пропущенная. Откат: новый текст остаётся, причина видна в строке
         if (e instanceof Recheck) await recheck(db(c), i.id, reason)
         else if (kind === "publish") await db(c).raw("update product_text_batch_item set status = 'skipped', reason = ?, updated_at = now() where id = ? and status in ('pending', 'error')", [reason, i.id])

@@ -237,6 +237,20 @@ try {
     return [out.every(Boolean), out.map((x, k) => `${k ? "пустая строка" : "null"}: ${x ? "как было" : "изменилось"}`).join(", ")]
   })
 
+  // Только с Redis: замок держит другой процесс, например упавший посреди записи
+  if (process.env.REDIS_LOCAL) {
+    const { default: Redis } = await import("ioredis"), redis = new Redis(process.env.REDIS_LOCAL)
+    await step(G3, "товар занят дольше ожидания: строка партии не закрывается, карточка не сохраняется молча; освободился — повтор публикует", async () => {
+      const p = take(), q = take(), b = await newBatch("Занят", [{ id: p.id, next: "Текст партии." }, { id: q.id, next: "Сосед." }]), save = await openCard(p.id); await approve(b)
+      await redis.set(`medusa_lock:product-text:${p.id}`, "другой процесс", "EX", 60)
+      const [r, s] = await Promise.all([publish(b), save({ description: "Правка сотрудника." })]), first = r.body.report, same = (await prod(p.id)).description === p.description
+      await redis.del(`medusa_lock:product-text:${p.id}`)
+      const again = (await publish(b)).body.report
+      return [first.errors.length === 1 && first.applied.length === 1 && s.status === 409 && same && again.applied.length === 1 && again.untouched.length === 1 && (await prod(p.id)).description === "Текст партии.", `сначала: ${short(first)} (${first.errors[0]?.reason}); карточка — ${s.status}; повтор: ${short(again)}`]
+    })
+    redis.disconnect()
+  }
+
   // 4. Возврат одного описания
   const G4 = "4. Возврат описания", restore = (id, version_id, head, fields) => call(BACK, "POST", `${T}/products/${id}/restore`, { version_id, head, fields })
   const prep = async () => {

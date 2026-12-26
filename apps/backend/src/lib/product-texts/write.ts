@@ -24,15 +24,18 @@ export class Skip extends Error {
 }
 /** Изменились исходные данные: согласованный текст устарел, строке нужна повторная проверка */
 export class Recheck extends Skip {}
+/** Товар временно занят: ничего не решено, действие можно повторить */
+export class Busy extends Skip {}
 
 /**
  * Одна запись текста товара за раз: карточка, массовая правка, партия и откат ждут друг друга, проверка и сама запись не разрываются.
- * Ключи по порядку — двое не ждут друг друга по кругу
+ * Ключи по порядку — двое не ждут друг друга по кругу.
+ * expire: сервер упал посреди записи — замок в Redis снимется сам раньше, чем кончится ожидание (timeout); у живой операции он продлевается
  */
 export async function locked<T>(c: MedusaContainer, ids: string[], job: () => Promise<T>): Promise<T> {
   const keys = [...new Set(ids)].sort().map((id) => `product-text:${id}`)
-  try { return await c.resolve(Modules.LOCKING).execute(keys, job, { timeout: 15 }) }
-  catch (e) { throw /Timed-out acquiring lock/i.test((e as Error).message) ? new Skip("Товар занят другой операцией — повторите") : e }
+  try { return await c.resolve(Modules.LOCKING).execute(keys, job, { timeout: 15, expire: 10 }) }
+  catch (e) { throw /Timed-out acquiring lock/i.test((e as Error).message) ? new Busy("Товар занят другой операцией — повторите") : e }
 }
 
 export type Write = {
