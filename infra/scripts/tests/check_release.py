@@ -8,6 +8,7 @@ python3 infra/scripts/tests/check_release.py [путь_к_копии_репоз�
 """
 
 import fcntl
+import hashlib
 import re
 import shutil
 import subprocess
@@ -34,11 +35,15 @@ def one(case, phase="release-check"):
             "load_env() { POSTGRES_USER=qa; POSTGRES_PASSWORD=qa; BACKUP_PASSPHRASE=qa; }\n"
         )
         (p / "backup.sh").write_text(
-            'printf b > fake; echo "Бэкап: fake (1)";echo "Отправлен в sandbox"\n'
+            'echo "backup $1" >>"$LOG"\n'
+            'if [[ $CASE == backupfail ]]; then exit 1; fi\n'
+            'if [[ $CASE != emptybackup ]]; then printf b > fake; fi\n'
+            'echo "Бэкап: fake (1)"\n'
+            'if [[ $CASE != remotemissing ]]; then echo "Отправлен в sandbox"; fi\n'
         )
         for name, cmd in {
-            "git": """case "$1" in branch) echo main;; log) echo "84cfc0d QA";; rev-parse)
-  if [[ $CASE == moved || -e moved || ( $CASE == changedhead && -f migrated ) ]]; then echo "bbbbb0de93aa18df9f8686494da53495a9cb1cdc"
+            "git": """case "$1" in branch) echo main;; pull) touch pulled;; log) echo "84cfc0d QA";; rev-parse)
+  if [[ ( $CASE == pullchanged && -e pulled ) || $CASE == moved || -e moved || ( $CASE == changedhead && -f migrated ) ]]; then echo "bbbbb0de93aa18df9f8686494da53495a9cb1cdc"
   else echo "84cfc0de93aa18df9f8686494da53495a9cb1cdc"; fi;; status) [[ $CASE != gitfail ]] || exit 1; if [[ $CASE == dirty ]]; then echo " M infra/x"; fi;; esac""",
             "df": "echo 35G",
             "grep": 'if [[ "$*" == *infra/.env* ]]; then exit 0; fi; exec /usr/bin/grep "$@"',
@@ -68,15 +73,22 @@ case "$*" in
       *) echo 9;;
     esac;;
   'compose '*" build --build-arg "*) if [[ $CASE == movedlate ]]; then touch moved; fi;;
-  'compose '*" up -d postgres redis backend") touch started;;
+  'compose '*" up -d "*"postgres redis backend") touch started;;
   *' createdb '*) if [[ $CASE == race ]]; then echo 'createdb: database already exists' >&2; exit 1; fi;;
   'network create '*) if [[ $CASE == netrace ]];then echo 'network already exists' >&2; exit 1;fi;;
+  'compose '*" ps postgres --status running -q")
+    if [[ $CASE == psfail ]]; then exit 1; fi
+    if [[ $CASE != pgstopped ]]; then echo containerid; fi;;
+  'compose '*" ps --all -q") if [[ $CASE == bootlive ]]; then echo containerid; fi;;
+  'volume ls -q') if [[ $CASE == bootvolume ]]; then echo lflame_pgdata; fi;;
   'compose '*" ps "*) echo containerid;;
   'compose '*" exec "*'api/revalidate'*) if [[ $CASE == stalepages ]]; then exit 1; fi;;
   'compose '*" exec "*'storefront'*) if [[ $CASE == sfdead || $CASE == deadsite ]];then exit 7; fi;;
   'inspect '*) if [[ $PHASE == deploy ]]; then
-      if [[ $CASE == otherversion ]]; then echo "$B"; elif [[ -e started || $CASE == resume ]] && [[ $CASE != wrongstart ]]; then echo "$D"; else echo "$A"; fi; exit 0; fi
+      if [[ $CASE == routine ]]; then echo "$A"; elif [[ $CASE == otherversion ]]; then echo "$B"; elif [[ -e started || $CASE == resume ]] && [[ $CASE != wrongstart ]]; then echo "$D"; else echo "$A"; fi; exit 0; fi
     if [[ $CASE == wrongimage ]]; then echo sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi;;
+  'image inspect '*"lflame-cms:before-"*) if [[ $CASE == missingcms ]]; then exit 1; fi; echo "$A";;
+  'image inspect '*"lflame-storefront:before-"*) if [[ $CASE == replacedstore ]]; then echo "$B"; else echo "$A"; fi;;
   'image inspect '*"lflame-backend:check-"*) if [[ $PHASE == deploy ]]; then if [[ $CASE == imagegone ]]; then exit 1; fi; echo "$D"; else echo "$A"; fi;;
   'image inspect '*) echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;;
   'run '*)
@@ -116,15 +128,22 @@ exit 0
         )
         state = w / "infra/.deploy-state/checked"
         if phase == "deploy":
-            a = ["--without-check"] if case == "nocheck" else []
+            a = ["--without-check"] if case in ("nocheck", "bypassrollback") else []
+            if case in ("bootempty", "bootlive", "bootvolume"):
+                a = ["--bootstrap"]
+            if case in ("routine", "pullchanged", "differentcode"):
+                code = REV if case != "differentcode" else "old code"
+                prev = hashlib.sha256((code + "\n").encode()).hexdigest()[:16]
+                (state.parent / "backend").write_text(prev + "\n")
             for name in (".env", ".env.backend", "certs/russian-trusted-ca.pem"):
                 (w / "infra" / name).parent.mkdir(exist_ok=True)
                 (w / "infra" / name).write_text("MEDUSA_PUBLISHABLE_KEY=qa\nSITE_DOMAIN=qa\n")
-            result = {"checkfailed": "failed", "nocheck": "failed", "afterrollback": "rollback"}.get(case, "ok")
-            when = int(time.time()) - (90000 if case == "expired" else 60)
-            if case != "usual":
+            result = {"checkfailed": "failed", "nocheck": "failed", "bypassrollback": "rollback", "afterrollback": "rollback"}.get(case, "ok")
+            when = int(time.time()) - (90000 if case == "expired" else -120000 if case == "future" else 60)
+            if case not in ("usual", "bootempty", "bootlive", "bootvolume", "routine", "pullchanged", "differentcode"):
                 state.write_text(
                     f"RESULT={result}\nREV={REV}\nIMAGE={D if case != 'damaged' else ''}\n"
+                    f"PREV_BACKEND={A}\nPREV_CMS={A}\nPREV_STOREFRONT={A}\n"
                     f"CANDIDATE=lflame-backend:check-qa\nLABEL=before-20261226-1437\nTIME={when}\n"
                 )
         if case == "newlabel":
@@ -149,14 +168,23 @@ exit 0
 def run_deploy(case):
     """Выкладка после проверки: только проверенный коммит и образ, отказ — до любых изменений"""
     rc, out, log, state = one(case, "deploy")
-    success = case in ("pinned", "resume", "usual", "nocheck")
+    success = case in ("pinned", "resume", "bootempty", "routine")
     if (rc == 0) != success or ("== Готово" in out) != success:
         return f"код {rc}, ожидался {'успех' if success else 'отказ'}. {out.strip()[-180:]}"
     pulled, rebuilt = "git pull" in log, " build backend" in log
-    if case in ("usual", "nocheck"):
-        return None if pulled and rebuilt else "обычная выкладка должна обновить код и собрать Medusa"
-    if pulled or rebuilt:
-        return "проверенную версию подменили: git pull или новая сборка Medusa"
+    if case in ("nocheck", "bypassrollback") and not state:
+        return "флаг удалил прежний результат проверки"
+    if case == "bootempty":
+        return None if rebuilt and "postgres redis backend" in log and "backup pre-deploy" not in log else "неверный первый запуск"
+    if case == "routine":
+        return None if pulled and not rebuilt and "backup pre-deploy" in log else "обновление без изменений Medusa нарушено"
+    if (pulled and case != "pullchanged") or rebuilt:
+        return "неожиданное обновление кода или пересборка Medusa"
+    if case in ("psfail", "pgstopped") and "backup pre-deploy" in log:
+        return "попытка бэкапа без подтверждённого PostgreSQL"
+    if case in ("pinned", "resume") and ("backup pre-deploy" not in log or
+            log.index("backup pre-deploy") > log.index("postgres redis backend")):
+        return "свежий бэкап должен предшествовать запуску Medusa"
     if case in ("pinned", "resume"):
         if f"docker tag {D} lflame-backend:latest" not in log:
             return "запущен не проверенный образ"
@@ -176,6 +204,8 @@ def run(case, phase):
         return run_deploy(case)
     rc, out, log, state = one(case, phase)
     ok_state = bool(state) and "RESULT=ok" in state and f"REV={REV}" in state and f"IMAGE={A}" in state
+    if ok_state and any(f"PREV_{name}={A}" not in state for name in ("BACKEND", "CMS", "STOREFRONT")):
+        return "не записаны исходные образы для отката"
     if phase == "release-check" and case != "locked" and ok_state != (case in ("ok", "bigcms", "neworder")):
         return f"неверный итог для выкладки: {state}"
     if case in ("rollback", "sfdead") and "RESULT=rollback" not in (state or ""):
@@ -246,6 +276,21 @@ if __name__ == "__main__":
         "wrongstart",
         "deadsite",
         "lockeddeploy",
+        "psfail",
+        "pgstopped",
+        "backupfail",
+        "emptybackup",
+        "remotemissing",
+        "missingcms",
+        "replacedstore",
+        "future",
+        "bypassrollback",
+        "bootempty",
+        "bootlive",
+        "bootvolume",
+        "routine",
+        "pullchanged",
+        "differentcode",
     )
     failed = n = 0
     for phase, cases in (("release-check", checks), ("rollback", rollbacks), ("deploy", deploys)):

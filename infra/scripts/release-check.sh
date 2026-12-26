@@ -60,7 +60,13 @@ existing=$(sql postgres "select 1 from pg_database where datname = '$COPY'") || 
 echo "   коммит $REV, свободно ${FREE} ГБ"
 
 echo "== 2. Метка работающих версий: $LABEL"
-for s in backend cms storefront; do docker tag "$(docker inspect -f '{{.Image}}' "$("${C[@]}" ps -q "$s")")" "lflame-$s:$LABEL"; done
+declare -A previous
+for s in backend cms storefront; do
+  cid=$("${C[@]}" ps -q "$s") || stop "не найден контейнер $s"
+  previous[$s]=$(docker inspect -f '{{.Image}}' "$cid") || stop "неизвестен образ $s"
+  [[ ${previous[$s]} =~ ^sha256:[0-9a-f]{64}$ ]] || stop "неверный идентификатор образа $s"
+  docker tag "${previous[$s]}" "lflame-$s:$LABEL"
+done
 
 echo "== 3. Бэкап"
 # До выгрузки и после восстановления. Новые строки при работающем сайте допустимы.
@@ -146,7 +152,8 @@ CHANGES=$(git status --porcelain --untracked-files=no) || stop "не удало�
 [[ $HEAD_NOW == "$REV" && -z $CHANGES ]] || stop "код изменился во время проверки"
 
 [ "$(docker image inspect -f '{{.Id}}' "$CANDIDATE")" = "$IMAGE" ] || stop "проверенный образ подменили"
-printf '%s\n' "RESULT=ok" "REV=$REV" "IMAGE=$IMAGE" "CANDIDATE=$CANDIDATE" "LABEL=$LABEL" "TIME=$(date +%s)" > "$TMP/checked"
+printf '%s\n' "RESULT=ok" "REV=$REV" "IMAGE=$IMAGE" "CANDIDATE=$CANDIDATE" "LABEL=$LABEL" "TIME=$(date +%s)" \
+  "PREV_BACKEND=${previous[backend]}" "PREV_CMS=${previous[cms]}" "PREV_STOREFRONT=${previous[storefront]}" > "$TMP/checked"
 cp "$TMP/checked" "$CHECKED.new"; mv -f "$CHECKED.new" "$CHECKED"
 passed=1
 
