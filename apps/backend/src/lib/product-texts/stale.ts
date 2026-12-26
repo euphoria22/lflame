@@ -46,9 +46,11 @@ export async function sortStale(c: MedusaContainer, sent: Sent[], actor: () => P
   }
   if (out.length) {
     const who = await actor()
+    // ТЗ, п. 9.12. Новый вариант получает свой id. Кнопки старой вкладки по прежнему id вернут 409.
     for (const x of out) await db(c).raw(
       `insert into product_text_draft (id, product_id, field, text, base, actor_id, actor_name) values (?, ?, ?, ?, ?, ?, ?)
-       on conflict (product_id, field, actor_id) where deleted_at is null do update set text = excluded.text, base = excluded.base, actor_name = excluded.actor_name, updated_at = now()`,
+       on conflict (product_id, field, actor_id) where deleted_at is null do update
+         set id = excluded.id, text = excluded.text, base = excluded.base, actor_name = excluded.actor_name, updated_at = now()`,
       [`ptd_${randomUUID().replace(/-/g, "")}`, x.id, x.field, x.draft, x.base, who.id, who.name])
   }
   return out.map(({ base: _, ...x }) => x)

@@ -149,6 +149,28 @@ try {
     const url = `${T}/products/${own.id}/drafts/${d.id}`, old = await call(BACK, "POST", url, { action: "apply", seen: "другой текст" }), r = await call(BACK, "POST", url, { action: "apply", seen: h.current.description })
     return [old.status === 409 && r.body.changed && (await prod(own.id)).description === "Вариант сотрудника." && (await drafts(own.id)).length === 0 && (await versions(own.id))[0].actor_name, `сравнили не с тем текстом — ${old.status}, с текущим — ${r.status}`]
   })
+  // Сотрудник повторно сохраняет свою правку после конфликта. Старая кнопка не должна применить или удалить заменивший её текст.
+  for (const action of ["apply", "drop"]) {
+    const button = action === "apply" ? "Поставить этот вариант" : "Убрать"
+    await step(G3, `«${button}» со старого экрана оставляет новый черновик до повторной проверки`, async () => {
+      const p = take(), save = await openCard(p.id)
+      await batchOn(p)
+      const first = await save({ description: "Вариант А" })
+      const shown = await history(p.id), old = shown.drafts?.find((x) => x.field === "description")
+      if (first.status !== 409 || old?.text !== "Вариант А") return [false, "Вариант А не отложен"]
+      const second = await save({ description: "Вариант Б" })
+      const act = (id) => call(BACK, "POST", `${T}/products/${p.id}/drafts/${id}`, { action, seen: shown.current.description })
+      const stale = await act(old.id)
+      const after = await history(p.id), fresh = after.drafts?.find((x) => x.field === "description")
+      if (second.status !== 409 || stale.status !== 409 || after.current.description !== shown.current.description || fresh?.text !== "Вариант Б") {
+        return [false, `Старая кнопка вернула ${stale.status}, на сайте ${cut(after.current.description)}, в черновике ${cut(fresh?.text)}`]
+      }
+      const accepted = await act(fresh.id), live = await prod(p.id)
+      const expected = action === "apply" ? "Вариант Б" : shown.current.description
+      return [accepted.status === 200 && live.description === expected && (await drafts(p.id)).length === 0,
+        `Старая кнопка вернула ${stale.status}, после проверки варианта Б — ${accepted.status}`]
+    })
+  }
   for (const order of ["текст, потом другое поле", "другое поле, потом текст"]) await step(G3, `две вкладки карточки: ${order}`, async () => {
     const p = take(), a = await openCard(p.id), b = await openCard(p.id), acts = [() => a({ description: "Текст из вкладки А." }), () => b({ subtitle: "Из вкладки Б" })]
     if (order.startsWith("другое")) acts.reverse()
