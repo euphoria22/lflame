@@ -1,6 +1,6 @@
 # Предупреждения Google о товарах продавца (26.12.2026)
 
-Ветка `fix/google-merchant-ld`. В main не слито, на сайте не менялось.
+Слито в main 26.12.2026 (`61def74`), не выложено. Владелец проверил четыре образца в Google Rich Results Test: 9 предложений действительны, предупреждения совпали с прогнозом. Коды сумок — отдельная ветка `feat/google-category-bags`.
 
 ## Первоисточники
 
@@ -32,62 +32,25 @@
 
 Достоверной ставки или верхней границы нет. Сайт запрашивает цену у СДЭК для города и посылки и прибавляет наценку из настроек; предела нет ни в коде, ни на `/delivery`. Регионы внутри страны Google поддерживает только для США, Австралии, Канады и Японии, поэтому одна сумма означала бы всю Россию. Честно закрыть предупреждение можно, только если магазин введёт единый тариф или гарантированный максимум.
 
-## Товары без кода (55)
+## Разбор 55 товаров без кода
 
-47 сумок, 3 сумки-рюкзака, клатч, картхолдер, очки; ещё набор футболок и олимпийка — группы, раздел указан у группы. Сумкам мог бы подойти код 3032 (Handbags), но среди них репортёрские, шоперы и мужские модели — решает владелец.
+Каждый товар проверен по карточке (тип, «Для кого», детали) и двум фото. Код получили 23, предупреждений о категории станет 30 вместо 53. У остальных 958 товаров код не изменился.
 
-- Картхолдер Diesel Black
-- Клатч Calvin Klein Monologo Zip Pouch Black
-- Набор футболок Calvin Klein Cotton Classics 3-Pack Grey Heather Multi
-- Очки AVAVAV Panda Black
-- Олимпийка Calvin Klein Tech Knit Track Black
-- Сумка Calvin Klein All Day Saddle Black
-- Сумка Calvin Klein Cargo Reporter Bag Black
-- Сумка Calvin Klein Drawstring Crossbody Bag Black
-- Сумка Calvin Klein Drawstring Crossbody Bag Sky Gray
-- Сумка Calvin Klein Drawstring Crossbody Bag Wind Chime
-- Сумка Calvin Klein Drawstring Tote Bag Black
-- Сумка Calvin Klein Emblem Logo Slim Reporter Bag
-- Сумка Calvin Klein Jeans Monologo Black
-- Сумка Calvin Klein Jeans Ring Black
-- Сумка Calvin Klein Knotted Shoulder Bag Black
-- Сумка Calvin Klein Knotted Shoulder Bag Crockery
-- Сумка Calvin Klein Matte Nylon Reporter Bag Decadent Chocolate
-- Сумка Calvin Klein Nylon Reporter Bag Black
-- Сумка Calvin Klein Pebbled Reporter Bag Black
-- Сумка Calvin Klein Sherpa Shoulder Bag Black
-- Сумка Calvin Klein Slim Reporter Bag Black
-- Сумка Calvin Klein Sport Essentials Black
-- Сумка Calvin Klein Structured Reporter Bag Granite Gray
-- Сумка Calvin Klein Ultralight Shoulder Bag Black
-- Сумка Carhartt WIP Essential Handbag Black
-- Сумка Carhartt WIP Essential Handbag Camo Duck Desert
-- Сумка Carhartt WIP Essentials Bag Small Office Green
-- Сумка Carhartt WIP Essentials Bag Small Highland
-- Сумка Carhartt WIP Essentials Bag Small Peanut
-- Сумка Carhartt WIP Essentials Bag Small Shale
-- Сумка Carhartt WIP Kickflip Shoulder Bag Black
-- Сумка Carhartt WIP Richmond Shoulder Bag Black
-- Сумка Diesel RAVE CROSSBODY Black
-- Сумка Misbhv Hobo Bag Black
-- Сумка MISBHV Hobo Suede Bag Brown
-- Сумка Misbhv Jacquard Monogram Shoulder Bag Mini Multicolor
-- Сумка MISBHV Jacquard Monogram Shoulder Bag Small
-- Сумка MISBHV Jacquard Monogram Shoulder Bag Small Black
-- Сумка MISBHV London Bag Black
-- Сумка MISBHV London Bag Black & White Trim
-- Сумка MISBHV London Mini Bag Black
-- Сумка MISBHV London Mini Bag Black & White Trim
-- Сумка Misbhv Nylon Monogram Shoulder Bag Mini Black
-- Сумка-рюкзак C.P. Company Plain Paper Touch Beige
-- Сумка-рюкзак C.P. Company Plain Paper Touch Brown
-- Сумка-рюкзак C.P. Company x Palace Nylon B Black
-- Сумка Stone Island 9200014 COATED NYLON METAL IN ECONYL Black
-- Сумка Stone Island 9200015 COATED NYLON METAL IN ECONYL®
-- Сумка Ugg X Telfar Large Suede Baby Blue
-- Сумка Ugg X Telfar Medium Crinkle Taxi
-- Сумка Ugg X Telfar Medium Crinkle White
-- Сумка Ugg X Telfar Small Crinkle Spicy Pumpkin
-- Сумка Ugg X Telfar Small Crinkle Taxi
-- Сумка Ugg X Telfar Small Crinkle White
-- Сумка Ugg X Telfar Small Fleece
+### Код назначен
+
+- **3032, Handbags — 20:** Сумка Calvin Klein All Day Saddle Black; Сумка Calvin Klein Drawstring Crossbody Bag Black; Сумка Calvin Klein Drawstring Crossbody Bag Sky Gray; Сумка Calvin Klein Drawstring Crossbody Bag Wind Chime; Сумка Calvin Klein Knotted Shoulder Bag Black; Сумка Calvin Klein Knotted Shoulder Bag Crockery; Сумка Calvin Klein Sherpa Shoulder Bag Black; Сумка Calvin Klein Ultralight Shoulder Bag Black; Сумка Carhartt WIP Essential Handbag Black; Сумка Carhartt WIP Essential Handbag Camo Duck Desert; Сумка Misbhv Hobo Bag Black; Сумка MISBHV Hobo Suede Bag Brown; Сумка Misbhv Jacquard Monogram Shoulder Bag Mini Multicolor; Сумка MISBHV Jacquard Monogram Shoulder Bag Small; Сумка MISBHV Jacquard Monogram Shoulder Bag Small Black; Сумка MISBHV London Bag Black; Сумка MISBHV London Bag Black & White Trim; Сумка MISBHV London Mini Bag Black; Сумка MISBHV London Mini Bag Black & White Trim; Сумка Misbhv Nylon Monogram Shoulder Bag Mini Black.
+- **2668, Wallets & Money Clips:** Картхолдер Diesel Black — «для карт и наличных», не визитница (6169).
+- **178, Sunglasses:** Очки AVAVAV Panda Black — в описании «солнцезащитные».
+- **104, Fanny Packs:** Сумка Stone Island 9200014 COATED NYLON METAL IN ECONYL Black — в описании «поясная сумка».
+
+Правило привязано к модели: новая расцветка код получит, новая модель или бренд — нет, пока её не проверят.
+
+### Оставлены без кода
+
+| Группа | Товаров | Почему |
+|---|---:|---|
+| UGG × Telfar и Calvin Klein Drawstring Tote | 8 | В карточках «шопер» и «тоут»: подходят и 3032 (Handbags), и 5608 (Shopping Totes) |
+| Репортёрские и компактные через плечо: Calvin Klein, Carhartt WIP, Diesel, Stone Island 9200015 | 18 | 3032 или 106 (Messenger Bags): отдельного кода для небольшой сумки через плечо в справочнике нет |
+| Сумки-рюкзаки C.P. Company | 3 | Носят и как сумку, и как рюкзак (100) |
+| Клатч Calvin Klein | 1 | 35 × 26 см, для документов и планшета: клатч или папка |
+| Набор футболок и олимпийка Calvin Klein | 2 | 212 или 2745 (Undershirts); 212 или 5598. Это группы, предупреждения у них нет |

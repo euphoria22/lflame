@@ -155,7 +155,10 @@ test("категория: код Google по типу вещи, раздел —
   const code = (t: string) => googleCategory(t)?.codeValue
   assert.deepEqual(["Куртка Calvin Klein", "Утепленный бомбер Calvin Klein", "Утепленный жилет Calvin Klein Puffer Vest", "Джинсовая куртка Carhartt WIP", "Джинсы Diesel", "Шорты C.P. Company Eco-Chrome R Short Swim Blue", "Шорты Market", "Топ AVAVAV", "Худи шерпа Calvin Klein", "Женские трусы-стринги Calvin Klein", "Балаклава C.P. Company", "Бейсболка Oakley", "Рюкзак Diesel", "Сумка C.P. Company Nylon B Lens Waist Bag Black", "Кеды Nike"].map(code),
     ["5598", "5598", "1831", "5598", "204", "211", "207", "212", "212", "2562", "1786", "173", "100", "104", "187"])
-  for (const t of ["Сумка MISBHV Hobo Bag Black", "Сумка-рюкзак C.P. Company", "Клатч Calvin Klein", "Картхолдер Diesel Black", "Набор футболок Calvin Klein 3-Pack", "Олимпийка Calvin Klein Tech Knit Track Black", "Топпер Nike"]) assert.equal(code(t), undefined, t)
+  // сумки: только проверенные модели, раздел целиком код не получает
+  for (const t of ["Сумка MISBHV Hobo Suede Bag Brown", "Сумка Misbhv Nylon Monogram Shoulder Bag Mini Black", "Сумка MISBHV London Mini Bag Black", "Сумка Calvin Klein All Day Saddle Black", "Сумка Calvin Klein Knotted Shoulder Bag Crockery", "Сумка Carhartt WIP Essential Handbag Black"]) assert.equal(code(t), "3032", t)
+  assert.deepEqual(["Картхолдер Diesel Black", "Очки AVAVAV Panda Black", "Сумка Stone Island 9200014 COATED NYLON METAL IN ECONYL Black"].map(code), ["2668", "178", "104"])
+  for (const t of ["Сумка Nike", "Сумка Calvin Klein Slim Reporter Bag Black", "Сумка Calvin Klein Drawstring Tote Bag Black", "Сумка Carhartt WIP Essentials Bag Small Peanut", "Сумка Carhartt WIP Kickflip Shoulder Bag Black", "Сумка Diesel RAVE CROSSBODY Black", "Сумка Stone Island 9200015 COATED NYLON METAL", "Сумка Ugg X Telfar Small Fleece", "Сумка-рюкзак C.P. Company", "Клатч Calvin Klein", "Очки Nike", "Набор футболок Calvin Klein 3-Pack", "Олимпийка Calvin Klein Tech Knit Track Black", "Топпер Nike"]) assert.equal(code(t), undefined, t)
 
   const category = { handle: "golovnye-ubory", name: "Головные уборы" } as CatalogProduct["category"]
   const cats = (title: string, sizes: string[]) => {
@@ -164,6 +167,6 @@ test("категория: код Google по типу вещи, раздел —
   }
   assert.deepEqual(cats("Балаклава Nike", ["S", "M"]), ["Головные уборы", "1786"])
   assert.deepEqual(cats("Балаклава Nike", ["One Size"]), ["1786", undefined])
-  assert.deepEqual(cats("Сумка MISBHV Hobo Bag", ["S", "M"]), ["Головные уборы", undefined])
-  assert.deepEqual(cats("Сумка MISBHV Hobo Bag", ["One Size"]), ["Головные уборы", undefined])
+  assert.deepEqual(cats("Сумка Nike", ["S", "M"]), ["Головные уборы", undefined])
+  assert.deepEqual(cats("Сумка Nike", ["One Size"]), ["Головные уборы", undefined])
 })

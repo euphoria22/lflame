@@ -1,7 +1,9 @@
 /**
  * Категория Google для микроразметки (ТЗ, п. 7.7): код из справочника Google по типу вещи — первым русским словам названия.
  * По разделу витрины код не определить: в «Головных уборах» и шапки, и балаклавы, в «Аксессуарах» — ремни и кошельки.
- * Тип неоднозначен («Сумка», «Клатч», «Картхолдер») — null: лучше без кода, чем с чужим.
+ * Тип неоднозначен («Клатч», «Олимпийка») — null: лучше без кода, чем с чужим.
+ * «Сумка» сама по себе кода не даёт: только модели, проверенные по карточке и фото (docs/seo/google-merchant-2026-12.md).
+ * Репортёрские, шоперы и сумки-рюкзаки остаются без кода, новая модель — тоже, пока её не проверят.
  */
 const TAXONOMY = "https://www.google.com/basepages/producttype/taxonomy-with-ids.en-US.txt"
 
@@ -17,14 +19,19 @@ const TYPES: [RegExp, number, string][] = [
   [/^балаклава/, 1786, "Clothing Accessories > Balaclavas"],
   [/^(шапка|бейсболка|панама)/, 173, "Clothing Accessories > Hats"],
   [/^шарф/, 177, "Clothing Accessories > Scarves & Shawls"],
+  [/^очки avavav panda\b/, 178, "Clothing Accessories > Sunglasses"],
   [/^ремень/, 169, "Clothing Accessories > Belts"],
   [/^колье/, 196, "Jewelry > Necklaces"],
   [/^кольцо/, 200, "Jewelry > Rings"],
-  [/^кошел[её]к/, 2668, "Handbags, Wallets & Cases > Wallets & Money Clips"],
+  [/^(кошел[её]к|картхолдер)/, 2668, "Handbags, Wallets & Cases > Wallets & Money Clips"],
   [/^(кроссовки|кеды)/, 187, "Shoes"],
   [/^рюкзак/, 100, "Luggage & Bags > Backpacks"],
   [/^сумка(?!-).*\bwaist ?bag\b/, 104, "Luggage & Bags > Fanny Packs"],
+  [/^сумка stone island 9200014\b/, 104, "Luggage & Bags > Fanny Packs"],
   [/^сумка(?!-).*\bduffle\b/, 103, "Luggage & Bags > Duffel Bags"],
+  [/^сумка calvin klein (all day saddle|drawstring crossbody|(knotted|sherpa|ultralight) shoulder)\b/, 3032, "Handbags, Wallets & Cases > Handbags"],
+  [/^сумка carhartt wip essential handbag\b/, 3032, "Handbags, Wallets & Cases > Handbags"],
+  [/^сумка misbhv (hobo|london|(jacquard|nylon) monogram shoulder)\b/, 3032, "Handbags, Wallets & Cases > Handbags"],
 ]
 
 export function googleCategory(title: string): { "@type": "CategoryCode"; inCodeSet: string; codeValue: string } | null {
