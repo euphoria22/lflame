@@ -4,18 +4,24 @@
 # Аргументы — разовые скрипты базы, которые должны выполниться. Любой другой — остановка.
 # Бэкап → бэкап разворачивается в отдельную базу → на ней идут миграции новой версии → сверка → копия удаляется.
 # Работающие версии сайта получают метку: по ней откатывает infra/scripts/rollback.sh.
+# Итог — в infra/.deploy-state/checked: deploy.sh выложит только этот коммит и этот образ Medusa, без git pull и без пересборки.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . infra/scripts/lib-env.sh; load_env infra/.env
 C=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env)
 mkdir -p infra/.deploy-state
 exec 9>>infra/.deploy-state/release.lock
-flock -n 9 || { echo "СТОП. Уже идёт проверка или откат" >&2; exit 1; }
+flock -n 9 || { echo "СТОП. Уже идёт проверка, выкладка или откат" >&2; exit 1; }
 TMP=$(mktemp -d --tmpdir 'lflame-check.XXXXXXXXXXXX')
 RUN=${TMP##*.}; RUN=${RUN,,}
 COPY="lflame_check_$RUN"; NET="$COPY"; LABEL="before-$(date +%Y%m%d-%H%M%S)-$RUN"
 CANDIDATE="lflame-backend:check-$RUN"
-PG=""; own_db=0; own_net=0; connected=0; built=0
+PG=""; own_db=0; own_net=0; connected=0; built=0; passed=0
+CHECKED=infra/.deploy-state/checked
+OLD=$(sed -n 's/^CANDIDATE=//p' "$CHECKED" 2>/dev/null || true)
+# До успешного конца проверки выкладка закрыта; образ прошлой проверки больше не нужен
+echo "RESULT=failed" > "$CHECKED"
+if [ -n "$OLD" ]; then docker image rm --no-prune "$OLD" >/dev/null 2>&1 || true; fi
 stop() { echo "СТОП. $1. Выкладку не запускайте" >&2; exit 1; }
 sql() { docker exec -i "$PG" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -Atc "$2"; }
 count_rows() {
@@ -30,7 +36,7 @@ finish() {
   fi
   if (( connected )); then docker network disconnect "$NET" "$PG" || echo "ВНИМАНИЕ. Не отключена сеть $NET" >&2; fi
   if (( own_net )); then docker network rm "$NET" >/dev/null || echo "ВНИМАНИЕ. Не удалена сеть $NET" >&2; fi
-  if (( built )); then docker image rm --no-prune "$CANDIDATE" >/dev/null || echo "ВНИМАНИЕ. Остался образ $CANDIDATE" >&2; fi
+  if (( built && ! passed )); then docker image rm --no-prune "$CANDIDATE" >/dev/null || echo "ВНИМАНИЕ. Остался образ $CANDIDATE" >&2; fi
   rm -rf -- "$TMP"
 }
 trap finish EXIT
@@ -44,7 +50,8 @@ REV=$(git rev-parse --verify HEAD) || stop "не удалось прочитат
 CHANGES=$(git status --porcelain --untracked-files=no) || stop "не удалось проверить состояние Git"
 [ -z "$CHANGES" ] || stop "на сервере есть правки файлов мимо GitHub: git status"
 FREE=$(df --output=avail -BG . | tail -1 | tr -dc 0-9)
-[ "$FREE" -ge 12 ] || stop "свободно ${FREE} ГБ, нужно не меньше 12"
+# Проверка и выкладка вместе заняли на стенде около 11 ГБ
+[ "$FREE" -ge 15 ] || stop "свободно ${FREE} ГБ, нужно не меньше 15"
 for s in postgres redis backend cms storefront; do [ -n "$("${C[@]}" ps "$s" --status running -q)" ] || stop "не работает $s"; done
 PG="$("${C[@]}" ps -q postgres)"
 [ -n "$PG" ] || stop "не найден контейнер PostgreSQL"
@@ -138,9 +145,15 @@ HEAD_NOW=$(git rev-parse --verify HEAD) || stop "не удалось прове�
 CHANGES=$(git status --porcelain --untracked-files=no) || stop "не удалось проверить состояние Git"
 [[ $HEAD_NOW == "$REV" && -z $CHANGES ]] || stop "код изменился во время проверки"
 
+[ "$(docker image inspect -f '{{.Id}}' "$CANDIDATE")" = "$IMAGE" ] || stop "проверенный образ подменили"
+printf '%s\n' "RESULT=ok" "REV=$REV" "IMAGE=$IMAGE" "CANDIDATE=$CANDIDATE" "LABEL=$LABEL" "TIME=$(date +%s)" > "$TMP/checked"
+cp "$TMP/checked" "$CHECKED.new"; mv -f "$CHECKED.new" "$CHECKED"
+passed=1
+
 echo
 echo "ГОТОВО. Проверены только миграции и данные на копии. Запуск приложения не проверен"
 echo "   проверенный коммит $REV"
 echo "   проверенный образ $IMAGE"
 echo "   метка для отката: $LABEL"
 echo "   бэкап: $FILE"
+echo "deploy.sh в течение суток выложит именно этот коммит и этот образ"

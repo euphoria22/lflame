@@ -101,7 +101,7 @@ bash infra/scripts/backup-setup.sh
 Или с GitHub: Actions → Deploy → Run workflow (секреты SSH_HOST, SSH_PORT, SSH_USER, SSH_KEY; для автовыкладки после
 каждого успешного CI — переменная AUTO_DEPLOY=true).
 
-Выкладка с изменением базы: сначала `bash infra/scripts/release-check.sh <разовые скрипты>` — бэкап разворачивается в отдельную базу, миграции проверяются на ней.
+Выкладка с изменением базы: сначала `bash infra/scripts/release-check.sh <разовые скрипты>` — бэкап разворачивается в отдельную базу, миграции проверяются на ней. После этого `deploy.sh` выложит только проверенный коммит и образ Medusa; передумали — `deploy.sh --without-check`.
 Откат на прежнюю версию без пересборки: `bash infra/scripts/rollback.sh <метка>`. Пример порядка — [deploy-history-2026-12.md](./deploy-history-2026-12.md).
 
 ## Безопасность — что уже сделано (ТЗ, п. 8)

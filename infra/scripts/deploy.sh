@@ -2,6 +2,9 @@
 # Выкладка новой версии на сервер (ТЗ, п. 8.1): бэкап → сборка → запуск. Запуск из папки проекта:
 #   bash infra/scripts/deploy.sh
 #   FORCE=1 bash infra/scripts/deploy.sh — пересобрать всё, даже то, что не менялось
+# После release-check.sh выкладывается ровно проверенная версия: без git pull, Medusa — из проверенного образа.
+# Проверка не прошла, устарела, код изменился или был откат — остановка до любых изменений.
+#   bash infra/scripts/deploy.sh --without-check — забыть о проверке и выложить свежий main как обычно
 # Порядок важен: витрина при сборке берёт данные у Medusa и CMS, поэтому они поднимаются первыми.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,6 +20,43 @@ wait_for() { # $1 — адрес, $2 — название, $3 — сервис (
   $COMPOSE logs --tail 60 "$3"
   exit 1
 }
+
+stop() { echo "СТОП. $1" >&2; exit 1; }
+mkdir -p infra/.deploy-state
+exec 9>>infra/.deploy-state/release.lock
+flock -n 9 || stop "Уже идёт проверка, выкладка или откат"
+
+CHECKED=infra/.deploy-state/checked; PINNED=""
+checked() { sed -n "s/^$1=//p" "$CHECKED"; }
+image_of() { docker inspect -f '{{.Image}}' "$($COMPOSE ps -q "$1")"; }
+same_code() { # код на диске — тот, что проверяли; иначе в сборку попадёт другая версия
+  local head changes
+  head=$(git rev-parse --verify HEAD) && changes=$(git status --porcelain --untracked-files=no) || stop "Не удалось прочитать версию кода"
+  [ "$head" = "$REV" ] || stop "Код изменился после проверки: проверен ${REV:0:7}, сейчас ${head:0:7}. $1"
+  [ -z "$changes" ] || stop "Файлы на сервере изменены после проверки. $1"
+}
+case "${1:-}" in
+  "") ;;
+  --without-check) rm -f "$CHECKED"; echo "ВНИМАНИЕ: выкладка без проверки на копии базы" ;;
+  *) stop "Неизвестный параметр: $1" ;;
+esac
+if [ -e "$CHECKED" ]; then
+  AGAIN="Сайт не изменён. Повторите infra/scripts/release-check.sh"
+  case "$(checked RESULT)" in
+    ok) ;;
+    rollback) stop "После отката нужна новая проверка. $AGAIN" ;;
+    *) stop "Последняя проверка не прошла. $AGAIN" ;;
+  esac
+  REV=$(checked REV); IMAGE=$(checked IMAGE); CANDIDATE=$(checked CANDIDATE); LABEL=$(checked LABEL); TIME=$(checked TIME)
+  [[ $REV =~ ^[a-f0-9]{40,64}$ && $IMAGE =~ ^sha256:[0-9a-f]{64}$ && $TIME =~ ^[0-9]+$ && -n $CANDIDATE && -n $LABEL ]] || stop "Итог проверки повреждён. $AGAIN"
+  [ $(( $(date +%s) - TIME )) -le 86400 ] || stop "Проверка старше суток. $AGAIN"
+  same_code "$AGAIN"
+  [ "$(docker image inspect -f '{{.Id}}' "$CANDIDATE" 2>/dev/null)" = "$IMAGE" ] || stop "Проверенный образ Medusa не найден. $AGAIN"
+  RUNNING=$(image_of backend) || stop "Не удалось узнать работающую версию. $AGAIN"
+  # Новый образ уже запущен — это повтор выкладки, прерванной после Medusa
+  [ "$RUNNING" = "$IMAGE" ] || [ "$RUNNING" = "$(docker image inspect -f '{{.Id}}' "lflame-backend:$LABEL" 2>/dev/null)" ] || stop "Работает не та версия, с которой сверялась проверка. $AGAIN"
+  PINNED=1
+fi
 
 # Каждая часть сайта пересобирается, только если поменялся её код или настройки, которые попадают в сборку:
 # раньше любая правка пересобирала всё (Docker копирует в сборку весь репозиторий) — выкладка шла 40–60 минут
@@ -44,8 +84,12 @@ need_build() { # $1 — сервис; нет — пишет «без измен�
 }
 built() { fingerprint "$1" > "$STATE/$1"; }
 
-echo "== Обновляем код"
-git pull --ff-only
+if [ -n "$PINNED" ]; then
+  echo "== Проверенная версия ${REV:0:7} (метка для отката: $LABEL)"
+else
+  echo "== Обновляем код"
+  git pull --ff-only
+fi
 
 echo "== Бэкап базы перед выкладкой"
 if $COMPOSE ps postgres --status running -q | grep -q .; then bash infra/scripts/backup.sh pre-deploy; fi
@@ -69,9 +113,16 @@ else
 fi
 
 echo "== База, Redis, Medusa"
-if need_build backend; then $COMPOSE build backend; fi
+if [ -n "$PINNED" ]; then
+  same_code "$AGAIN"
+  docker tag "$IMAGE" lflame-backend:latest
+elif need_build backend; then $COMPOSE build backend; fi
 $COMPOSE up -d postgres redis backend
 wait_for http://127.0.0.1:9000/health "Medusa" backend
+if [ -n "$PINNED" ]; then
+  [ "$(image_of backend)" = "$IMAGE" ] || stop "Запущена не проверенная Medusa. Откат: bash infra/scripts/rollback.sh $LABEL"
+  PARTLY="Medusa уже новая, остальное прежнее. Откат: bash infra/scripts/rollback.sh $LABEL"
+fi
 built backend
 
 # Ключ витрины (публичный, не секрет) создаётся при первом запуске Medusa — подставляем сами
@@ -87,6 +138,7 @@ fi
 
 echo "== CMS"
 if need_build cms; then $COMPOSE build cms; fi
+[ -z "$PINNED" ] || same_code "$PARTLY"
 $COMPOSE up -d cms
 wait_for http://127.0.0.1:3001/cms "CMS" cms
 built cms
@@ -96,10 +148,19 @@ echo "== Витрина"
 wait_for http://127.0.0.1:9000/health "Medusa" backend
 wait_for http://127.0.0.1:3001/cms "CMS" cms
 if need_build storefront; then $COMPOSE build --build-arg BUILD_ID="$(date +%s)" storefront; fi
+[ -z "$PINNED" ] || same_code "$PARTLY"
 $COMPOSE up -d storefront caddy
 built storefront
 # Правки Caddyfile (заголовки безопасности, домены) — без перезапуска Caddy не применяются
 $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || $COMPOSE restart caddy
 
+# «Готово» — только когда витрина отвечает
+for n in $(seq 1 90); do
+  if timeout 15s $COMPOSE exec -T storefront node -e 'fetch("http://127.0.0.1:8000/", { signal: AbortSignal.timeout(10000) }).then(async (r) => process.exit(r.ok && (await r.text()).trim() ? 0 : 1)).catch(() => process.exit(1))'; then break; fi
+  if [ "$n" = 90 ]; then $COMPOSE logs --tail 60 storefront; stop "Витрина не отвечает${LABEL:+. Откат: bash infra/scripts/rollback.sh $LABEL}"; fi
+  sleep 2
+done
+
+if [ -n "$PINNED" ]; then rm -f "$CHECKED"; docker image rm --no-prune "$CANDIDATE" >/dev/null || true; fi
 docker image prune -f >/dev/null
 echo "== Готово: https://$(grep ^SITE_DOMAIN= infra/.env | cut -d= -f2)"

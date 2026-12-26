@@ -2,18 +2,22 @@
 
 python3 infra/scripts/tests/check_release.py [путь_к_копии_репозитория]
 
-Копируем два проверяемых скрипта в отдельный временный каталог. Git, Docker,
+Копируем три проверяемых скрипта в отдельный временный каталог. Git, Docker,
 архивы и HTTP заменены заглушками. Тестируется принятие решений в Bash.
 Для проверки образов и реальной БД нужна отдельная репетиция в Docker.
 """
 
 import fcntl
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
+REV = "84cfc0de93aa18df9f8686494da53495a9cb1cdc"
+A, B, D = ("sha256:" + c * 64 for c in "abd")  # прежний образ, посторонний, проверенный
 src = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 
 
@@ -34,9 +38,10 @@ def one(case, phase="release-check"):
         )
         for name, cmd in {
             "git": """case "$1" in branch) echo main;; log) echo "84cfc0d QA";; rev-parse)
-  if [[ $CASE == changedhead && -f migrated ]]; then echo "bbbbb0de93aa18df9f8686494da53495a9cb1cdc"
-  else echo "84cfc0de93aa18df9f8686494da53495a9cb1cdc"; fi;; status) [[ $CASE != gitfail ]] || exit 1;; esac""",
+  if [[ $CASE == moved || -e moved || ( $CASE == changedhead && -f migrated ) ]]; then echo "bbbbb0de93aa18df9f8686494da53495a9cb1cdc"
+  else echo "84cfc0de93aa18df9f8686494da53495a9cb1cdc"; fi;; status) [[ $CASE != gitfail ]] || exit 1; if [[ $CASE == dirty ]]; then echo " M infra/x"; fi;; esac""",
             "df": "echo 35G",
+            "grep": 'if [[ "$*" == *infra/.env* ]]; then exit 0; fi; exec /usr/bin/grep "$@"',
             "sleep": "exit 0",
             "gpg": "exit 0",
             "tar": 'if [[ $1 == "-C" ]]; then touch "$2"/{medusa.dump,payload.dump,cms-media.tar}; fi; exit 0',
@@ -62,11 +67,17 @@ case "$*" in
       *'from payment'*) if [[ $CASE == missingpayments && "$*" != *" -d lflame_medusa "* ]]; then echo 0; else echo 9; fi;;
       *) echo 9;;
     esac;;
+  'compose '*" build --build-arg "*) if [[ $CASE == movedlate ]]; then touch moved; fi;;
+  'compose '*" up -d postgres redis backend") touch started;;
   *' createdb '*) if [[ $CASE == race ]]; then echo 'createdb: database already exists' >&2; exit 1; fi;;
   'network create '*) if [[ $CASE == netrace ]];then echo 'network already exists' >&2; exit 1;fi;;
   'compose '*" ps "*) echo containerid;;
-  'compose '*" exec "*'storefront'*) if [[ $CASE == sfdead ]];then exit 7; fi;;
-  'inspect '*) if [[ $CASE == wrongimage ]]; then echo sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi;;
+  'compose '*" exec "*'api/revalidate'*) if [[ $CASE == stalepages ]]; then exit 1; fi;;
+  'compose '*" exec "*'storefront'*) if [[ $CASE == sfdead || $CASE == deadsite ]];then exit 7; fi;;
+  'inspect '*) if [[ $PHASE == deploy ]]; then
+      if [[ $CASE == otherversion ]]; then echo "$B"; elif [[ -e started || $CASE == resume ]] && [[ $CASE != wrongstart ]]; then echo "$D"; else echo "$A"; fi; exit 0; fi
+    if [[ $CASE == wrongimage ]]; then echo sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi;;
+  'image inspect '*"lflame-backend:check-"*) if [[ $PHASE == deploy ]]; then if [[ $CASE == imagegone ]]; then exit 1; fi; echo "$D"; else echo "$A"; fi;;
   'image inspect '*) echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;;
   'run '*)
     if [[ "$*" == *db:migrate* && "$*" != *":before-"* ]];then
@@ -92,6 +103,10 @@ exit 0
             "PATH": str(w / "bin") + ":/usr/bin:/bin",
             "TMPDIR": w0,
             "CASE": case,
+            "PHASE": phase,
+            "A": A,
+            "B": B,
+            "D": D,
             "LC_ALL": "C.UTF-8",
         }
         a = (
@@ -99,10 +114,23 @@ exit 0
             if phase == "release-check"
             else ["before-20261226-1437"]
         )
+        state = w / "infra/.deploy-state/checked"
+        if phase == "deploy":
+            a = ["--without-check"] if case == "nocheck" else []
+            for name in (".env", ".env.backend", "certs/russian-trusted-ca.pem"):
+                (w / "infra" / name).parent.mkdir(exist_ok=True)
+                (w / "infra" / name).write_text("MEDUSA_PUBLISHABLE_KEY=qa\nSITE_DOMAIN=qa\n")
+            result = {"checkfailed": "failed", "nocheck": "failed", "afterrollback": "rollback"}.get(case, "ok")
+            when = int(time.time()) - (90000 if case == "expired" else 60)
+            if case != "usual":
+                state.write_text(
+                    f"RESULT={result}\nREV={REV}\nIMAGE={D if case != 'damaged' else ''}\n"
+                    f"CANDIDATE=lflame-backend:check-qa\nLABEL=before-20261226-1437\nTIME={when}\n"
+                )
         if case == "newlabel":
             a = ["before-20261226-143706-a1b2c3d4e5f6"]
         with (w / "infra/.deploy-state/release.lock").open("a") as lock:
-            if case in ("locked", "lockedrollback"):
+            if case in ("locked", "lockedrollback", "lockeddeploy"):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             r = subprocess.run(
                 ["/bin/bash", str(f)] + a,
@@ -115,11 +143,43 @@ exit 0
             )
         t = r.stdout + r.stderr
         log = (w / "events").read_text() if (w / "events").exists() else ""
-        return r.returncode, t, log
+        return r.returncode, t, log, state.read_text() if state.exists() else None
+
+
+def run_deploy(case):
+    """Выкладка после проверки: только проверенный коммит и образ, отказ — до любых изменений"""
+    rc, out, log, state = one(case, "deploy")
+    success = case in ("pinned", "resume", "usual", "nocheck")
+    if (rc == 0) != success or ("== Готово" in out) != success:
+        return f"код {rc}, ожидался {'успех' if success else 'отказ'}. {out.strip()[-180:]}"
+    pulled, rebuilt = "git pull" in log, " build backend" in log
+    if case in ("usual", "nocheck"):
+        return None if pulled and rebuilt else "обычная выкладка должна обновить код и собрать Medusa"
+    if pulled or rebuilt:
+        return "проверенную версию подменили: git pull или новая сборка Medusa"
+    if case in ("pinned", "resume"):
+        if f"docker tag {D} lflame-backend:latest" not in log:
+            return "запущен не проверенный образ"
+        return "итог проверки использован повторно" if state else None
+    late = case in ("movedlate", "wrongstart", "deadsite")
+    if not late and re.search(r" up -d| build |docker tag|docker image rm", log):
+        return "отказ после начала изменений"
+    if late and "rollback.sh before-" not in out:
+        return "нет команды отката"
+    if case == "movedlate" and "up -d storefront" in log:
+        return "запущена витрина другой версии"
+    return None
 
 
 def run(case, phase):
-    rc, out, log = one(case, phase)
+    if phase == "deploy":
+        return run_deploy(case)
+    rc, out, log, state = one(case, phase)
+    ok_state = bool(state) and "RESULT=ok" in state and f"REV={REV}" in state and f"IMAGE={A}" in state
+    if phase == "release-check" and case != "locked" and ok_state != (case in ("ok", "bigcms", "neworder")):
+        return f"неверный итог для выкладки: {state}"
+    if case in ("rollback", "sfdead") and "RESULT=rollback" not in (state or ""):
+        return "после отката выкладка не закрыта"
     success = case in ("ok", "bigcms", "neworder", "rollback", "newlabel")
     if (rc == 0) != success or ("ГОТОВО" in out.upper()) != success:
         return f"код {rc}, ожидался {'успех' if success else 'отказ'}. {out.strip()[-180:]}"
@@ -142,6 +202,8 @@ def run(case, phase):
             return "репетиция использует рабочую метку latest"
     if case in ("rollback", "newlabel", "sfdead") and " exec -T storefront " not in log:
         return "витрина не проверена"
+    if case in ("rollback", "newlabel") and "/api/revalidate" not in log:
+        return "витрина осталась со страницами дня сборки"
     if case == "sfdead" and "Нет ответа от storefront" not in out:
         return "не подтверждена причина отказа"
     return None
@@ -166,13 +228,31 @@ if __name__ == "__main__":
         "triggerfail",
         "locked",
     )
-    rollbacks = ("rollback", "newlabel", "sfdead", "wrongimage", "lockedrollback")
-    failed = 0
-    for name in checks + rollbacks:
-        error = run(name, "release-check" if name in checks else "rollback")
-        print("FAIL" if error else "PASS", name, error or "", flush=True)
-        if error:
-            failed += 1
-    n = len(checks) + len(rollbacks)
+    rollbacks = ("rollback", "newlabel", "sfdead", "wrongimage", "stalepages", "lockedrollback")
+    deploys = (
+        "pinned",
+        "resume",
+        "usual",
+        "nocheck",
+        "moved",
+        "movedlate",
+        "dirty",
+        "checkfailed",
+        "afterrollback",
+        "expired",
+        "damaged",
+        "imagegone",
+        "otherversion",
+        "wrongstart",
+        "deadsite",
+        "lockeddeploy",
+    )
+    failed = n = 0
+    for phase, cases in (("release-check", checks), ("rollback", rollbacks), ("deploy", deploys)):
+        for name in cases:
+            error = run(name, phase)
+            print("FAIL" if error else "PASS", name, error or "", flush=True)
+            n += 1
+            failed += bool(error)
     print(f"Прошло {n - failed} из {n}")
     sys.exit(int(failed > 0))
