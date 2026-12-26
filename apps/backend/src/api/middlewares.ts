@@ -2,6 +2,7 @@ import { authenticate, configureStoreSearch, defineMiddlewares, validateAndTrans
 import { MoyskladSyncBodySchema } from "./admin/moysklad/validators"
 import { adminLoginGuard } from "../lib/admin/login-guard"
 import { accessGuard } from "../lib/access/guard"
+import { textActor } from "../lib/product-texts/actor"
 
 // The product index declares filterable `status` and `sales_channel_ids`, so
 // the route narrows it to published products in the key's sales channels.
@@ -11,6 +12,28 @@ export default defineMiddlewares({
       // Права сотрудников и журнал действий (ТЗ, п. 9.3)
       matcher: "/admin*",
       middlewares: [accessGuard],
+    },
+    {
+      // История текстов: кто поправил карточку (ТЗ, п. 9.12). На саму правку и на права не влияет
+      method: ["POST"],
+      matcher: "/admin/products*",
+      middlewares: [textActor],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/product-flags/*",
+      middlewares: [textActor],
+    },
+    {
+      method: ["POST"],
+      matcher: "/admin/bulk",
+      middlewares: [textActor],
+    },
+    {
+      // Партия до 500 описаний
+      method: ["POST"],
+      matcher: "/admin/product-texts/batches",
+      bodyParser: { sizeLimit: "4mb" },
     },
     {
       // Вход в админку: лимит попыток с одного адреса и сообщение в Telegram о каждом входе

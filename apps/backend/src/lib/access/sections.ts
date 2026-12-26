@@ -17,7 +17,7 @@ export const SECTIONS: Section[] = [
     id: "products", label: "Товары", hint: "карточки, фото, флажки, бренды, массовое редактирование, отзывы, остатки",
     prefixes: ["/admin/products", "/admin/product-variants", "/admin/product-categories", "/admin/product-tags", "/admin/product-types", "/admin/product-options",
       "/admin/collections", "/admin/inventory-items", "/admin/uploads", "/admin/site-brands", "/admin/site-products", "/admin/product-flags", "/admin/photo-bg",
-      "/admin/restock", "/admin/sort", "/admin/bulk", "/admin/product-reviews"],
+      "/admin/restock", "/admin/sort", "/admin/bulk", "/admin/product-reviews", "/admin/product-texts"],
   },
   { id: "reports", label: "Аналитика: товары", hint: "мёртвый остаток, продаваемость, ABC, размеры", prefixes: ["/admin/reports"] },
   {
