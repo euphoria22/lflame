@@ -2,7 +2,7 @@ import { defineWidgetConfig } from "@medusajs/admin-sdk"
 import { EllipsisHorizontal, PencilSquare } from "@medusajs/icons"
 import type { AdminProduct, DetailWidgetProps } from "@medusajs/framework/types"
 import { Button, Container, Drawer, DropdownMenu, Heading, IconButton, Label, Text, Textarea, toast } from "@medusajs/ui"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 /** «Состав: 100% хлопок» → подпись и значение; строка без подписи — как на сайте: с процентами — «Состав», иначе — текст, он показывается в «Описании». */
 const rows = (specs: string) =>
@@ -18,12 +18,14 @@ const ProductSpecsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>) 
   const [draft, setDraft] = useState(initial)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Характеристики поменяли в другом месте — карточка показывает их, пока окно правки закрыто
+  useEffect(() => { if (!open) setSpecs(initial) }, [initial])
 
   const save = async () => {
     setBusy(true)
     try {
       const r = await fetch(`/admin/product-flags/${product.id}`, {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ specs: draft }),
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ specs: draft, specs_base: specs }),
       })
       const d = (await r.json().catch(() => ({}))) as { specs?: string | null; message?: string }
       if (!r.ok) throw new Error(d.message ?? "Не сохранилось")

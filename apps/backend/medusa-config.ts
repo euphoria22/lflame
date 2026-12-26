@@ -145,6 +145,7 @@ module.exports = defineConfig({
     { resolve: "./src/modules/product-reviews" },
     { resolve: "./src/modules/hiring" },
     { resolve: "./src/modules/campaign" },
+    { resolve: "./src/modules/product-texts" },
     {
       // Оплата (ТЗ, п. 5.4): при получении (системный провайдер) и онлайн через Т-Кассу
       resolve: "@medusajs/medusa/payment",

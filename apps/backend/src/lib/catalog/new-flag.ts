@@ -4,6 +4,7 @@ import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 
 import { sendTelegram } from "../notify/telegram"
 import { revalidateCatalog } from "../brands/admin"
+import { withoutTexts } from "../product-texts/fields"
 
 /**
  * Галочка «Новинка» действует 45 дней с момента, как её поставили (metadata.new_since),
@@ -67,9 +68,9 @@ export async function expireNew(container: MedusaContainer): Promise<number> {
   for (const p of rows) {
     const m = p.metadata ?? {}
     if (m.is_new !== true) continue
-    if (typeof m.new_since !== "string") { updates.push({ id: p.id, metadata: { ...m, new_since: new Date(now).toISOString() } }); continue }
+    if (typeof m.new_since !== "string") { updates.push({ id: p.id, metadata: { ...withoutTexts(m), new_since: new Date(now).toISOString() } }); continue }
     if (now - Date.parse(m.new_since) >= NEW_DAYS * DAY) {
-      updates.push({ id: p.id, metadata: { ...m, is_new: false, new_since: null } })
+      updates.push({ id: p.id, metadata: { ...withoutTexts(m), is_new: false, new_since: null } })
       expired.push({ id: p.id, title: p.title })
     }
   }

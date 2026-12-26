@@ -43,6 +43,13 @@ const RULES: Rule[] = [
   [/^\/admin\/products$/, "Товар: создан"],
   [/^\/admin\/product-flags/, "Товар: флажки (предзаказ, новинка, аутлет…)"],
   [/^\/admin\/bulk/, "Товары: массовое редактирование"],
+  [/^\/admin\/product-texts\/batches\/[^/]+\/publish/, "Описания: партия опубликована"],
+  [/^\/admin\/product-texts\/batches\/[^/]+\/rollback/, "Описания: откат партии"],
+  [/^\/admin\/product-texts\/batches\/[^/]+\/approve/, "Описания: партия согласована"],
+  [/^\/admin\/product-texts\/batches/, "Описания: партия, черновик"],
+  [/^\/admin\/product-texts\/products\/[^/]+\/restore/, "Описания: возвращена прежняя версия"],
+  [/^\/admin\/product-texts\/products\/[^/]+\/drafts/, "Описания: отложенный вариант"],
+  [/^\/admin\/product-texts\/products\/[^/]+\/publish/, "Описания: опубликовано проверенное"],
   [/^\/admin\/site-products/, "Товар: продажа на сайте"],
   [/^\/admin\/site-brands/, "Бренд: изменение"],
   [/^\/admin\/photo-bg/, "Фото: замена фона"],
@@ -101,7 +108,7 @@ export function describe(method: string, path: string): string {
 
 /** id сущности для ссылки: заказ, товар, клиент, промокод */
 export function entityOf(path: string): string | null {
-  const m = path.match(/^\/admin\/(?:orders|products|customers|promotions|price-lists|customer-card)\/((?:order|prod|cus|promo|plist)_[0-9A-Z]+)/i)
+  const m = path.match(/^\/admin\/(?:orders|products|product-texts\/products|customers|promotions|price-lists|customer-card)\/((?:order|prod|cus|promo|plist)_[0-9A-Z]+)/i)
   return m ? m[1] : null
 }
 

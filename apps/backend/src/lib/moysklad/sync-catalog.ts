@@ -19,6 +19,7 @@ import { syncStockLevels } from "./sync-stock"
 import { MsFolder, MsImage, MsProduct, MsVariant, idFromHref } from "./types"
 import { applyPromoAttributes } from "../catalog/promo-attributes"
 import { campaignPrices, rememberMsPrice } from "../campaign"
+import { withoutTexts } from "../product-texts/fields"
 
 export const SIZE_OPTION = "Размер"
 
@@ -190,7 +191,7 @@ export async function syncCatalog(
       if (p.status === ProductStatus.PUBLISHED || !p.metadata?.discontinued) {
         await updateProductsWorkflow(ctx.container).run({
           input: {
-            products: [{ id: p.id, status: ProductStatus.DRAFT, metadata: { ...p.metadata, discontinued: true } }],
+            products: [{ id: p.id, status: ProductStatus.DRAFT, metadata: { ...withoutTexts(p.metadata), discontinued: true } }],
           },
         })
         stats.discontinued++
@@ -549,7 +550,7 @@ async function updateProduct(
             id: ex.id,
             title: m.title,
             category_ids: categoryId ? [categoryId] : [],
-            metadata: { ...ex.metadata, ...meta },
+            metadata: { ...withoutTexts(ex.metadata), ...meta },
           },
         ],
       },

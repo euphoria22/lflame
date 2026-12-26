@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { netConfigured, NETS, postUrl } from "../../../../../lib/telegram/channel"
 import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { tgMetaOf } from "../../../../../lib/telegram/post"
+import { withoutTexts } from "../../../../../lib/product-texts/fields"
 
 /** Посты одного товара в Telegram и ВКонтакте — для блока «Соцсети» в карточке товара. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
@@ -34,6 +35,6 @@ export async function POST(req: MedusaRequest<{ photos?: string[] }>, res: Medus
   const own = new Set((row.images ?? []).map((i) => i.url))
   const photos = [...new Set(Array.isArray(req.body?.photos) ? req.body!.photos : [])].filter((u): u is string => typeof u === "string" && own.has(u))
   if (photos.length > 10) { res.status(400).json({ message: "В посте — не больше 10 фото" }); return }
-  await updateProductsWorkflow(req.scope).run({ input: { products: [{ id: row.id, metadata: { ...(row.metadata ?? {}), social_photos: photos.length ? photos : null } }] } })
+  await updateProductsWorkflow(req.scope).run({ input: { products: [{ id: row.id, metadata: { ...withoutTexts(row.metadata), social_photos: photos.length ? photos : null } }] } })
   res.json({ photos })
 }

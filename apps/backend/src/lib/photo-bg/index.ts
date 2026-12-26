@@ -4,6 +4,7 @@ import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 
 import { revalidateCatalog } from "../brands/admin"
 import { loadSettings, serviceQuery, type PhotoBgSettings } from "./settings"
+import { withoutTexts } from "../product-texts/fields"
 
 /**
  * Фото товаров как у фотографа: фон #eaeaea, 3:4, вещь по центру и стандартного размера.
@@ -104,7 +105,7 @@ async function saveMeta(container: MedusaContainer, p: Row, meta: PhotoBgMeta, i
     input: {
       products: [{
         id: p.id,
-        metadata: { ...(p.metadata ?? {}), photo_bg: meta },
+        metadata: { ...withoutTexts(p.metadata), photo_bg: meta },
         ...(images ? { images: images.map((url) => ({ url })), thumbnail: images[0] } : {}),
       }],
     },
