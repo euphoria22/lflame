@@ -3,73 +3,21 @@
  *   DATABASE_URL=…  JWT_SECRET=…  START="команда запуска сервера" BATCH=batch.json REPORT=report.json node integration-tests/text-history/check.mjs
  * Имя базы должно оканчиваться на _texts или _copy: на рабочей базе скрипт не запускается.
  */
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
-import jwt from "jsonwebtoken"
-import pg from "pg"
+import {
+  approve, BACK, call, changed, checks, count, diff, fingerprint, history, kill, newBatch, ok, openCard, others, OWNER, pool, prod, publish, rollback, saveBulk, saveCard, saveSpecs, setApiKey,
+  short, sleep, sql, start, T, texts, users, versions, WHO,
+} from "./lib.mjs"
 
-const { DATABASE_URL, JWT_SECRET, START, BATCH, REPORT } = process.env
-if (!/_(texts|copy)$/.test(new URL(DATABASE_URL).pathname)) throw new Error("Только на копии базы: имя должно оканчиваться на _texts или _copy")
-const URL_ = process.env.BACKEND ?? "http://localhost:9009"
-const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 8 })
-const sql = async (q, p) => (await pool.query(q, p)).rows
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-let server
-async function start() {
-  server = spawn("bash", ["-c", START], { stdio: "ignore", detached: true })
-  for (let i = 0; i < 80; i++) { if (await fetch(`${URL_}/health`).then((r) => r.ok, () => false)) return; await sleep(500) }
-  throw new Error("Сервер не запустился")
-}
-const kill = async (sig) => { try { process.kill(-server.pid, sig) } catch { /* уже остановлен */ } await sleep(700) }
-
-const checks = []
-const ok = (group, name, pass, detail = "") => { checks.push({ group, name, pass: Boolean(pass), detail: String(detail) }); console.log(`${pass ? "✓" : "✗ НЕ ПРОШЛО"} ${group}: ${name}${detail ? ` — ${detail}` : ""}`) }
-
-const users = Object.fromEntries((await sql(`select id, email from "user"`)).map((u) => [u.email.split("@")[0], u.id]))
-const token = (id) => jwt.sign({ actor_id: id, actor_type: "user", auth_identity_id: "check", app_metadata: { user_id: id }, user_metadata: {} }, JWT_SECRET, { expiresIn: "1h" })
-const WHO = { владелец: users.owner, "бэк-офис (менять)": users.backoffice, "фотограф (менять)": users.photo, "продавец (смотреть)": users.seller, "без роли": users["hiring-test"] }
-let apiKey = null
-async function call(who, method, path, body) {
-  const h = { "Content-Type": "application/json" }
-  if (who === "API-ключ") h.Authorization = `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}`
-  else if (who !== "без входа") h.Authorization = `Bearer ${token(WHO[who] ?? who)}`
-  const r = await fetch(`${URL_}/admin${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) })
-  return { status: r.status, body: await r.json().catch(() => ({})) }
-}
-const T = "/product-texts", OWNER = "владелец", BACK = "бэк-офис (менять)"
-const prod = async (key) => (await sql("select id, handle, title, description, metadata from product where handle = $1 or id = $1", [key]))[0]
-const versions = (id) => sql("select * from product_text_version where product_id = $1 order by created_at desc, id desc", [id])
-const count = async () => (await sql("select count(*)::int n from product_text_version"))[0].n
-const newBatch = async (name, items) => (await call(OWNER, "POST", `${T}/batches`, { name, items })).body.batch
-const approve = (b) => call(OWNER, "POST", `${T}/batches/${b.id}/approve`, { revision: b.revision })
-const publish = (b, who = OWNER) => call(who, "POST", `${T}/batches/${b.id}/publish`, { revision: b.revision })
-const rollback = (b, item_ids) => call(OWNER, "POST", `${T}/batches/${b.id}/rollback`, { item_ids })
-const short = (r) => `записано ${r.applied.length}, пропущено ${r.skipped.length}, ошибок ${r.errors.length}, уже готово ${r.untouched.length}`
-
-/** Отпечаток всей базы, кроме истории: таблицы целиком, у товаров — всё, кроме описания и времени правки */
-async function fingerprint() {
-  const out = {}
-  const tables = (await sql("select tablename from pg_tables where schemaname = 'public'")).map((t) => t.tablename)
-    .filter((t) => !/^product_text_|^audit_entry$|^search_|^workflow_execution$/.test(t)).sort()
-  for (const t of tables) {
-    const row = t === "product" ? "to_jsonb(x) - 'description' - 'updated_at'" : "to_jsonb(x)"
-    out[t] = (await sql(`select md5(coalesce(string_agg(h, '' order by h), '')) m from (select md5((${row})::text) h from "${t}" x) y`))[0].m
-  }
-  return out
-}
-/** Товары, у которых изменилось что-то кроме описания и времени правки */
-const others = async () => new Map((await sql("select id, md5((to_jsonb(p) - 'description' - 'updated_at')::text) h from product p")).map((r) => [r.id, r.h]))
-const diff = (a, b) => Object.keys(a).filter((k) => a[k] !== b[k])
-const texts = async () => new Map((await sql("select id, md5(coalesce(description, '<null>') || '|' || lf_product_texts(description, metadata)::text) h from product")).map((r) => [r.id, r.h]))
-const changed = (a, b) => [...a].filter(([k, v]) => b.get(k) !== v).map(([k]) => k)
+const { BATCH, REPORT } = process.env
 
 const t0 = Date.now()
 await start()
 try {
   const file = JSON.parse(readFileSync(BATCH, "utf8"))
-  apiKey = (await call(OWNER, "POST", "/api-keys", { title: "check", type: "secret" })).body.api_key?.token
+  setApiKey((await call(OWNER, "POST", "/api-keys", { title: "check", type: "secret" })).body.api_key?.token)
 
   // 1. Исходный снимок
   const [snap] = await sql(`select (select count(*)::int from product where deleted_at is null) p, (select count(*)::int from product_text_version where source = 'snapshot') s,
@@ -81,9 +29,9 @@ try {
   // 2. Правки из карточки и массовой правки
   const pool20 = (await sql("select id, description, metadata from product where id like 'prod_copy%' and length(description) > 100 order by id offset 300 limit 60"))
   const card = pool20[0], bulk = pool20[1], spec = pool20[2]
-  await call(BACK, "POST", `/products/${card.id}`, { description: "Правка из карточки." })
-  await call(BACK, "POST", "/bulk", { changes: [{ id: bulk.id, description: "Правка из массового редактора.", seo_title: "Новый заголовок" }] })
-  await call(BACK, "POST", `/product-flags/${spec.id}`, { specs: "Состав: 100% хлопок" })
+  await saveCard(card.id, { description: "Правка из карточки." })
+  await saveBulk([{ id: bulk.id, description: "Правка из массового редактора.", seo_title: "Новый заголовок" }])
+  await saveSpecs(spec.id, "Состав: 100% хлопок")
   await sleep(400)
   const [vc] = await versions(card.id), [vb] = await versions(bulk.id), [vs] = await versions(spec.id)
   ok("Правки", "карточка товара: было и стало, кто, откуда", vc.source === "card" && vc.actor_id === users.backoffice && vc.before.description === card.description && vc.after.description === "Правка из карточки.", `${vc.source}, ${vc.actor_name}`)
@@ -94,7 +42,8 @@ try {
   ok("Правки", "флажок без правки текста версий не создаёт", (await count()) === n0)
 
   // 3. Возврат одного товара до знака
-  const restore = (id, v, head, who = BACK) => call(who, "POST", `${T}/products/${id}/restore`, { version_id: v, head })
+  const ALL = ["description", "old_site_specs", "seo_title", "seo_description"]
+  const restore = (id, v, head, who = BACK, fields = ALL) => call(who, "POST", `${T}/products/${id}/restore`, { version_id: v, head, fields })
   for (const [p, name] of [[card, "описание"], [bulk, "описание и SEO-заголовок (поля раньше не было)"], [spec, "характеристики"]]) {
     const v = await versions(p.id), r = await restore(p.id, v.at(-1).id, v[0].id)
     ok("Возврат товара", `${name} — как в исходном снимке`, r.status === 200 && (await texts()).get(p.id) === texts0.get(p.id))
@@ -113,7 +62,7 @@ try {
     const id = pool20[9].id
     await sql(`update product set metadata = ${set} where id = $1`, [id])
     const [was] = await sql("select metadata m, updated_at from product where id = $1", [id]), [v0] = await versions(id)
-    await call(BACK, "POST", "/bulk", { changes: [{ id, seo_description: "Временное" }] })
+    await saveBulk([{ id, seo_description: "Временное" }])
     await restore(id, v0.id, (await versions(id))[0].id)
     ok("Возврат до знака", `SEO-описание: ${name}`, JSON.stringify((await prod(id)).metadata) === JSON.stringify(was.m))
   }
@@ -166,7 +115,7 @@ try {
 
   // 5. Согласование
   const edited = (await call(OWNER, "POST", `${T}/batches/${rb.id}/approve`, { revision: rb.revision })).body.batch
-  const e2 = (await call(OWNER, "POST", `${T}/batches/${rb.id}/items/${rb.items[0].id}`, { next: "Текст поправили после согласования." })).body.batch
+  const e2 = (await call(OWNER, "POST", `${T}/batches/${rb.id}/items/${rb.items[0].id}`, { next: "Текст поправили после согласования.", seen_facts: edited.items[0].now_facts })).body.batch
   ok("Согласование", "без согласования партия не публикуется", (await publish(await newBatch("Без согласования", [{ id: one.id, next: "Нельзя" }]))).status === 409)
   ok("Согласование", "правка после согласования: публикация закрыта, строка помечена", edited.items[0].needs_approval === false && e2.items[0].needs_approval === true && (await publish(e2)).status === 409)
   ok("Согласование", "согласовать старую редакцию нельзя", (await approve({ ...e2, revision: rb.revision })).status === 409)
@@ -177,7 +126,7 @@ try {
   const f1 = pool20[15], f2 = pool20[16]
   const fb = await newBatch("Сбой истории", [{ id: f1.id, next: "Сбой: не должно записаться." }, { id: f2.id, next: "Сосед: записывается." }]); await approve(fb)
   await sql(`alter table product_text_version add constraint check_fail check (product_id <> '${f1.id}') not valid`)
-  const fr = (await publish(fb)).body, cardFail = await call(BACK, "POST", `/products/${f1.id}`, { description: "Карточка при сбое истории" })
+  const fr = (await publish(fb)).body, cardFail = await saveCard(f1.id, { description: "Карточка при сбое истории" })
   const flagOk = await call(BACK, "POST", `/product-flags/${f1.id}`, { warmth: f1.metadata.warmth ?? null })
   ok("Сбой истории", "партия: товар прежний, сосед записан, ошибка в отчёте", fr.report.errors.length === 1 && fr.report.applied.length === 1 && (await prod(f1.id)).description === f1.description, short(fr.report))
   ok("Сбой истории", "карточка: правка отклонена, текст прежний", cardFail.status >= 400 && (await prod(f1.id)).description === f1.description, cardFail.status)
@@ -188,7 +137,7 @@ try {
   await rollback(fb)
   await sql("alter table product disable trigger lf_product_text_history")
   const off = await newBatch("Без триггера", [{ id: f1.id, next: "Без истории нельзя" }]); await approve(off)
-  const offR = await publish(off), offOne = await call(BACK, "POST", `${T}/products/${f1.id}/publish`, { description: "Без истории нельзя", head: (await versions(f1.id))[0].id })
+  const offR = await publish(off), offOne = await call(BACK, "POST", `${T}/products/${f1.id}/publish`, { description: "Без истории нельзя", head: (await versions(f1.id))[0].id, facts: (await history(f1.id)).facts })
   ok("Сбой истории", "запись истории отключена — партия и отдельный товар не публикуются", offR.status === 400 && offOne.status === 400 && (await prod(f1.id)).description === f1.description, offR.body.message)
   await sql("alter table product enable trigger lf_product_text_history")
 
@@ -202,7 +151,7 @@ try {
   ok("Одновременно", "сотрудник сохраняет во время публикации: его текст остался, товар пропущен", cr.report.skipped.length === 1 && (await prod(c1.id)).description === "Сотрудник правит прямо сейчас.", cr.report.skipped[0]?.reason)
   await sql("update product set description = $1 where id = $2", [c1.description, c1.id])
   const early = await newBatch("Правка до публикации", [{ id: c1.id, next: "Текст партии." }, { id: pool20[21].id, next: "Сосед." }]); await approve(early)
-  await call(BACK, "POST", `/products/${c1.id}`, { description: "Сотрудник успел до публикации." })
+  await saveCard(c1.id, { description: "Сотрудник успел до публикации." })
   const er = (await publish(early)).body.report
   ok("Одновременно", "правка между согласованием и публикацией: товар пропущен, остальные записаны", er.skipped.length === 1 && er.applied.length === 1 && (await prod(c1.id)).description === "Сотрудник успел до публикации.", `${short(er)}; причина: ${er.skipped[0]?.reason}`)
   await rollback(early); await sql("update product set description = $1 where id = $2", [c1.description, c1.id])
@@ -210,18 +159,19 @@ try {
   for (const p of race) { const b = await newBatch(`Гонка ${p.id}`, [{ id: p.id, next: `Партия ${p.id}` }]); await approve(b); rbs.push(b) }
   let lost = 0, first = 0
   for (const [i, p] of race.entries()) {
-    const [r] = await Promise.all([publish(rbs[i]), call(BACK, "POST", `/products/${p.id}`, { description: `Сотрудник ${p.id}` })])
-    const now = (await prod(p.id)).description
-    if (now !== `Сотрудник ${p.id}`) lost++
-    if (r.body.report.skipped.length) first++
-    // Откат после более поздней правки сотрудника не должен её затереть
+    const save = await openCard(p.id), mine = `Сотрудник ${p.id}`
+    const [r, s] = await Promise.all([publish(rbs[i]), save({ description: mine })])
+    const kept = (await sql("select 1 from product_text_draft where product_id = $1 and text = $2", [p.id, mine])).length > 0
+    const live = (await prod(p.id)).description
+    // Либо сотрудник успел — партия пропустила товар; либо успела партия — сотруднику показан конфликт, его текст отложен
+    if (r.body.report.skipped.length) { first++; if (live !== mine || s.status !== 200) lost++ } else if (live !== `Партия ${p.id}` || s.status !== 409 || !kept) lost++
     const back = (await rollback(rbs[i])).body.report
-    if ((await prod(p.id)).description !== `Сотрудник ${p.id}` || back.applied.length) lost++
+    if (live === mine && ((await prod(p.id)).description !== mine || back.applied.length)) lost++
   }
-  ok("Одновременно", "20 гонок «партия и карточка в один момент»: правка сотрудника ни разу не потеряна", lost === 0, `сотрудник успел раньше ${first} раз, партия — ${race.length - first}`)
+  ok("Одновременно", "20 гонок «партия и карточка в один момент»: текст сотрудника на сайте или отложен с показом конфликта, не потерян ни разу", lost === 0, `сотрудник успел раньше ${first} раз, партия — ${race.length - first}`)
   for (const p of race) await sql("update product set description = $1 where id = $2", [p.description, p.id])
   const s1 = pool20[46], sv = await versions(s1.id)
-  await call(BACK, "POST", `/products/${s1.id}`, { description: "Более поздняя правка." })
+  await saveCard(s1.id, { description: "Более поздняя правка." })
   const stale = await restore(s1.id, sv.at(-1).id, sv[0].id)
   ok("Одновременно", "возврат со старой страницы: более поздняя правка не затёрта", stale.status === 409 && (await prod(s1.id)).description === "Более поздняя правка.", stale.body.message)
   await sql("update product set description = $1 where id = $2", [s1.description, s1.id])
@@ -234,7 +184,7 @@ try {
   const triple = await Promise.all([publish(b1), publish(b1), publish(b1)])
   const total = triple.reduce((n, r) => n + r.body.report.applied.length, 0)
   ok("Партия из 11", "три нажатия «Опубликовать» одновременно: каждый товар записан один раз", total === 11 && (await count()) === nBefore + 11, triple.map((r) => short(r.body.report)).join("; "))
-  const live = await getTexts(b1)
+  const live = new Map((await sql("select handle, description from product where id = any($1)", [b1.items.map((i) => i.product_id)])).map((r) => [r.handle, r.description]))
   ok("Партия из 11", "описания на копии совпали с партией до знака", file.items.every((i) => live.get(i.handle) === i.next))
   ok("Партия из 11", "изменились только 11 описаний", changed(before, await texts()).length === 11)
   const mid = diff(dbBefore, await fingerprint())
@@ -242,7 +192,7 @@ try {
   const rep = (await publish(b1)).body.report
   ok("Партия из 11", "повторная публикация ничего не меняет", rep.applied.length === 0 && rep.untouched.length === 11 && (await count()) === nBefore + 11, short(rep))
   const it = (h) => b1.items.find((i) => i.handle === h).id, [h1, h2, h3] = file.items.map((i) => i.handle)
-  await call(BACK, "POST", `/products/${b1.items.find((i) => i.handle === h2).product_id}`, { description: "Сотрудник поправил после партии." })
+  await saveCard(b1.items.find((i) => i.handle === h2).product_id, { description: "Сотрудник поправил после партии." })
   const part = (await rollback(b1, [it(h1), it(h2), it(h3)])).body
   ok("Партия из 11", "частичный откат трёх: два возвращены, поправленный сотрудником пропущен", part.report.applied.length === 2 && part.report.skipped.length === 1, `${short(part.report)}; причина: ${part.report.skipped[0]?.reason}`)
   const full = await Promise.all([rollback(b1), rollback(b1)])
@@ -282,15 +232,16 @@ try {
   const sp = await prod(shortest[0].handle)
   await call(BACK, "POST", `/product-flags/${sp.id}`, { pinned: true }); await sql("update price set amount = amount + 1 where id = $1", [price1.id])
   ok("Нужно описание", "цена и флажок проверку не снимают", !(await inQ(sp.handle)))
-  await call(BACK, "POST", `/product-flags/${sp.id}`, { pinned: sp.metadata.pinned === true, specs: `${sp.metadata.old_site_specs ?? ""}\nСостав: новый состав с бирки`.trim() })
+  await call(BACK, "POST", `/product-flags/${sp.id}`, { pinned: sp.metadata.pinned === true })
+  await saveSpecs(sp.id, `${sp.metadata.old_site_specs ?? ""}\nСостав: новый состав с бирки`.trim())
   ok("Нужно описание", "изменились характеристики — товар снова в списке с причиной", (await inQ(sp.handle))?.reasons[0]?.includes("характеристики"), (await inQ(sp.handle))?.reasons.join("; "))
   const fresh = pool20[50]
   await sql("update product set description = null where id = $1", [fresh.id])
   const fq = (await queue()).find((p) => p.id === fresh.id)
   ok("Нужно описание", "новый товар без описания сразу в списке", fq?.reasons[0] === "Описания нет")
-  const one1 = await call(BACK, "POST", `${T}/products/${fresh.id}/publish`, { description: "Короткий проверенный текст.", head: fq.head })
+  const one1 = await call(BACK, "POST", `${T}/products/${fresh.id}/publish`, { description: "Короткий проверенный текст.", head: fq.head, facts: fq.facts })
   ok("Нужно описание", "сотрудник с правом «менять» опубликовал проверенный короткий текст — товар ушёл из списка", one1.body.changed === true && !(await queue()).some((p) => p.id === fresh.id), "27 знаков")
-  const twice = await call(BACK, "POST", `${T}/products/${fresh.id}/publish`, { description: "Второе нажатие со старой страницы", head: fq.head })
+  const twice = await call(BACK, "POST", `${T}/products/${fresh.id}/publish`, { description: "Второе нажатие со старой страницы", head: fq.head, facts: fq.facts })
   ok("Нужно описание", "повторное нажатие со старой страницы ничего не меняет", twice.status === 409 && (await prod(fresh.id)).description === "Короткий проверенный текст.")
   await restore(fresh.id, (await versions(fresh.id)).at(-1).id, (await versions(fresh.id))[0].id)
   await rollback(b2)
@@ -326,5 +277,3 @@ try {
   await kill("SIGTERM")
   await pool.end()
 }
-
-async function getTexts(b) { return new Map((await sql("select handle, description from product where id = any($1)", [b.items.map((i) => i.product_id)])).map((r) => [r.handle, r.description])) }

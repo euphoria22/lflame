@@ -16,6 +16,18 @@ export const isService = (d: string) => /Оригинальный товар( б
 export const factsOf = (r: Facts): Facts => ({ title: norm(r.title), brand: norm(r.brand), category: norm(r.category), color: norm(r.color), specs: norm(r.specs) })
 export const changedFacts = (a: Facts, b: Facts) => (Object.keys(FACT_LABELS) as (keyof Facts)[]).filter((k) => norm(a[k]) !== norm(b[k]))
 
+const short = (s: string) => (s ? `«${s}»` : "пусто")
+/** «цвет: «Чёрный» → «Зелёный»»; характеристики длинные — только название поля, сами строки покажет экран */
+export const describeFacts = (was: Facts, now: Facts) =>
+  changedFacts(was, now).map((k) => (k === "specs" ? FACT_LABELS[k] : `${FACT_LABELS[k]}: ${short(norm(was[k]))} → ${short(norm(now[k]))}`)).join("; ")
+
+/** Данные, которые человек видел, когда согласовывал текст. Не все поля — null: сверять не с чем */
+export function readFacts(v: unknown): Facts | null {
+  if (!v || typeof v !== "object") return null
+  const o = v as Record<string, unknown>
+  return (Object.keys(FACT_LABELS) as (keyof Facts)[]).every((k) => typeof o[k] === "string") ? factsOf(o as unknown as Facts) : null
+}
+
 export function needsText(rows: QueueRow[], reviews: Map<string, Review>): QueueItem[] {
   const count = new Map<string, number>()
   for (const r of rows) { const d = norm(r.description); if (d) count.set(d, (count.get(d) ?? 0) + 1) }

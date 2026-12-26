@@ -14,6 +14,7 @@ import { SORT_MODULE } from "../../modules/sort"
 import SortModuleService from "../../modules/sort/service"
 import { activeConfig } from "../sort/engine"
 import { BaseScore, buildCaption, postImages, categoryDemand, mixOrder, postLink, postPhotos, postState, PostProduct, RecItem, recommend, Recommendation, TgMeta, tgMetaOf } from "./post"
+import { withoutTexts } from "../product-texts/fields"
 
 /**
  * Посты о товарах в Telegram-канале магазина (TELEGRAM_CHANNEL_ID: @имя_канала или -100…).
@@ -43,7 +44,7 @@ export async function readMeta(container: MedusaContainer, id: string) {
 export async function saveTg(container: MedusaContainer, id: string, tg: TgMeta, net: Net = "tg") {
   const row = await readMeta(container, id)
   if (!row) return
-  await updateProductsWorkflow(container).run({ input: { products: [{ id, metadata: { ...(row.metadata ?? {}), [net]: tg } }] } })
+  await updateProductsWorkflow(container).run({ input: { products: [{ id, metadata: { ...withoutTexts(row.metadata), [net]: tg } }] } })
 }
 
 /** Цены по действующим автоматическим акциям для товаров (id → цена акции) */

@@ -4,8 +4,9 @@ import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { applyNewFlag, newUntil } from "../../../../lib/catalog/new-flag"
 import { applyPromoAttributes } from "../../../../lib/catalog/promo-attributes"
 import { preorderVariantIds } from "../../../../lib/catalog/preorder"
+import { withoutTexts } from "../../../../lib/product-texts/fields"
 
-type Body = { preorder?: boolean; preorder_sizes?: string[] | null; no_loyalty?: boolean; no_discounts?: boolean; preorder_date?: string | null; outlet?: boolean; outlet_note?: string | null; is_new?: boolean; pinned?: boolean; specs?: string | null; warmth?: string | null }
+type Body = { preorder?: boolean; preorder_sizes?: string[] | null; no_loyalty?: boolean; no_discounts?: boolean; preorder_date?: string | null; outlet?: boolean; outlet_note?: string | null; is_new?: boolean; pinned?: boolean; specs?: string | null; specs_base?: string; warmth?: string | null }
 
 /**
  * Флажки товара: «Предзаказ» (+ ожидаемая дата поступления) (пометка: товар в пути, продаётся по остатку из МС, как обычно)
@@ -68,7 +69,7 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   }
   // «Без скидок вообще» — поле товара Medusa «Скидки»: на товар не действуют акции и промокоды (и Club — см. lib/loyalty/cart.ts)
   const discountable = typeof b.no_discounts === "boolean" ? !b.no_discounts : p.discountable !== false
-  await updateProductsWorkflow(req.scope).run({ input: { products: [{ id: p.id, metadata: meta, discountable }] } })
+  await updateProductsWorkflow(req.scope).run({ input: { products: [{ id: p.id, metadata: { ...withoutTexts(meta), ...(b.specs !== undefined ? { old_site_specs: meta.old_site_specs } : {}) }, discountable }] } })
   // Пометки — в теги «Метка: …» (условия акций)
   await applyPromoAttributes(req.scope, [p.id]).catch(() => null)
   res.json({

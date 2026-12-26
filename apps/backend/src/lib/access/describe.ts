@@ -48,6 +48,7 @@ const RULES: Rule[] = [
   [/^\/admin\/product-texts\/batches\/[^/]+\/approve/, "Описания: партия согласована"],
   [/^\/admin\/product-texts\/batches/, "Описания: партия, черновик"],
   [/^\/admin\/product-texts\/products\/[^/]+\/restore/, "Описания: возвращена прежняя версия"],
+  [/^\/admin\/product-texts\/products\/[^/]+\/drafts/, "Описания: отложенный вариант"],
   [/^\/admin\/product-texts\/products\/[^/]+\/publish/, "Описания: опубликовано проверенное"],
   [/^\/admin\/site-products/, "Товар: продажа на сайте"],
   [/^\/admin\/site-brands/, "Бренд: изменение"],

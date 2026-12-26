@@ -4,6 +4,7 @@ import { Badge, Button, Checkbox, Container, Heading, Input, Select, Text, Texta
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import { Help, num, plural } from "../../lib/home/ui"
+import { api, Compare } from "../../lib/product-texts"
 
 /**
  * Массовое редактирование товаров таблицей (ТЗ, п. 9.7): описание, характеристики, SEO, флажки —
@@ -37,6 +38,9 @@ const SORTS = {
 }
 
 type Edit = Partial<Record<Text_ | "warmth", string | null>>
+/** Текст изменили, пока таблица была открыта: на сайте current, у сотрудника draft */
+type Conflict = { id: string; field: string; label: string; current: string; draft: string }
+const COLUMN: Record<string, Text_> = { description: "description", old_site_specs: "specs", seo_title: "seo_title", seo_description: "seo_description" }
 
 const BulkPage = () => {
   const [rows, setRows] = useState<Row[] | null>(null)
@@ -53,6 +57,7 @@ const BulkPage = () => {
   const [page, setPage] = useState(0)
   const [cell, setCell] = useState<{ id: string; key: Text_ } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [conflicts, setConflicts] = useState<Conflict[]>([])
   // Применить к выбранным
   const [mField, setMField] = useState<Text_ | "warmth" | Flag>("seo_title")
   const [mMode, setMMode] = useState<"replace" | "append" | "empty" | "on" | "off">("replace")
@@ -90,13 +95,31 @@ const BulkPage = () => {
   const shown = list.slice(page * PAGE, page * PAGE + PAGE)
   const changed = Object.keys(edits).length
 
+  /** Тексты, поверх которых правили: сервер сверит их с тем, что на сайте сейчас */
+  const baseOf = (id: string, e: Edit) => {
+    const r = rows!.find((x) => x.id === id)
+    return Object.fromEntries(FIELDS.filter((f) => e[f.key] !== undefined).map((f) => [f.key, r?.[f.key] ?? ""]))
+  }
+  const settle = async (x: Conflict, mine: boolean) => {
+    if (mine) setVal(x.id, COLUMN[x.field], x.draft)
+    else {
+      const h = await api<{ drafts: { id: string; field: string; text: string }[] }>(`/products/${x.id}`).catch(() => null)
+      const d = h?.drafts.find((y) => y.field === x.field && y.text === x.draft)
+      if (d) await api(`/products/${x.id}/drafts/${d.id}`, { action: "drop" }).catch((e) => toast.error((e as Error).message))
+    }
+    setConflicts((all) => all.filter((y) => y !== x))
+  }
+
   const saveAll = async (flags?: { ids: string[]; set: Partial<Record<Flag, boolean>> }) => {
     setBusy(true)
     try {
-      const r = await fetch("/admin/bulk", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes: Object.entries(edits).map(([id, e]) => ({ id, ...e })), flags }) })
+      const r = await fetch("/admin/bulk", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes: Object.entries(edits).map(([id, e]) => ({ id, ...e, base: baseOf(id, e) })), flags }) })
       const d = await r.json()
       if (!r.ok) throw new Error(d.message)
-      toast.success(`Сохранено: ${d.updated + d.flagged} ${plural(d.updated + d.flagged, "товар", "товара", "товаров")}`)
+      const lost = (d.conflicts ?? []) as Conflict[]
+      setConflicts((all) => [...all.filter((x) => !lost.some((y) => y.id === x.id && y.field === x.field)), ...lost])
+      if (lost.length) toast.error(`Не сохранено текстов: ${lost.length}. Их изменили, пока таблица была открыта — сравните варианты вверху страницы`)
+      if (d.updated + d.flagged > 0 || !lost.length) toast.success(`Сохранено: ${d.updated + d.flagged} ${plural(d.updated + d.flagged, "товар", "товара", "товаров")}`)
       setEdits({})
       await load()
     } catch (e) {
@@ -148,6 +171,22 @@ const BulkPage = () => {
         <Heading level="h1">Массовое редактирование товаров</Heading>
         <Text size="small" className="text-ui-fg-subtle">Описание, характеристики, SEO и флажки сайта (предзаказ, новинка, Outlet…) — прямо в таблице или сразу у выбранных. Нажмите на флажок в строке, чтобы включить или выключить. Название, цена, бренд и вес приходят из МойСклад — их меняйте там.</Text>
       </div>
+
+      {conflicts.length > 0 && (
+        <Container className="flex flex-col gap-4 px-5 py-4">
+          <Heading level="h2">Текст изменили, пока таблица была открыта: {conflicts.length}</Heading>
+          {conflicts.map((x) => (
+            <div key={`${x.id} ${x.field}`} className="flex flex-col gap-2 border-t border-ui-border-base pt-4">
+              <Text size="small" weight="plus">{rows.find((r) => r.id === x.id)?.title ?? x.id} · {x.label}</Text>
+              <Compare was={x.current} now={x.draft} wasLabel="Сейчас на сайте" nowLabel="Ваш вариант (не сохранён)" />
+              <div className="flex flex-wrap gap-2">
+                <Button size="small" variant="secondary" onClick={() => settle(x, false)}>Оставить как на сайте</Button>
+                <Button size="small" variant="secondary" onClick={() => settle(x, true)}>Вернуть мой вариант в таблицу</Button>
+              </div>
+            </div>
+          ))}
+        </Container>
+      )}
 
       <Container className="flex flex-wrap items-end gap-2 px-5 py-3">
         <Input className="w-full sm:w-56" placeholder="Название, бренд" value={q} onChange={(e) => setQ(e.target.value)} />

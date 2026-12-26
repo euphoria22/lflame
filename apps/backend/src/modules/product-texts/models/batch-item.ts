@@ -11,7 +11,9 @@ const ProductTextBatchItem = model.define("product_text_batch_item", {
   next: model.text(),
   /** Согласованный текст: отличается от next — строку надо показать владельцу снова */
   approved_next: model.text().nullable(),
-  /** pending, applied, skipped, error, reverted */
+  /** Название, бренд, категория, цвет и характеристики, по которым владелец согласовал текст. К публикации стали другими — status = recheck */
+  facts: model.json().nullable(),
+  /** pending, applied, skipped, error, reverted, recheck */
   status: model.text().default("pending"),
   /** Почему пропущен, не записан или не возвращён */
   reason: model.text().nullable(),

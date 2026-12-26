@@ -3,6 +3,8 @@ import { MoyskladSyncBodySchema } from "./admin/moysklad/validators"
 import { adminLoginGuard } from "../lib/admin/login-guard"
 import { accessGuard } from "../lib/access/guard"
 import { textActor } from "../lib/product-texts/actor"
+import { staleGuard } from "../lib/product-texts/stale"
+import { z } from "@medusajs/framework/zod"
 
 // The product index declares filterable `status` and `sales_channel_ids`, so
 // the route narrows it to published products in the key's sales channels.
@@ -17,12 +19,18 @@ export default defineMiddlewares({
       // История текстов: кто поправил карточку (ТЗ, п. 9.12). На саму правку и на права не влияет
       method: ["POST"],
       matcher: "/admin/products*",
-      middlewares: [textActor],
+      middlewares: [textActor, staleGuard],
     },
     {
       method: ["POST"],
       matcher: "/admin/product-flags/*",
-      middlewares: [textActor],
+      middlewares: [textActor, staleGuard],
+    },
+    {
+      // Форма карточки присылает значения, с которыми её открыли (admin/custom-fields/product-text-base.tsx)
+      method: ["POST"],
+      matcher: "/admin/products/:id",
+      additionalDataValidator: { opened_with: z.record(z.string(), z.unknown()).nullish() },
     },
     {
       method: ["POST"],

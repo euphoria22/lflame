@@ -18,7 +18,22 @@ export const db = (c: MedusaContainer) => c.resolve(ContainerRegistrationKeys.PG
 export type Actor = { id: string; name: string }
 
 /** Товар не трогаем: причина — для отчёта. Это не сбой */
-export class Skip extends Error {}
+export class Skip extends Error {
+  /** Что показать рядом с причиной: расхождение данных, чужой текст */
+  constructor(message: string, readonly data: Record<string, unknown> = {}) { super(message) }
+}
+/** Изменились исходные данные: согласованный текст устарел, строке нужна повторная проверка */
+export class Recheck extends Skip {}
+
+/**
+ * Одна запись текста товара за раз: карточка, массовая правка, партия и откат ждут друг друга, проверка и сама запись не разрываются.
+ * Ключи по порядку — двое не ждут друг друга по кругу
+ */
+export async function locked<T>(c: MedusaContainer, ids: string[], job: () => Promise<T>): Promise<T> {
+  const keys = [...new Set(ids)].sort().map((id) => `product-text:${id}`)
+  try { return await c.resolve(Modules.LOCKING).execute(keys, job, { timeout: 15 }) }
+  catch (e) { throw /Timed-out acquiring lock/i.test((e as Error).message) ? new Skip("Товар занят другой операцией — повторите") : e }
+}
 
 export type Write = {
   productId: string
@@ -28,7 +43,7 @@ export type Write = {
   /** Текст, поверх которого готовили правку: сейчас другой — Skip */
   expect: Texts
   conflict: string
-  source: "batch" | "publish" | "rollback"
+  source: "batch" | "publish" | "rollback" | "card"
   actor: Actor
   batchId?: string | null
   restoredFrom?: string | null

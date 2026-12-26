@@ -4,6 +4,7 @@ import { updateProductsWorkflow } from "@medusajs/medusa/core-flows"
 import { revalidateCatalog } from "../brands/admin"
 import { applyNewFlag } from "./new-flag"
 import { applyPromoAttributes } from "./promo-attributes"
+import { withoutTexts } from "../product-texts/fields"
 
 /** Флажки товара для сайта, хранятся в metadata (синхронизация с МС их не трогает). */
 /** no_discounts — не флажок в metadata, а поле товара Medusa «Скидки» (discountable): выключено — не действуют акции, промокоды и Club */
@@ -64,7 +65,7 @@ export async function setFlags(container: MedusaContainer, ids: string[], set: P
     const { no_discounts: noDiscounts, ...metaPatch } = patch
     const products = (data as { id: string; metadata: Record<string, unknown> | null }[]).map((p) => {
       const { is_new: isNew, ...rest } = metaPatch as Record<string, boolean>
-      const meta: Record<string, unknown> = { ...(p.metadata ?? {}), ...rest }
+      const meta: Record<string, unknown> = { ...withoutTexts(p.metadata), ...rest }
       // «Новинка» — 45 дней с момента отметки (new-flag.ts)
       if (typeof isNew === "boolean") applyNewFlag(meta, isNew)
       // Сняли предзаказ — дата больше не нужна
