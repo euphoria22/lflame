@@ -490,14 +490,19 @@
     "at": "2026-12-27 08:27 UTC",
     "ready": 18
    }
+  },
+  "50": {
+   "write": {
+    "at": "2026-12-27 08:27 UTC",
+    "ready": 18
+   }
   }
  },
  "total_batches": 53,
  "next_to_write": [
-  50
+  51
  ],
  "not_written": [
-  50,
   51,
   52,
   53
