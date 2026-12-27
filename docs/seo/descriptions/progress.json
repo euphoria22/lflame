@@ -6,6 +6,12 @@
     "ready": 20
    }
   },
+  "2": {
+   "write": {
+    "at": "2026-12-27 01:47 UTC",
+    "ready": 18
+   }
+  },
   "5": {
    "write": {
     "at": "2026-12-27 01:47 UTC",
@@ -22,10 +28,9 @@
  },
  "total_batches": 53,
  "next_to_write": [
-  2
+  3
  ],
  "not_written": [
-  2,
   3,
   4,
   7,
