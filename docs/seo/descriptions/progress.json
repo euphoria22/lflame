@@ -244,14 +244,19 @@
     "at": "2026-12-27 02:06 UTC",
     "ready": 20
    }
+  },
+  "26": {
+   "write": {
+    "at": "2026-12-27 02:06 UTC",
+    "ready": 20
+   }
   }
  },
  "total_batches": 53,
  "next_to_write": [
-  26
+  27
  ],
  "not_written": [
-  26,
   27,
   28,
   29,
