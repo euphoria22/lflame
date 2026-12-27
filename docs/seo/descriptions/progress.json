@@ -281,14 +281,19 @@
     "ready": 19,
     "question": 1
    }
+  },
+  "28": {
+   "write": {
+    "at": "2026-12-27 02:10 UTC",
+    "ready": 20
+   }
   }
  },
  "total_batches": 53,
  "next_to_write": [
-  28
+  29
  ],
  "not_written": [
-  28,
   29,
   30,
   31,
