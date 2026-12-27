@@ -163,6 +163,12 @@
     "ready": 18,
     "keep": 1,
     "question": 1
+   },
+   "verify": {
+    "at": "2026-12-27 02:02 UTC",
+    "ready": 18,
+    "keep": 1,
+    "question": 1
    }
   },
   "17": {
@@ -222,7 +228,6 @@
   53
  ],
  "not_verified": [
-  16,
   17,
   18,
   19,
