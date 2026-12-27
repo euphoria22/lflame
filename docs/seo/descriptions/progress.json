@@ -527,6 +527,12 @@
     "ready": 20
    }
   },
+  "52": {
+   "write": {
+    "at": "2026-12-27 08:32 UTC",
+    "ready": 20
+   }
+  },
   "53": {
    "write": {
     "at": "2026-12-27 08:28 UTC",
@@ -539,12 +545,8 @@
   }
  },
  "total_batches": 53,
- "next_to_write": [
-  52
- ],
- "not_written": [
-  52
- ],
+ "next_to_write": [],
+ "not_written": [],
  "not_verified": [
   51,
   52
