@@ -27,6 +27,8 @@ for x in L:
         card=" ".join(" ".join(r) for r in o["specs"])+" "+o["description"]+" "+o["title"]; cn=set(re.findall(r"\d+(?:[.,]\d+)?",card.replace(".",",")))
         for n in re.findall(r"\d+(?:,\d+)?",t):
             if n not in cn and n not in (x.get("facts") or "").replace(".",","): E.append(f"{h}: число {n} не из карточки; источник указать в facts")
+        if re.search(r"[а-яё], 100%\s*(?:,|\.)",t): Wn.append(h+": процент приклеен запятой — «…, 100%,»; перестроить фразу")
+        if o["brand"] and o["brand"].split()[0].lower().rstrip("*") not in t.lower(): Wn.append(h+": в тексте нет бренда")
         T.append((o,t))
     if s=="keep" and t: E.append(h+": у keep нет text")
     if s=="question":
