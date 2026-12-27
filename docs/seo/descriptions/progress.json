@@ -416,14 +416,20 @@
     "at": "2026-12-27 08:20 UTC",
     "ready": 18
    }
+  },
+  "42": {
+   "write": {
+    "at": "2026-12-27 08:20 UTC",
+    "ready": 19,
+    "question": 1
+   }
   }
  },
  "total_batches": 53,
  "next_to_write": [
-  42
+  43
  ],
  "not_written": [
-  42,
   43,
   44,
   45,
