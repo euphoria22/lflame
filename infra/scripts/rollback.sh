@@ -24,7 +24,7 @@ probe() {
     storefront) timeout 8s "${C[@]}" exec -T storefront node -e '
       fetch("http://127.0.0.1:8000/", {signal: AbortSignal.timeout(5000)})
         .then(async r => { if (!r.ok || !(await r.text()).trim()) process.exit(1) })
-        .catch(() => process.exit(1))' ;;
+        .catch(() => process.exit(1))' </dev/null ;; # иначе под timeout команда ждёт терминал и зависает
     *) return 1 ;;
   esac
 }

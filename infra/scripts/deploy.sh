@@ -217,9 +217,9 @@ built storefront
 # Правки Caddyfile (заголовки безопасности, домены) — без перезапуска Caddy не применяются
 $COMPOSE exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || $COMPOSE restart caddy
 
-# «Готово» — только когда витрина отвечает
+# «Готово» — только когда витрина отвечает. Без </dev/null команда под timeout читает терминал и встаёт на паузу навсегда
 for n in $(seq 1 90); do
-  if timeout 15s $COMPOSE exec -T storefront node -e 'fetch("http://127.0.0.1:8000/", { signal: AbortSignal.timeout(10000) }).then(async (r) => process.exit(r.ok && (await r.text()).trim() ? 0 : 1)).catch(() => process.exit(1))'; then break; fi
+  if timeout 15s $COMPOSE exec -T storefront node -e 'fetch("http://127.0.0.1:8000/", { signal: AbortSignal.timeout(10000) }).then(async (r) => process.exit(r.ok && (await r.text()).trim() ? 0 : 1)).catch(() => process.exit(1))' </dev/null; then break; fi
   if [ "$n" = 90 ]; then $COMPOSE logs --tail 60 storefront; stop "Витрина не отвечает${LABEL:+. Откат: bash infra/scripts/rollback.sh $LABEL}"; fi
   sleep 2
 done

@@ -9,6 +9,8 @@ python3 infra/scripts/tests/check_release.py [путь_к_копии_репоз�
 
 import fcntl
 import hashlib
+import os
+import pty
 import re
 import shutil
 import subprocess
@@ -83,7 +85,7 @@ case "$*" in
   'volume ls -q') if [[ $CASE == bootvolume ]]; then echo lflame_pgdata; fi;;
   'compose '*" ps "*) echo containerid;;
   'compose '*" exec "*'api/revalidate'*) if [[ $CASE == stalepages ]]; then exit 1; fi;;
-  'compose '*" exec "*'storefront'*) if [[ $CASE == sfdead || $CASE == deadsite ]];then exit 7; fi;;
+  'compose '*" exec "*'storefront'*) if [[ $CASE == terminal* ]]; then cat >/dev/null; fi; if [[ $CASE == sfdead || $CASE == deadsite ]];then exit 7; fi;;
   'inspect '*) if [[ $PHASE == deploy ]]; then
       if [[ $CASE == routine ]]; then echo "$A"; elif [[ $CASE == otherversion ]]; then echo "$B"; elif [[ -e started || $CASE == resume ]] && [[ $CASE != wrongstart ]]; then echo "$D"; else echo "$A"; fi; exit 0; fi
     if [[ $CASE == wrongimage ]]; then echo sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi;;
@@ -151,8 +153,14 @@ exit 0
         with (w / "infra/.deploy-state/release.lock").open("a") as lock:
             if case in ("locked", "lockedrollback", "lockeddeploy"):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Как у владельца: скрипт запущен из живого терминала. Docker читает ввод и под timeout зависал
+            term = pty.openpty() if case.startswith("terminal") else None
+            command = ["/bin/bash", str(f)] + a
+            if term:
+                command = ["setsid", "--ctty", "--wait"] + command
             r = subprocess.run(
-                ["/bin/bash", str(f)] + a,
+                command,
+                stdin=term[1] if term else None,
                 cwd=w0,
                 check=False,
                 env=env,
@@ -160,6 +168,8 @@ exit 0
                 text=True,
                 timeout=30,
             )
+            for fd in term or ():
+                os.close(fd)
         t = r.stdout + r.stderr
         log = (w / "events").read_text() if (w / "events").exists() else ""
         return r.returncode, t, log, state.read_text() if state.exists() else None
@@ -168,7 +178,7 @@ exit 0
 def run_deploy(case):
     """Выкладка после проверки: только проверенный коммит и образ, отказ — до любых изменений"""
     rc, out, log, state = one(case, "deploy")
-    success = case in ("pinned", "resume", "bootempty", "routine")
+    success = case in ("pinned", "resume", "bootempty", "routine", "terminal")
     if (rc == 0) != success or ("== Готово" in out) != success:
         return f"код {rc}, ожидался {'успех' if success else 'отказ'}. {out.strip()[-180:]}"
     pulled, rebuilt = "git pull" in log, " build backend" in log
@@ -182,10 +192,10 @@ def run_deploy(case):
         return "неожиданное обновление кода или пересборка Medusa"
     if case in ("psfail", "pgstopped") and "backup pre-deploy" in log:
         return "попытка бэкапа без подтверждённого PostgreSQL"
-    if case in ("pinned", "resume") and ("backup pre-deploy" not in log or
+    if case in ("pinned", "resume", "terminal") and ("backup pre-deploy" not in log or
             log.index("backup pre-deploy") > log.index("postgres redis backend")):
         return "свежий бэкап должен предшествовать запуску Medusa"
-    if case in ("pinned", "resume"):
+    if case in ("pinned", "resume", "terminal"):
         if f"docker tag {D} lflame-backend:latest" not in log:
             return "запущен не проверенный образ"
         return "итог проверки использован повторно" if state else None
@@ -200,6 +210,13 @@ def run_deploy(case):
 
 
 def run(case, phase):
+    try:
+        return check(case, phase)
+    except subprocess.TimeoutExpired:
+        return "скрипт завис"
+
+
+def check(case, phase):
     if phase == "deploy":
         return run_deploy(case)
     rc, out, log, state = one(case, phase)
@@ -210,7 +227,7 @@ def run(case, phase):
         return f"неверный итог для выкладки: {state}"
     if case in ("rollback", "sfdead") and "RESULT=rollback" not in (state or ""):
         return "после отката выкладка не закрыта"
-    success = case in ("ok", "bigcms", "neworder", "rollback", "newlabel")
+    success = case in ("ok", "bigcms", "neworder", "rollback", "newlabel", "terminalrollback")
     if (rc == 0) != success or ("ГОТОВО" in out.upper()) != success:
         return f"код {rc}, ожидался {'успех' if success else 'отказ'}. {out.strip()[-180:]}"
     if case in ("locked", "lockedrollback") and "docker " in log:
@@ -258,7 +275,7 @@ if __name__ == "__main__":
         "triggerfail",
         "locked",
     )
-    rollbacks = ("rollback", "newlabel", "sfdead", "wrongimage", "stalepages", "lockedrollback")
+    rollbacks = ("rollback", "newlabel", "sfdead", "wrongimage", "stalepages", "lockedrollback", "terminalrollback")
     deploys = (
         "pinned",
         "resume",
@@ -291,6 +308,7 @@ if __name__ == "__main__":
         "routine",
         "pullchanged",
         "differentcode",
+        "terminal",
     )
     failed = n = 0
     for phase, cases in (("release-check", checks), ("rollback", rollbacks), ("deploy", deploys)):
