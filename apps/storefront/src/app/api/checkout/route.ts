@@ -6,7 +6,7 @@ import { inCartQueue } from "@/lib/cart-queue"
 import { amountOf, availablePayments, CheckoutInput, isPastPayment, isPastPaymentError, normalizePhone, PaymentMethod, PaymentSettings, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, PICKUP, validateDelivery } from "@/lib/delivery"
 import { SITE_URL } from "@/lib/site"
-import { cartRequest, getAuthToken, getCartId, retrieveCart, setCartId, storeFetch, syncLoyalty } from "@/lib/store-api"
+import { cartRequest, closePastPayment, getAuthToken, getCartId, linkCustomer, noteAttempt, rememberPayment, retrieveCart, setCartId, storeFetch, syncLoyalty } from "@/lib/store-api"
 
 /**
  * Оформление заказа (ТЗ, п. 6.4): контакты → способ получения → оплата → заказ.
@@ -54,34 +54,7 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
   if (Object.keys(errors).length) {
     return NextResponse.json({ errors }, { status: 400 })
   }
-  let cart: Awaited<ReturnType<typeof retrieveCart>>
-  try {
-    cart = await retrieveCart()
-    // Заказ уже создан, а ответ до покупателя не дошёл: показываем этот заказ, а не «корзина пуста»
-    const cartId = await getCartId()
-    if (!cart && cartId) {
-      const done = await complete(cartId).catch(() => null)
-      const saved = done?.order && await storeFetch<{ cart: { metadata?: { payment_method?: string } | null } }>(`/store/carts/${cartId}?fields=id,metadata`).catch(() => null)
-      // Онлайн и подарочной картой заказ создаётся только после оплаты
-      if (done?.order) return orderReady(done.order, ["tbank", "split", "gift"].includes(saved?.cart.metadata?.payment_method ?? ""))
-    }
-  } catch {
-    return tryAgain("Не получилось загрузить корзину. Она сохранена — попробуйте ещё раз.")
-  }
-  if (!cart?.items?.length) {
-    return NextResponse.json({ error: "Корзина пуста" }, { status: 400 })
-  }
-
-  // Способ оплаты проверяется по настройкам магазина (админка «Доставка и оплата»)
   const payment = input.payment as PaymentMethod
-  if (payment !== "gift") {
-    const opts = await storeFetch<PaymentSettings>("/store/checkout/options", { timeoutMs: 10_000 }).catch(() => null)
-    if (!opts) return tryAgain("Не получилось проверить способ оплаты. Заказ не создан, корзина и ваши данные сохранены.")
-    // Способ отключили, пока страница была открыта, — форма покажет те, что действуют сейчас
-    if (!availablePayments(opts, String(input.delivery?.kind)).includes(payment)) {
-      return NextResponse.json({ error: "Этот способ оплаты сейчас недоступен. Выберите другой.", options: opts }, { status: 400 })
-    }
-  }
   const phone = normalizePhone(input.phone!)!
   const d = input.delivery as DeliveryChoice
   const clean = (s: string | undefined, n = 200) => (s ?? "").trim().slice(0, n)
@@ -104,7 +77,40 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     d.kind === "pickup" || d.kind === "omsk-courier" ? {}
       : d.kind === "pochta" ? { postal_code: d.postal_code }
         : { city_code: d.city_code, city: clean(d.city, 100), pvz_code: d.pvz_code ?? null, pvz_address: d.pvz_address ? clean(d.pvz_address) : null }
+  const email = input.email!.trim().toLowerCase()
+  const comment = input.comment?.trim().slice(0, 1000) || null
+  // Отпечаток данных покупателя. Открытая оплата относится к данным, с которыми её создали
+  const data = hash([payment, d.kind, email, address, methodData, comment, Boolean(input.marketing)])
+  const cartId = await getCartId()
+  const kept = cartId ? await noteAttempt(cartId, data) : false
 
+  let cart: Awaited<ReturnType<typeof retrieveCart>>
+  try {
+    cart = await retrieveCart()
+    // Заказ уже создан, а ответ до покупателя не дошёл: показываем этот заказ, а не «корзина пуста»
+    if (!cart && cartId) {
+      const done = await complete(cartId).catch(() => null)
+      const saved = done?.order && await storeFetch<{ cart: { metadata?: { payment_method?: string } | null } }>(`/store/carts/${cartId}?fields=id,metadata`).catch(() => null)
+      // Онлайн и подарочной картой заказ создаётся только после оплаты
+      const by = saved?.cart.metadata?.payment_method ?? ""
+      if (done?.order) return orderReady(done.order, ["tbank", "split", "gift"].includes(by), kept && ["tbank", "split"].includes(by))
+    }
+  } catch {
+    return tryAgain("Не получилось загрузить корзину. Она сохранена — попробуйте ещё раз.")
+  }
+  if (!cart?.items?.length) {
+    return NextResponse.json({ error: "Корзина пуста" }, { status: 400 })
+  }
+
+  // Способ оплаты проверяется по настройкам магазина (админка «Доставка и оплата»)
+  if (payment !== "gift") {
+    const opts = await storeFetch<PaymentSettings>("/store/checkout/options", { timeoutMs: 10_000 }).catch(() => null)
+    if (!opts) return tryAgain("Не получилось проверить способ оплаты. Заказ не создан, корзина и ваши данные сохранены.")
+    // Способ отключили, пока страница была открыта, — форма покажет те, что действуют сейчас
+    if (!availablePayments(opts, String(input.delivery?.kind)).includes(payment)) {
+      return NextResponse.json({ error: "Этот способ оплаты сейчас недоступен. Выберите другой.", options: opts }, { status: 400 })
+    }
+  }
   // Прошлый платёж этой корзины: оплаченный — оформляем, второй раз деньги не берём (ТЗ, п. 4.3)
   const previous = await storeFetch<{ state?: unknown }>(`/store/carts/${cart.id}/payment-state`, { timeoutMs: 20_000 }).catch(() => null)
   // Ответ неполный или незнакомый — то же, что нет ответа: считать, что платежа не было, нельзя
@@ -113,20 +119,19 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
   if (past === "busy") return tryAgain("Банк ещё обрабатывает прошлую оплату. Подождите минуту и проверьте ещё раз — второй раз платить не нужно.")
   if (past === "paid") {
     const done = await complete(cart.id).catch(() => null)
-    if (done?.order) return orderReady(done.order, true)
+    if (done?.order) return orderReady(done.order, true, kept)
     return NextResponse.json({ error: "Оплата прошла, но заказ ещё не оформился. Не платите повторно — мы проверим и свяжемся с вами." }, { status: 409 })
   }
 
-  const email = input.email!.trim().toLowerCase()
-  const comment = input.comment?.trim().slice(0, 1000) || null
-  // Открытая форма оплаты относится к данным, с которыми её создали. Данные другие — сначала закрываем её и только потом
-  // меняем корзину: отмена не подтвердилась, а покупатель заплатил по старой ссылке — заказ уйдёт с прежними данными (ТЗ, п. 4.3)
-  const asked = hash([payment, d.kind, email, address, methodData, comment, Boolean(input.marketing)])
+  // Данные другие — сначала закрываем оплату и только потом меняем корзину: отмена не подтвердилась, а покупатель заплатил
+  // по старой ссылке — заказ уйдёт с прежними данными (ТЗ, п. 4.3). Вошёл в кабинет — новая оплата привяжет к нему заказ
+  const token = await getAuthToken()
+  const asked = hash([data, Boolean(token)])
   if (past === "open") {
     try {
       const { payment_collection: pc } = await storeFetch<Collection>("/store/payment-collections", { method: "POST", body: { cart_id: cart.id } })
       if (!pc?.payment_sessions?.some((s) => s.data?.request_key === asked)) {
-        await storeFetch(`/store/carts/${cart.id}/payment-state`, { method: "POST", timeoutMs: 50_000 })
+        await closePastPayment(cart.id)
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : ""
@@ -136,9 +141,8 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
 
   try {
     // Вошедший покупатель — заказ попадёт в его кабинет
-    const token = await getAuthToken()
     if (token) {
-      await storeFetch(`/store/carts/${cart.id}/customer`, { method: "POST", token }).catch(() => null)
+      await linkCustomer(cart.id, token)
       // Пустые имя и телефон в профиле заполняем из заказа
       const me = await storeFetch<{ customer: { first_name: string | null; phone: string | null } }>("/store/account/me", { token }).catch(() => null)
       if (me && (!me.customer.first_name || !me.customer.phone)) {
@@ -167,7 +171,7 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     })
 
     // Скидка уровня пересчитывается на сервере прямо перед заказом (ТЗ, п. 6.7)
-    await syncLoyalty(cart.id)
+    await syncLoyalty(cart.id, false)
 
     const { shipping_options } = await storeFetch<{ shipping_options: { id: string; type?: { code?: string } }[] }>(
       `/store/shipping-options?cart_id=${cart.id}`
@@ -234,7 +238,10 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
       // Ничего не изменилось с прошлой попытки — ведём на ту же форму оплаты, второй платёж не создаём
       const key = hash([asked, due, gift, receipt])
       const opened = past === "open" ? link(payment_collection.payment_sessions) : undefined
-      if (opened) return NextResponse.json({ redirect: opened })
+      if (opened) {
+        await rememberPayment(cart.id, data)
+        return NextResponse.json({ redirect: opened })
+      }
       const { payment_collection: pc } = await storeFetch<{ payment_collection: { payment_sessions?: Session[] } }>(
         `/store/payment-collections/${payment_collection.id}/payment-sessions`,
         {
@@ -258,6 +265,7 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
       )
       const url = link(pc.payment_sessions)
       if (!url) throw new Error("Онлайн-оплата: нет ссылки на оплату")
+      await rememberPayment(cart.id, data)
       return NextResponse.json({ redirect: url })
     }
 
@@ -288,10 +296,10 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-/** paid — деньги уже получены (онлайн или подарочной картой): покупателю пишем «Заказ оплачен» */
-async function orderReady(order: Order, paid = false) {
+/** paid — деньги уже получены (онлайн или подарочной картой): покупателю пишем «Заказ оплачен»; kept — заказ с прежними данными */
+async function orderReady(order: Order, paid = false, kept = false) {
   await setCartId(null)
-  return NextResponse.json({ order: { id: order.id, number: order.display_id }, paid })
+  return NextResponse.json({ order: { id: order.id, number: order.display_id }, paid, kept })
 }
 
 /** Описание платежа для страницы оплаты: «Laflamme: Футболка Logo, S; Кепка ×2». Т-Касса режет до 140 символов */

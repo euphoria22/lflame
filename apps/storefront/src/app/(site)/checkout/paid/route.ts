@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { SITE_URL } from "@/lib/site"
-import { getCartId, setCartId, storeFetch } from "@/lib/store-api"
+import { getCartId, keptOldData, setCartId, storeFetch } from "@/lib/store-api"
 
 /**
  * Возврат с платёжной формы Т-Кассы или Яндекс Пэй (Сплит) после успешной оплаты.
@@ -18,8 +18,9 @@ export async function GET() {
     try {
       const r = await storeFetch<{ type: string; order?: { display_id: number } }>(`/store/carts/${cartId}/complete`, { method: "POST" })
       if (r.type === "order" && r.order) {
+        const kept = await keptOldData(cartId)
         await setCartId(null)
-        return NextResponse.redirect(`${SITE_URL}/order/confirmed?n=${r.order.display_id}&paid=1`, 303)
+        return NextResponse.redirect(`${SITE_URL}/order/confirmed?n=${r.order.display_id}&paid=1${kept ? "&kept=1" : ""}`, 303)
       }
     } catch {
       // платёж ещё не подтверждён, корзину оформляет уведомление или оформление не прошло — пробуем ещё раз

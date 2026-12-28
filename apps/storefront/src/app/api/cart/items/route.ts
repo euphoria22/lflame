@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { inCartQueue } from "@/lib/cart-queue"
 import { cartRequest, ensureCart, humanError, retrieveCart, syncLoyalty, toCart } from "@/lib/store-api"
 
 /** Добавить размер в корзину. Количество проверяет Medusa по остаткам (ТЗ, п. 3.3). */
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
       await cartRequest(`/store/carts/${cart.id}/line-items`, "POST", { variant_id, quantity })
     }
     // Новая позиция — по обычной цене; скидку уровня ставит сервер
-    await syncLoyalty(cart.id)
+    await inCartQueue(cart.id, () => syncLoyalty(cart.id))
     const updated = await retrieveCart()
     return NextResponse.json({ cart: updated ? toCart(updated) : null })
   } catch (e) {

@@ -56,14 +56,15 @@ globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
   return new Response(JSON.stringify(r.body ?? {}), { status: r.status ?? 200 })
 }) as typeof fetch
 
-beforeEach(() => { calls = []; sessions = []; state = "none"; world = base() })
+const jar = ((globalThis as { testCookies?: Map<string, string> }).testCookies = new Map<string, string>())
+beforeEach(() => { calls = []; sessions = []; state = "none"; world = base(); jar.clear() })
 
 const person = { first_name: "Анна", last_name: "Тест", phone: "+7 (913) 000-00-00", email: "a@example.com", consent: true }
 async function submit(extra: object = {}) {
   const { POST } = await jiti.import<{ POST: (r: unknown) => Promise<Response> }>(path.join(src, "app/api/checkout/route.ts"))
   const { NextRequest } = await jiti.import<{ NextRequest: new (u: string, i: RequestInit) => unknown }>("next/server")
   const res = await POST(new NextRequest("http://localhost/api/checkout", { method: "POST", body: JSON.stringify({ ...person, delivery: { kind: "pickup" }, payment: "tbank", ...extra }) }))
-  return { status: res.status, ...((await res.json()) as { redirect?: string; retry?: boolean; paid?: boolean; error?: string; order?: { number: number } }) }
+  return { status: res.status, ...((await res.json()) as { redirect?: string; retry?: boolean; paid?: boolean; kept?: boolean; error?: string; order?: { number: number } }) }
 }
 const payments = () => calls.filter((c) => c.endsWith("/payment-sessions")).length
 const completed = () => calls.filter((c) => c.endsWith("/complete")).length
@@ -236,4 +237,86 @@ test("почта при вводе сохраняется, только если
   world["GET /store/carts/cart_1/payment-state"] = () => ({ body: { state: "none" } })
   await save()
   assert.equal(writes(), 1)
+})
+
+test("закрытие прошлой оплаты без явного «платежа нет» — корзину не трогаем", async () => {
+  world["GET /store/checkout/options"] = allOptions
+  await submit()
+  const { applyPromo } = await jiti.import<{ applyPromo: (id: string, code: string) => Promise<string | null> }>(path.join(src, "lib/store-api.ts"))
+  for (const body of [null, {}, "none", { state: null }, { state: "open" }, { state: "busy" }, { state: "paid" }, { state: "unknown" }, { state: ["none"] }]) {
+    calls = []
+    world["POST /store/carts/cart_1/payment-state"] = () => ({ body })
+    const r = await submit({ payment: "manual" })
+    assert.equal(r.status, 503)
+    assert.equal(r.retry, true)
+    await assert.rejects(applyPromo("cart_1", "CODE"), /^Error: Прошлая оплата: /)
+    assert.equal(writes() + payments() + completed(), 0)
+  }
+})
+
+test("корзина с неподтверждённо закрытой оплатой не привязывается к кабинету", async () => {
+  jar.set("lf_auth", "token")
+  const { syncLoyalty } = await jiti.import<{ syncLoyalty: (id: string) => Promise<void> }>(path.join(src, "lib/store-api.ts"))
+  world["POST /store/carts/cart_1/customer"] = () => ({ body: {} })
+  const linked = () => calls.filter((c) => c.endsWith("/customer")).length
+  for (const reply of [{ status: 503 }, { body: null }, { body: {} }, ...["open", "busy", "paid", "unknown"].map((x) => ({ body: { state: x } }))]) {
+    world["GET /store/carts/cart_1/payment-state"] = () => reply
+    await syncLoyalty("cart_1")
+  }
+  assert.equal(linked(), 0)
+  world["GET /store/carts/cart_1/payment-state"] = () => ({ body: { state: "none" } })
+  await syncLoyalty("cart_1")
+  assert.equal(linked(), 1)
+})
+
+const refuse = () => { world["POST /store/carts/cart_1/payment-state"] = () => ({ status: 400, body: { message: "Прошлая оплата: банк пока не подтвердил её отмену." } }) }
+/** Возврат с формы оплаты: куда ведёт сайт */
+async function comeBack() {
+  const { GET } = await jiti.import<{ GET: () => Promise<Response> }>(path.join(src, "app/(site)/checkout/paid/route.ts"))
+  return new URL((await GET()).headers.get("location")!).search
+}
+
+test("предупреждение: меняли данные, отмена не прошла, заплатили по старой ссылке", async () => {
+  await submit()
+  refuse()
+  await submit({ email: "b@example.com" })
+  assert.equal(await comeBack(), "?n=77&paid=1&kept=1")
+  await submit()
+  await submit({ comment: "Позвоните" })
+  state = "paid"
+  const r = await submit({ comment: "Позвоните" })
+  assert.equal(r.paid, true)
+  assert.equal(r.kept, true)
+})
+
+test("предупреждение: банк молчит, а данные уже другие", async () => {
+  await submit()
+  world["GET /store/carts/cart_1/payment-state"] = () => ({ status: 503 })
+  await submit({ payment: "split" })
+  assert.equal(await comeBack(), "?n=77&paid=1&kept=1")
+})
+
+test("предупреждения нет: ничего не меняли, вернули прежние данные или оплатили новую ссылку", async () => {
+  await submit()
+  assert.equal(await comeBack(), "?n=77&paid=1")
+  // Отмена не прошла, покупатель вернул прежние данные и заплатил
+  await submit()
+  refuse()
+  await submit({ email: "b@example.com" })
+  await submit()
+  assert.equal(await comeBack(), "?n=77&paid=1")
+  // Отмена прошла: оплачена новая ссылка с новыми данными
+  world = base()
+  state = "none"
+  await submit()
+  await submit({ email: "b@example.com" })
+  assert.equal(await comeBack(), "?n=77&paid=1")
+  // Другая корзина
+  jar.set("lf_pay", "cart_2.old.1")
+  assert.equal(await comeBack(), "?n=77&paid=1")
+  // Заказ без онлайн-оплаты после подтверждённой отмены
+  world["GET /store/checkout/options"] = allOptions
+  state = "none"
+  await submit()
+  assert.ok(!(await submit({ payment: "manual", email: "c@example.com" })).kept)
 })

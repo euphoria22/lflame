@@ -82,7 +82,8 @@ export type PastPayment = "none" | "open" | "busy" | "paid"
 export const isPastPayment = (v: unknown): v is PastPayment => v === "none" || v === "open" || v === "busy" || v === "paid"
 
 /** Medusa не смогла закрыть прошлый платёж: сообщение уже понятное, повторить можно сразу */
-export const isPastPaymentError = (message: string) => message.startsWith("Прошлая оплата: ")
+export const PAST_PAYMENT = "Прошлая оплата: "
+export const isPastPaymentError = (message: string) => message.startsWith(PAST_PAYMENT)
 
 export type StockShort = { title: string; size: string; available: number }
 export type StockAnswer = { ok?: boolean; checked?: string[]; short?: StockShort[] } | null | undefined

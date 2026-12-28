@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { inCartQueue } from "@/lib/cart-queue"
 import { isPastPaymentError } from "@/lib/checkout"
 import { rateLimit } from "@/lib/rate-limit"
 
@@ -25,7 +26,7 @@ async function run(code: string | null) {
   if (!cartId) return NextResponse.json({ error: "Корзина пуста" }, { status: 400 })
   let error: string | null
   try {
-    error = await applyPromo(cartId, code)
+    error = await inCartQueue(cartId, () => applyPromo(cartId, code))
   } catch (e) {
     error = e instanceof Error && isPastPaymentError(e.message) ? e.message : "Не получилось применить промокод. Попробуйте ещё раз."
   }

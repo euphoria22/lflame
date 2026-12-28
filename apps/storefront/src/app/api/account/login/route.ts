@@ -23,17 +23,9 @@ export async function POST(req: NextRequest) {
     }
     await setAuthToken(token)
     const cartId = await getCartId()
-    if (cartId) await inCartQueue(cartId, () => linkCart(cartId))
+    if (cartId) await inCartQueue(cartId, () => syncLoyalty(cartId))
     return NextResponse.json({ ok: true })
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message || "Не получилось войти" }, { status: 401 })
   }
-}
-
-/** Medusa при входе ставит в корзину почту кабинета. Открыта форма оплаты — почту, указанную в заказе, возвращаем (ТЗ, п. 4.3) */
-async function linkCart(cartId: string) {
-  const past = await storeFetch<{ state?: string }>(`/store/carts/${cartId}/payment-state`, { timeoutMs: 20_000 }).catch(() => null)
-  const email = past?.state === "none" ? null : (await storeFetch<{ cart: { email?: string | null } }>(`/store/carts/${cartId}?fields=id,email`).catch(() => null))?.cart.email
-  await syncLoyalty(cartId)
-  if (email) await storeFetch(`/store/carts/${cartId}`, { method: "POST", body: { email } }).catch(() => null)
 }

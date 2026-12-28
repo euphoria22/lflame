@@ -120,7 +120,7 @@ export function CheckoutForm({ options: loaded, notice, defaults }: { options: P
     try {
       if (!payment) { setError(options ? "Оплата сейчас недоступна. Позвоните нам — оформим заказ по телефону." : "Не загрузились способы оплаты. Нажмите «Повторить» в разделе «Оплата»."); return }
       const res = await fetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...v, delivery, payment }) })
-      const data = (await res.json()) as { order?: { number: number }; paid?: boolean; redirect?: string; error?: string; retry?: boolean; options?: PaymentOptions; errors?: Record<string, string> }
+      const data = (await res.json()) as { order?: { number: number }; paid?: boolean; kept?: boolean; redirect?: string; error?: string; retry?: boolean; options?: PaymentOptions; errors?: Record<string, string> }
       if (res.ok) rememberPurchase(cart)
       if (res.ok && data.redirect) {
         // Переход на платёжную форму Т-Банка; корзина сохраняется до подтверждения оплаты.
@@ -139,7 +139,7 @@ export function CheckoutForm({ options: loaded, notice, defaults }: { options: P
       setPlaced(true)
       clear()
       // Оплачен подарочной картой целиком или прошлой попыткой онлайн-оплаты: «Заказ оплачен»
-      router.push(`/order/confirmed?n=${data.order.number}${data.paid ? "&paid=1" : ""}`)
+      router.push(`/order/confirmed?n=${data.order.number}${data.paid ? "&paid=1" : ""}${data.kept ? "&kept=1" : ""}`)
     } catch {
       setError("Нет связи. Корзина и ваши данные сохранены — попробуйте ещё раз.")
       setRetry(true)
