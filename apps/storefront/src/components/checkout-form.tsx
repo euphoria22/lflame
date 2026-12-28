@@ -49,6 +49,14 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
   const [error, setError] = useState<string | null>(notice ?? null)
   const [chosenPayment, setPayment] = useState<PaymentMethod | null>(null)
   const [sending, setSending] = useState(false)
+  // Сбой проверки (наличие, прошлая оплата): рядом с сообщением — кнопка «Проверить ещё раз»
+  const [retry, setRetry] = useState(false)
+  // Вернулись с формы оплаты кнопкой «Назад»: браузер показывает страницу такой, какой её оставили, — включаем кнопку снова
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) setSending(false) }
+    window.addEventListener("pageshow", back)
+    return () => window.removeEventListener("pageshow", back)
+  }, [])
   const [delivery, setDelivery] = useState<DeliveryChoice>({ kind: "cdek-pvz" })
   // Доступные способы оплаты зависят от способа получения (оплата при получении — не везде)
   const available: PaymentMethod[] = [
@@ -77,6 +85,7 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (sending) return
     const found = validateCheckout(v)
     const dErr = validateDelivery(delivery) ?? (delivery.kind !== "pickup" && !quote ? "Дождитесь расчёта доставки" : null)
     if (dErr) found.delivery = dErr
@@ -84,28 +93,34 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
     if (Object.keys(found).length) return
     setSending(true)
     setError(null)
+    setRetry(false)
+    let leaving = false
     try {
       if (!payment) { setError("Выберите способ оплаты"); return }
       const res = await fetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...v, delivery, payment }) })
-      const data = (await res.json()) as { order?: { number: number }; redirect?: string; error?: string; errors?: Record<string, string> }
+      const data = (await res.json()) as { order?: { number: number }; paid?: boolean; redirect?: string; error?: string; retry?: boolean; errors?: Record<string, string> }
       if (res.ok) rememberPurchase(cart)
       if (res.ok && data.redirect) {
-        // Переход на платёжную форму Т-Банка; корзина сохраняется до подтверждения оплаты
+        // Переход на платёжную форму Т-Банка; корзина сохраняется до подтверждения оплаты.
+        // Кнопка остаётся выключенной, пока браузер уходит со страницы: второе нажатие не нужно
+        leaving = true
         window.location.assign(data.redirect)
         return
       }
       if (!res.ok || !data.order) {
         if (data.errors) setErrors(data.errors)
         setError(data.error ?? "Проверьте данные")
+        setRetry(!!data.retry)
         return
       }
       clear()
-      // Оплачен целиком подарочной картой — как онлайн-оплата: «Заказ оплачен»
-      router.push(`/order/confirmed?n=${data.order.number}${payment === "gift" ? "&paid=1" : ""}`)
+      // Оплачен подарочной картой целиком или прошлой попыткой онлайн-оплаты: «Заказ оплачен»
+      router.push(`/order/confirmed?n=${data.order.number}${data.paid ? "&paid=1" : ""}`)
     } catch {
-      setError("Нет связи. Попробуйте ещё раз.")
+      setError("Нет связи. Корзина и ваши данные сохранены — попробуйте ещё раз.")
+      setRetry(true)
     } finally {
-      setSending(false)
+      if (!leaving) setSending(false)
     }
   }
 
@@ -189,7 +204,12 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
         {/* Размер и количество можно поменять и здесь */}
         {cart && <div className="mt-2 border-b border-line pb-4"><CartLines cart={cart} compact /></div>}
         {cart && <div className="mt-5"><OrderSummary cart={cart} delivery={quote ? quote.amount : null} gift={gift ? { code: gift.code, amount: giftAmount } : null} /></div>}
-        {error && <p className="mt-4 text-[13px] text-sale" role="alert">{error}</p>}
+        {error && (
+          <div className="mt-4 text-[13px] text-sale" role="alert">
+            <p>{error}</p>
+            {retry && <button type="submit" disabled={sending} className="pill pill-sm mt-3 text-foreground">Проверить ещё раз</button>}
+          </div>
+        )}
         <button type="submit" disabled={sending || !cart} className="mt-5 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-60">
           {sending ? "Оформляем…" : payment === "tbank" || payment === "split" ? "Перейти к оплате" : "Подтвердить заказ"}
         </button>

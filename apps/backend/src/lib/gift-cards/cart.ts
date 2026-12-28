@@ -65,7 +65,12 @@ export async function cartGiftCard(c: MedusaContainer, cartId: string): Promise<
  * Перед оплатой: поставить строку карты на актуальную сумму (корзина могла измениться) и обновить сумму платежа.
  * Возвращает списываемую сумму (0 — карты нет или она уже не действует).
  */
-export async function applyToCart(c: MedusaContainer, cartId: string): Promise<number> {
+export function applyToCart(c: MedusaContainer, cartId: string): Promise<number> {
+  // Две вкладки или двойное нажатие: без очереди каждая попытка ставила свою строку, и карта вычиталась несколько раз
+  return c.resolve(Modules.LOCKING).execute(`gift-card:${cartId}`, () => applyNow(c, cartId), { timeout: 15 })
+}
+
+async function applyNow(c: MedusaContainer, cartId: string): Promise<number> {
   const cart = await readCart(c, cartId)
   const old = giftLines(cart)
   if (old.length) await deleteCartCreditLinesWorkflow(c).run({ input: { id: old.map((l) => l.id) } })

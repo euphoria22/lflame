@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto"
+
 import { NextRequest, NextResponse } from "next/server"
 
-import { CheckoutInput, normalizePhone, PaymentMethod, validateCheckout } from "@/lib/checkout"
+import { CheckoutInput, normalizePhone, PaymentMethod, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, PICKUP, validateDelivery } from "@/lib/delivery"
 import { SITE_URL } from "@/lib/site"
-import { cartRequest, getAuthToken, retrieveCart, setCartId, storeFetch, syncLoyalty } from "@/lib/store-api"
+import { cartRequest, getAuthToken, getCartId, retrieveCart, setCartId, storeFetch, syncLoyalty } from "@/lib/store-api"
 
 /**
  * Оформление заказа (ТЗ, п. 6.4): контакты → способ получения → оплата → заказ.
@@ -22,7 +24,34 @@ function affiliateRef(req: NextRequest): { affiliate_ref?: { code: string; sub: 
   }
 }
 
+/** Сбой проверки, а не ошибка покупателя: данные остаются в форме, повторить можно сразу (кнопка «Проверить ещё раз») */
+const tryAgain = (error: string) => NextResponse.json({ error, retry: true }, { status: 503 })
+
+type Order = { id: string; display_id: number }
+type Completed = { type: "order" | "cart"; order?: Order; error?: { message: string } }
+
+/** Завершить корзину. Для уже оформленной Medusa вернёт тот же заказ — второй не создастся. */
+const complete = (cartId: string) => storeFetch<Completed>(`/store/carts/${cartId}/complete`, { method: "POST" })
+
+/**
+ * Попытки оформить одну корзину идут по очереди: две вкладки или двойное нажатие не создадут два платежа —
+ * вторая попытка увидит платёж первой. Очередь в памяти витрины (она одна), как счётчики в lib/rate-limit.ts.
+ */
+const queue = new Map<string, Promise<unknown>>()
+
 export async function POST(req: NextRequest) {
+  const cartId = await getCartId()
+  if (!cartId) return placeOrder(req)
+  const mine = (queue.get(cartId) ?? Promise.resolve()).then(() => placeOrder(req), () => placeOrder(req))
+  queue.set(cartId, mine)
+  try {
+    return await mine
+  } finally {
+    if (queue.get(cartId) === mine) queue.delete(cartId)
+  }
+}
+
+async function placeOrder(req: NextRequest): Promise<NextResponse> {
   const input = (await req.json().catch(() => ({}))) as Partial<CheckoutInput> & { delivery?: Partial<DeliveryChoice>; payment?: PaymentMethod }
   const errors = validateCheckout(input)
   const deliveryError = validateDelivery(input.delivery)
@@ -30,7 +59,20 @@ export async function POST(req: NextRequest) {
   if (Object.keys(errors).length) {
     return NextResponse.json({ errors }, { status: 400 })
   }
-  const cart = await retrieveCart()
+  let cart: Awaited<ReturnType<typeof retrieveCart>>
+  try {
+    cart = await retrieveCart()
+    // Заказ уже создан, а ответ до покупателя не дошёл: показываем этот заказ, а не «корзина пуста»
+    const cartId = await getCartId()
+    if (!cart && cartId) {
+      const done = await complete(cartId).catch(() => null)
+      const saved = done?.order && await storeFetch<{ cart: { metadata?: { payment_method?: string } | null } }>(`/store/carts/${cartId}?fields=id,metadata`).catch(() => null)
+      // Онлайн и подарочной картой заказ создаётся только после оплаты
+      if (done?.order) return orderReady(done.order, ["tbank", "split", "gift"].includes(saved?.cart.metadata?.payment_method ?? ""))
+    }
+  } catch {
+    return tryAgain("Не получилось загрузить корзину. Она сохранена — попробуйте ещё раз.")
+  }
   if (!cart?.items?.length) {
     return NextResponse.json({ error: "Корзина пуста" }, { status: 400 })
   }
@@ -64,6 +106,16 @@ export async function POST(req: NextRequest) {
     d.kind === "pickup" || d.kind === "omsk-courier" ? {}
       : d.kind === "pochta" ? { postal_code: d.postal_code }
         : { city_code: d.city_code, city: clean(d.city, 100), pvz_code: d.pvz_code ?? null, pvz_address: d.pvz_address ? clean(d.pvz_address) : null }
+
+  // Прошлый платёж этой корзины: оплаченный — оформляем, второй раз деньги не берём (ТЗ, п. 4.3)
+  const previous = await storeFetch<{ state: "none" | "open" | "busy" | "paid" }>(`/store/carts/${cart.id}/payment-state`, { timeoutMs: 20_000 }).catch(() => null)
+  if (!previous) return tryAgain("Не получилось проверить прошлую попытку оплаты. Новая оплата не создана — попробуйте ещё раз через минуту.")
+  if (previous.state === "busy") return tryAgain("Банк ещё обрабатывает прошлую оплату. Подождите минуту и проверьте ещё раз — второй раз платить не нужно.")
+  if (previous.state === "paid") {
+    const done = await complete(cart.id).catch(() => null)
+    if (done?.order) return orderReady(done.order, true)
+    return NextResponse.json({ error: "Оплата прошла, но заказ ещё не оформился. Не платите повторно — мы проверим и свяжемся с вами." }, { status: 409 })
+  }
 
   try {
     // Вошедший покупатель — заказ попадёт в его кабинет
@@ -110,7 +162,9 @@ export async function POST(req: NextRequest) {
 
     // Подарочная карта: ставим её в корзину на актуальную сумму (уменьшает сумму к оплате)
     const { applied: gift } = await storeFetch<{ applied: number }>(`/store/carts/${cart.id}/gift-card/apply`, { method: "POST" })
-    const due = Number((await retrieveCart())?.total ?? 0)
+    const ready = await retrieveCart()
+    if (!ready?.items?.length) throw new Error("Корзина не найдена")
+    const due = Number(ready.total)
     if (payment === "gift" && due > 0) {
       return NextResponse.json({ error: `Подарочной карты не хватает на весь заказ — доплатите ${Math.ceil(due)} ₽ другим способом` }, { status: 400 })
     }
@@ -119,40 +173,52 @@ export async function POST(req: NextRequest) {
     }
     // Остаток — прямо перед оплатой: вещь могли продать в магазине, пока покупатель оформлял заказ.
     // Иначе деньги спишутся, а заказ не создастся (Medusa проверяет остаток только после оплаты)
-    const stock = await storeFetch<{ ok: boolean; short: { title: string; size: string; available: number }[] }>(`/store/carts/${cart.id}/stock-check`, { method: "POST" }).catch(() => null)
-    if (stock && !stock.ok) {
-      const list = stock.short.map((x) => `${x.title}${x.size ? `, ${x.size}` : ""}${x.available ? ` (осталось ${x.available} шт.)` : ""}`).join("; ")
+    const stock = await storeFetch<StockAnswer>(`/store/carts/${cart.id}/stock-check`, { method: "POST", timeoutMs: 15_000 }).catch(() => null)
+    const verdict = stockVerdict(stock, ready.items.map((i) => i.variant_id))
+    if (verdict === "unknown") return tryAgain("Не получилось проверить наличие товаров. Оплата не списана, корзина и ваши данные сохранены.")
+    if (verdict === "short") {
+      const list = stock!.short!.map((x) => `${x.title}${x.size ? `, ${x.size}` : ""}${x.available ? ` (осталось ${x.available} шт.)` : ""}`).join("; ")
       return NextResponse.json({ error: `Пока вы оформляли заказ, закончилось: ${list}. Уберите товар из корзины или выберите другой размер — оплата не списана.` }, { status: 409 })
     }
 
     // Карта покрыла весь заказ — оплата не нужна
     if (due <= 0) {
-      const done = await storeFetch<{ type: "order" | "cart"; order?: { id: string; display_id: number }; error?: { message: string } }>(`/store/carts/${cart.id}/complete`, { method: "POST" })
+      const done = await complete(cart.id)
       if (done.type !== "order" || !done.order) throw new Error(done.error?.message ?? "Заказ не создан")
-      await setCartId(null)
-      return NextResponse.json({ order: { id: done.order.id, number: done.order.display_id } })
+      return orderReady(done.order, true)
     }
 
-    const { payment_collection } = await storeFetch<{ payment_collection: { id: string } }>("/store/payment-collections", {
+    type Session = { provider_id: string; status?: string; data?: { PaymentURL?: string; paymentUrl?: string; checkout_key?: string } }
+    const { payment_collection } = await storeFetch<{ payment_collection: { id: string; amount: number; payment_sessions?: Session[] } }>("/store/payment-collections", {
       method: "POST",
       body: { cart_id: cart.id },
     })
+    // Сумма платежа отстала от корзины (например, не вычлась подарочная карта) — не списываем лишнего
+    if (Math.abs(Number(payment_collection.amount) - due) > 0.005) return tryAgain("Сумма заказа ещё пересчитывается. Оплата не списана — попробуйте ещё раз.")
 
     if (payment === "tbank" || payment === "split") {
       // Т-Касса и Яндекс Сплит: одинаковые данные сессии, разные провайдеры и поле ссылки на оплату
       const provider = payment === "split" ? "pp_yandex_split" : "pp_tbank_tbank"
       // Чек 54-ФЗ: позиции заказа и доставка (используется, если касса подключена в Т-Кассе)
-      const fresh = await retrieveCart()
       // Цена позиции — с учётом промокода (сумма строки / количество), копейки сводим к итогу корзины
       const receipt = [
-        ...(fresh?.items ?? []).map((i) => ({ id: i.variant_id, name: [i.product_title, i.variant_title].filter(Boolean).join(", "), price: Math.round((Number(i.total) / i.quantity) * 100) / 100, quantity: i.quantity })),
-        ...(fresh && Number(fresh.shipping_total) > 0 ? [{ name: "Доставка", price: Number(fresh.shipping_total), quantity: 1, kind: "service" }] : []),
+        ...ready.items!.map((i) => ({ id: i.variant_id, name: [i.product_title, i.variant_title].filter(Boolean).join(", "), price: Math.round((Number(i.total) / i.quantity) * 100) / 100, quantity: i.quantity })),
+        ...(Number(ready.shipping_total) > 0 ? [{ name: "Доставка", price: Number(ready.shipping_total), quantity: 1, kind: "service" }] : []),
       ]
       // Итог чека — вся сумма заказа; часть, оплаченная подарочной картой, в чеке — зачёт аванса
-      const diff = Math.round((Number(fresh?.total ?? 0) + gift - receipt.reduce((s, l) => s + l.price * l.quantity, 0)) * 100) / 100
+      const diff = Math.round((due + gift - receipt.reduce((s, l) => s + l.price * l.quantity, 0)) * 100) / 100
       const fix = receipt.find((l) => l.quantity === 1)
       if (diff && fix) fix.price = Math.round((fix.price + diff) * 100) / 100
-      const { payment_collection: pc } = await storeFetch<{ payment_collection: { payment_sessions?: { provider_id: string; data?: { PaymentURL?: string; paymentUrl?: string } }[] } }>(
+      const email = input.email!.trim().toLowerCase()
+      const link = (list?: Session[]) => {
+        const s = list?.find((x) => x.provider_id === provider && x.data?.checkout_key === key)?.data
+        return s?.PaymentURL ?? s?.paymentUrl
+      }
+      // Ничего не изменилось с прошлой попытки — ведём на ту же форму оплаты, второй платёж не создаём
+      const key = createHash("sha256").update(JSON.stringify([provider, due, gift, email, phone, receipt])).digest("hex").slice(0, 32)
+      const opened = previous.state === "open" ? link(payment_collection.payment_sessions) : undefined
+      if (opened) return NextResponse.json({ redirect: opened })
+      const { payment_collection: pc } = await storeFetch<{ payment_collection: { payment_sessions?: Session[] } }>(
         `/store/payment-collections/${payment_collection.id}/payment-sessions`,
         {
           method: "POST",
@@ -162,17 +228,17 @@ export async function POST(req: NextRequest) {
               success_url: `${SITE_URL}/checkout/paid`,
               fail_url: `${SITE_URL}/checkout?payment=failed`,
               // Т-Касса показывает это покупателю как «Описание» — пишем, что именно он оплачивает
-              description: describe(fresh?.items ?? []),
-              email: input.email!.trim().toLowerCase(),
+              description: describe(ready.items!),
+              email,
               phone,
               receipt,
+              checkout_key: key,
               advance: gift || undefined,
             },
           },
         }
       )
-      const session = pc.payment_sessions?.find((s) => s.provider_id === provider)?.data
-      const url = session?.PaymentURL ?? session?.paymentUrl
+      const url = link(pc.payment_sessions)
       if (!url) throw new Error("Онлайн-оплата: нет ссылки на оплату")
       return NextResponse.json({ redirect: url })
     }
@@ -182,19 +248,17 @@ export async function POST(req: NextRequest) {
       body: { provider_id: "pp_system_default" },
     })
 
-    const result = await storeFetch<{ type: "order" | "cart"; order?: { id: string; display_id: number }; error?: { message: string } }>(
-      `/store/carts/${cart.id}/complete`,
-      { method: "POST" }
-    )
+    const result = await complete(cart.id)
     if (result.type !== "order" || !result.order) {
       throw new Error(result.error?.message ?? "Заказ не создан")
     }
-    await setCartId(null)
-    return NextResponse.json({ order: { id: result.order.id, number: result.order.display_id } })
+    return orderReady(result.order)
   } catch (e) {
     const msg = e instanceof Error ? e.message : ""
     const human = /inventory|stock|insufficient/i.test(msg)
       ? "Пока вы оформляли заказ, часть товаров закончилась. Проверьте корзину."
+      // Карта закончилась или истекла, пока покупатель оформлял заказ, — причина уже понятным текстом
+      : /^Подарочная карта: /.test(msg) ? msg
       : /Т-Касса|оплат|Сплит|Яндекс/i.test(msg)
         ? "Онлайн-оплата сейчас недоступна. Выберите другой способ оплаты или попробуйте позже."
       : /СДЭК|Почта|город|пункт|индекс/i.test(msg)
@@ -202,6 +266,12 @@ export async function POST(req: NextRequest) {
         : "Не получилось оформить заказ. Попробуйте ещё раз или позвоните нам."
     return NextResponse.json({ error: human }, { status: 409 })
   }
+}
+
+/** paid — деньги уже получены (онлайн или подарочной картой): покупателю пишем «Заказ оплачен» */
+async function orderReady(order: Order, paid = false) {
+  await setCartId(null)
+  return NextResponse.json({ order: { id: order.id, number: order.display_id }, paid })
 }
 
 /** Описание платежа для страницы оплаты: «Laflamme: Футболка Logo, S; Кепка ×2». Т-Касса режет до 140 символов */

@@ -18,7 +18,7 @@ export class StoreApiError extends Error {
 }
 
 /** formSecret — запрос, после которого Medusa отправляет письмо по введённому адресу: подтверждаем, что он от нашего сайта, а не бота */
-export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; formSecret?: boolean } = {}): Promise<T> {
+export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; formSecret?: boolean; timeoutMs?: number } = {}): Promise<T> {
   const res = await fetch(`${BACKEND}${path}`, {
     method: init.method ?? "GET",
     headers: {
@@ -28,6 +28,8 @@ export async function storeFetch<T>(path: string, init: { method?: string; body?
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     cache: "no-store",
+    // Сервер принял запрос и молчит — покупатель не должен ждать без конца
+    ...(init.timeoutMs ? { signal: AbortSignal.timeout(init.timeoutMs) } : {}),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
@@ -36,7 +38,7 @@ export async function storeFetch<T>(path: string, init: { method?: string; body?
   return data as T
 }
 
-const CART_FIELDS = "id,total,item_total,item_subtotal,discount_total,shipping_total,metadata,promotions.code,*items,items.variant_id,items.product_handle,items.variant_title,items.adjustments.code,items.adjustments.amount"
+const CART_FIELDS = "id,completed_at,total,item_total,item_subtotal,discount_total,shipping_total,metadata,promotions.code,*items,items.variant_id,items.product_handle,items.variant_title,items.adjustments.code,items.adjustments.amount"
 
 type MedusaCart = {
   id: string

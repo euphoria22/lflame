@@ -49,3 +49,17 @@ export function validateCheckout(v: Partial<CheckoutInput>): Record<string, stri
 /** Способ оплаты: онлайн (Т-Касса), предоплата по ссылке от менеджера, при получении. */
 /** gift — заказ целиком оплачивается подарочной картой */
 export type PaymentMethod = "tbank" | "split" | "manual" | "cod" | "gift"
+
+export type StockShort = { title: string; size: string; available: number }
+export type StockAnswer = { ok?: boolean; checked?: string[]; short?: StockShort[] } | null | undefined
+
+/**
+ * Можно ли вести покупателя к оплате (ТЗ, п. 4.3). «ok» — только если проверены все размеры корзины и всех хватает.
+ * Нет ответа, ответ пустой или неполный — «unknown»: это сбой проверки, а не «всё есть».
+ */
+export function stockVerdict(answer: StockAnswer, variantIds: string[]): "ok" | "short" | "unknown" {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.short)) return "unknown"
+  if (answer.short.length) return "short"
+  const checked = new Set(Array.isArray(answer.checked) ? answer.checked : [])
+  return answer.ok === true && variantIds.length > 0 && variantIds.every((id) => checked.has(id)) ? "ok" : "unknown"
+}

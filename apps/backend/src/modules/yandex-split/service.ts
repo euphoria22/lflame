@@ -22,6 +22,7 @@ import type {
   UpdatePaymentOutput,
   WebhookActionResult,
 } from "@medusajs/framework/types"
+import { PaymentState, yandexPaymentState } from "../../lib/payments/cart-payment"
 import type { ReceiptLine } from "../../lib/payments/tbank-client"
 import {
   buildCart, money, toSessionStatus, YANDEX_PAY_PROD, YANDEX_PAY_SANDBOX, yandexPayCall, YandexOrder, YandexPayConfig,
@@ -151,7 +152,19 @@ class YandexSplitPaymentProviderService extends AbstractPaymentProvider<Options>
     return { data: input.data }
   }
 
+  /** Прежний неоплаченный платёж при создании нового отменяем, оплаченный не трогаем — как у Т-Кассы (ТЗ, п. 4.3) */
   async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
+    const id = input.data?.yandex_order_id
+    if (!id || !this.cfg.apiKey) return { data: input.data }
+    let state: PaymentState
+    try {
+      state = yandexPaymentState((await this.order(input.data)).paymentStatus)
+      if (state === "open") await yandexPayCall(this.cfg, "POST", `/v1/orders/${encodeURIComponent(String(id))}/rollback`, {}, `rollback-${id}`)
+    } catch (e) {
+      this.logger.warn(`Сплит: прежний платёж ${id} не отменён: ${(e as Error).message}`)
+      return { data: input.data }
+    }
+    if (state === "paid" || state === "busy") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Сплит: платёж ${id} уже оплачен или обрабатывается`)
     return { data: input.data }
   }
 
