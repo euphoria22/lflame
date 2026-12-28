@@ -40,9 +40,9 @@ export function validateCheckout(v: Partial<CheckoutInput>): Record<string, stri
   const e: Record<string, string> = {}
   if (!v.first_name?.trim()) e.first_name = "Укажите имя"
   if (!v.last_name?.trim()) e.last_name = "Укажите фамилию"
-  if (!v.phone || !normalizePhone(v.phone)) e.phone = "Укажите мобильный номер: +7 9XX XXX-XX-XX"
-  if (!v.email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email.trim())) e.email = "Укажите email: на него придёт подтверждение"
-  if (!v.consent) e.consent = "Нужно согласие на обработку персональных данных"
+  if (!v.phone || !normalizePhone(v.phone)) e.phone = v.phone?.trim() ? "Проверьте номер: после +7 нужно 10 цифр, первая — 9" : "Укажите мобильный номер: +7 9XX XXX-XX-XX"
+  if (!v.email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email.trim())) e.email = v.email?.trim() ? "Проверьте email: нужен адрес вида name@mail.ru" : "Укажите email: на него придёт подтверждение"
+  if (!v.consent) e.consent = "Отметьте согласие на обработку персональных данных — без него заказ не оформить"
   return e
 }
 

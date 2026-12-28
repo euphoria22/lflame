@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 
 import dynamic from "next/dynamic"
 
-import { CdekCity, CdekPoint, daysLabel, DeliveryChoice, DeliveryKind, PICKUP, PochtaOffice, Quote } from "@/lib/delivery"
+import { CdekCity, CdekPoint, checkDelivery, daysLabel, DeliveryChoice, DeliveryField, DeliveryKind, PICKUP, PochtaOffice, Quote } from "@/lib/delivery"
 import { formatPrice } from "@/lib/format"
 import { CourierIcon, MailIcon, MethodLogo, PickupPointIcon, StoreIcon, TruckIcon } from "./method-icons"
 
@@ -45,6 +45,11 @@ const OPTIONS: { kind: DeliveryKind; title: string; hint: string }[] = [
 export function DeliveryPicker({ value, onChange, quote, onQuote, error, refreshKey, texts }: Props) {
   const [quoteError, setQuoteError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  // Ошибка стоит у поля, которое надо исправить; поля заполнены, а цены нет — у расчёта доставки
+  const wrong = error ? checkDelivery(value)?.field ?? "quote" : null
+  const invalid = (field: typeof wrong) => ({ "aria-invalid": wrong === field, "aria-describedby": wrong === field ? "err-delivery" : undefined })
+  const note = (field: typeof wrong) => wrong === field && <p id="err-delivery" className="mt-1 text-[12px] text-sale">{error}</p>
   const set = (patch: Partial<DeliveryChoice>) => onChange({ ...value, ...patch })
 
   // Пересчёт цены, когда данных достаточно
@@ -70,14 +75,14 @@ export function DeliveryPicker({ value, onChange, quote, onQuote, error, refresh
         const d = (await r.json()) as { quote?: Quote; message?: string }
         if (cancelled) return
         if (d.quote) onQuote(d.quote)
-        else { onQuote(null); setQuoteError(d.message ?? "Доставка в этот город недоступна") }
+        else { onQuote(null); setQuoteError(d.message ?? (r.status >= 500 ? "Не получилось рассчитать доставку" : "Доставка в этот город недоступна")) }
       })
-      .catch(() => { if (!cancelled) setQuoteError("Не получилось рассчитать доставку") })
+      .catch(() => { if (!cancelled) { onQuote(null); setQuoteError("Не получилось рассчитать доставку") } })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
     // onQuote стабилен по смыслу; пересчёт — только при смене входных данных
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value.kind, value.city_code, value.pvz_code, value.postal_code, ready, refreshKey])
+  }, [value.kind, value.city_code, value.pvz_code, value.postal_code, ready, refreshKey, attempt])
 
   return (
     <div className="space-y-2">
@@ -102,37 +107,63 @@ export function DeliveryPicker({ value, onChange, quote, onQuote, error, refresh
             {on && o.kind !== "pickup" && (
               <div className="space-y-3 border-t border-line p-4">
                 {o.kind === "omsk-courier" ? (
-                  <input className={FIELD} placeholder="Адрес в Омске: улица, дом, квартира" autoComplete="street-address"
-                    value={value.address ?? ""} onChange={(e) => set({ address: e.target.value, city: "Омск" })} />
+                  <div>
+                    <input className={FIELD} placeholder="Адрес в Омске: улица, дом, квартира" autoComplete="street-address" {...invalid("address")}
+                      value={value.address ?? ""} onChange={(e) => set({ address: e.target.value, city: "Омск" })} />
+                    {note("address")}
+                  </div>
                 ) : (
-                  <CityInput value={value.city ?? ""}
-                    onSelect={(c) => set({ city: c.city, city_code: c.code, region: c.full_name.split(",")[1]?.trim() || undefined, pvz_code: undefined, pvz_address: undefined, ...(o.kind === "pochta" ? { postal_code: undefined, address: undefined } : {}) })} />
+                  <div>
+                    <CityInput value={value.city ?? ""} {...invalid("city")}
+                      onSelect={(c) => set({ city: c.city, city_code: c.code, region: c.full_name.split(",")[1]?.trim() || undefined, pvz_code: undefined, pvz_address: undefined, ...(o.kind === "pochta" ? { postal_code: undefined, address: undefined } : {}) })} />
+                    {note("city")}
+                  </div>
                 )}
                 {o.kind === "cdek-pvz" && value.city_code && (
-                  <CdekPoints cityCode={value.city_code} selected={value.pvz_code}
-                    onSelect={(p) => set({ pvz_code: p.code, pvz_address: p.address, postal_code: p.postal_code })} />
+                  <Block invalid={wrong === "pvz"} note={note("pvz")}>
+                    <CdekPoints cityCode={value.city_code} selected={value.pvz_code}
+                      onSelect={(p) => set({ pvz_code: p.code, pvz_address: p.address, postal_code: p.postal_code })} />
+                  </Block>
                 )}
                 {o.kind === "cdek-door" && (
-                  <input className={FIELD} placeholder="Улица, дом, квартира" autoComplete="street-address" value={value.address ?? ""} onChange={(e) => set({ address: e.target.value })} />
+                  <div>
+                    <input className={FIELD} placeholder="Улица, дом, квартира" autoComplete="street-address" {...invalid("address")} value={value.address ?? ""} onChange={(e) => set({ address: e.target.value })} />
+                    {note("address")}
+                  </div>
                 )}
                 {o.kind === "pochta" && value.city_code && (
-                  <PochtaOffices cityCode={value.city_code} value={value} onChange={set} />
+                  <PochtaOffices cityCode={value.city_code} value={value} onChange={set} wrong={wrong} invalid={invalid} note={note} />
                 )}
-                {quoteError && <p className="text-[12px] text-sale">{quoteError}</p>}
+                {(quoteError || wrong === "quote") && (
+                  <div tabIndex={-1} data-invalid={wrong === "quote"} className="text-[12px] text-sale outline-none">
+                    <p>{quoteError ? `${quoteError.replace(/\.$/, "")}. Повторите расчёт или выберите другой способ.` : error}</p>
+                    {quoteError && <button type="button" disabled={loading} onClick={() => setAttempt((n) => n + 1)} className="pill pill-sm mt-2 text-foreground">Повторить расчёт</button>}
+                  </div>
+                )}
               </div>
             )}
           </div>
         )
       })}
-      {error && <p className="text-[12px] text-sale">{error}</p>}
+      {note("kind")}
     </div>
   )
 }
 
-const FIELD = "h-12 w-full rounded-xl border border-line bg-background px-4 text-[14px] outline-none transition-colors focus:border-foreground"
+const FIELD = "h-12 w-full rounded-xl border border-line bg-background px-4 text-[14px] outline-none transition-colors focus:border-foreground aria-[invalid=true]:border-sale"
+
+/** Список или карта целиком: ошибка сверху, прокрутка и фокус — на весь блок. */
+function Block({ invalid, note, children }: { invalid: boolean; note: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div tabIndex={-1} data-invalid={invalid} aria-describedby={invalid ? "err-delivery" : undefined} className={`space-y-2 rounded-xl outline-none ${invalid ? "border border-sale p-3" : ""}`}>
+      {note}
+      {children}
+    </div>
+  )
+}
 
 /** Город с подсказками СДЭК. */
-function CityInput({ value, onSelect }: { value: string; onSelect: (c: CdekCity) => void }) {
+function CityInput({ value, onSelect, ...aria }: { value: string; onSelect: (c: CdekCity) => void; "aria-invalid"?: boolean; "aria-describedby"?: string }) {
   const [q, setQ] = useState(value)
   const [list, setList] = useState<CdekCity[]>([])
   const [open, setOpen] = useState(false)
@@ -155,7 +186,7 @@ function CityInput({ value, onSelect }: { value: string; onSelect: (c: CdekCity)
   return (
     <div className="relative">
       <input className={FIELD} placeholder="Город" value={q} onChange={(e) => search(e.target.value)} onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)} autoComplete="off" aria-label="Город доставки" />
+        onBlur={() => setTimeout(() => setOpen(false), 150)} autoComplete="off" aria-label="Город доставки" {...aria} />
       {open && list.length > 0 && (
         <ul className="glass-strong absolute inset-x-0 top-[calc(100%+4px)] z-20 max-h-64 overflow-y-auto rounded-xl p-1">
           {list.map((c) => (
@@ -251,7 +282,10 @@ function CdekPoints({ cityCode, selected, onSelect }: { cityCode: number; select
 }
 
 /** Отделения Почты: карта, если подключён API «Отправки», иначе — индекс и адрес вручную. */
-function PochtaOffices({ cityCode, value, onChange }: { cityCode: number; value: DeliveryChoice; onChange: (p: Partial<DeliveryChoice>) => void }) {
+type Wrong = DeliveryField | "quote" | null
+type Marks = { wrong: Wrong; invalid: (f: Wrong) => { "aria-invalid": boolean; "aria-describedby"?: string }; note: (f: Wrong) => React.ReactNode }
+
+function PochtaOffices({ cityCode, value, onChange, wrong, invalid, note }: { cityCode: number; value: DeliveryChoice; onChange: (p: Partial<DeliveryChoice>) => void } & Marks) {
   const [data, setData] = useState<{ available: boolean; offices: PochtaOffice[] } | null>(null)
   const [manual, setManual] = useState(false)
 
@@ -273,10 +307,12 @@ function PochtaOffices({ cityCode, value, onChange }: { cityCode: number; value:
   if (data.offices.length && !manual) {
     return (
       <>
-        <PlacePicker places={places} selected={value.pvz_code} noun="отделений" onSelect={(id) => {
-          const o = data.offices.find((x) => x.postal_code === id)
-          if (o) onChange({ pvz_code: o.postal_code, pvz_address: o.address, postal_code: o.postal_code, address: `До востребования, отделение ${o.postal_code}` })
-        }} />
+        <Block invalid={wrong === "address" || wrong === "postal_code"} note={(wrong === "address" || wrong === "postal_code") && <p id="err-delivery" className="text-[12px] text-sale">Выберите отделение на карте или в списке</p>}>
+          <PlacePicker places={places} selected={value.pvz_code} noun="отделений" onSelect={(id) => {
+            const o = data.offices.find((x) => x.postal_code === id)
+            if (o) onChange({ pvz_code: o.postal_code, pvz_address: o.address, postal_code: o.postal_code, address: `До востребования, отделение ${o.postal_code}` })
+          }} />
+        </Block>
         <button type="button" className="pill pill-sm" onClick={() => { setManual(true); onChange({ pvz_code: undefined, address: "" }) }}>
           Доставить на домашний адрес
         </button>
@@ -287,10 +323,11 @@ function PochtaOffices({ cityCode, value, onChange }: { cityCode: number; value:
   return (
     <>
       <div className="grid grid-cols-[1fr_140px] gap-3">
-        <input className={FIELD} placeholder="Улица, дом, квартира" autoComplete="street-address" value={value.address ?? ""} onChange={(e) => onChange({ address: e.target.value })} />
-        <input className={FIELD} placeholder="Индекс" inputMode="numeric" autoComplete="postal-code" maxLength={6}
+        <input className={FIELD} placeholder="Улица, дом, квартира" autoComplete="street-address" {...invalid("address")} value={value.address ?? ""} onChange={(e) => onChange({ address: e.target.value })} />
+        <input className={FIELD} placeholder="Индекс" {...invalid("postal_code")} inputMode="numeric" autoComplete="postal-code" maxLength={6}
           value={value.postal_code ?? ""} onChange={(e) => onChange({ postal_code: e.target.value.replace(/\D/g, "").slice(0, 6) })} />
       </div>
+      {note("address")}{note("postal_code")}
       <p className="text-[12px] text-muted">Посылка придёт в отделение по вашему индексу, извещение — в приложении Почты или в ящике.</p>
     </>
   )
