@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 
 import { NextRequest, NextResponse } from "next/server"
 
-import { CheckoutInput, normalizePhone, PaymentMethod, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
+import { availablePayments, CheckoutInput, normalizePhone, PaymentMethod, PaymentSettings, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, PICKUP, validateDelivery } from "@/lib/delivery"
 import { SITE_URL } from "@/lib/site"
 import { cartRequest, getAuthToken, getCartId, retrieveCart, setCartId, storeFetch, syncLoyalty } from "@/lib/store-api"
@@ -78,12 +78,15 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
   }
 
   // Способ оплаты проверяется по настройкам магазина (админка «Доставка и оплата»)
-  const opts = await storeFetch<{ online_payment: boolean; split_payment?: boolean; manual_payment: boolean; cod_methods: string[] }>("/store/checkout/options")
-    .catch(() => ({ online_payment: false, split_payment: false, manual_payment: true, cod_methods: [] as string[] }))
   const payment = input.payment as PaymentMethod
-  const allowed = payment === "gift" || (payment === "tbank" && opts.online_payment) || (payment === "split" && opts.split_payment) || (payment === "manual" && opts.manual_payment)
-    || (payment === "cod" && opts.cod_methods.includes(String(input.delivery?.kind)))
-  if (!allowed) return NextResponse.json({ error: "Выберите способ оплаты" }, { status: 400 })
+  if (payment !== "gift") {
+    const opts = await storeFetch<PaymentSettings>("/store/checkout/options", { timeoutMs: 10_000 }).catch(() => null)
+    if (!opts) return tryAgain("Не получилось проверить способ оплаты. Заказ не создан, корзина и ваши данные сохранены.")
+    // Способ отключили, пока страница была открыта, — форма покажет те, что действуют сейчас
+    if (!availablePayments(opts, String(input.delivery?.kind)).includes(payment)) {
+      return NextResponse.json({ error: "Этот способ оплаты сейчас недоступен. Выберите другой.", options: opts }, { status: 400 })
+    }
+  }
   const phone = normalizePhone(input.phone!)!
   const d = input.delivery as DeliveryChoice
   const clean = (s: string | undefined, n = 200) => (s ?? "").trim().slice(0, n)

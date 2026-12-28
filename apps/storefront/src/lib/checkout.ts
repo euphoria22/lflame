@@ -50,6 +50,24 @@ export function validateCheckout(v: Partial<CheckoutInput>): Record<string, stri
 /** gift — заказ целиком оплачивается подарочной картой */
 export type PaymentMethod = "tbank" | "split" | "manual" | "cod" | "gift"
 
+/** Какая оплата включена в магазине (админка «Доставка и оплата»); null — настройки не загрузились */
+export type PaymentSettings = { online_payment: boolean; split_payment?: boolean; manual_payment: boolean; cod_methods: string[] }
+
+/**
+ * Способы оплаты для выбранной доставки — одни и те же правила в форме и на сервере (ТЗ, п. 6.4).
+ * Настройки неизвестны — не доступен ни один: включать что-то «на всякий случай» нельзя.
+ */
+export function availablePayments(o: PaymentSettings | null, delivery: string): PaymentMethod[] {
+  if (!o) return []
+  return [
+    ...(o.online_payment === true ? ["tbank" as const] : []),
+    ...(o.split_payment === true ? ["split" as const] : []),
+    ...(o.manual_payment === true ? ["manual" as const] : []),
+    // Оплата при получении — не везде
+    ...(o.cod_methods?.includes(delivery) ? ["cod" as const] : []),
+  ]
+}
+
 export type StockShort = { title: string; size: string; available: number }
 export type StockAnswer = { ok?: boolean; checked?: string[]; short?: StockShort[] } | null | undefined
 

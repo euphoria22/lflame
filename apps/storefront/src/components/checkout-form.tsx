@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { rememberPurchase } from "@/lib/analytics"
 import { statCheckout } from "@/lib/site-stats"
-import { CheckoutInput, formatPhoneInput, PaymentMethod, validateCheckout } from "@/lib/checkout"
+import { availablePayments, CheckoutInput, formatPhoneInput, PaymentMethod, PaymentSettings, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, Quote, validateDelivery } from "@/lib/delivery"
 import { routes } from "@/lib/routes"
 import { AskUs } from "./ask-us"
@@ -25,13 +25,12 @@ import { EmailHint } from "./email-hint"
  * Оформление на одной странице (ТЗ, п. 6.4): контакты → получение → оплата → подтверждение.
  * Без обязательной регистрации. Согласие на обработку ПД — отдельная галочка, не отмечена (п. 8.7).
  */
-export type PaymentOptions = {
-  online_payment: boolean; split_payment?: boolean; manual_payment: boolean; cod_methods: string[]
+export type PaymentOptions = PaymentSettings & {
   delivery_texts?: Partial<Record<DeliveryChoice["kind"], { title: string; hint: string; logo: string | null }>>
   payment_logos?: { name: string; logo: string | null }[]
 }
 
-export function CheckoutForm({ options, notice, defaults }: { options: PaymentOptions; notice?: string | null; defaults?: Partial<CheckoutInput> }) {
+export function CheckoutForm({ options: loaded, notice, defaults }: { options: PaymentOptions | null; notice?: string | null; defaults?: Partial<CheckoutInput> }) {
   const { cart, clear } = useCart()
   const router = useRouter()
   const [v, setV] = useState<Partial<CheckoutInput>>({ consent: false, marketing: false, ...defaults })
@@ -58,13 +57,17 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
     return () => window.removeEventListener("pageshow", back)
   }, [])
   const [delivery, setDelivery] = useState<DeliveryChoice>({ kind: "cdek-pvz" })
-  // Доступные способы оплаты зависят от способа получения (оплата при получении — не везде)
-  const available: PaymentMethod[] = [
-    ...(options.online_payment ? ["tbank" as const] : []),
-    ...(options.split_payment ? ["split" as const] : []),
-    ...(options.manual_payment ? ["manual" as const] : []),
-    ...(options.cod_methods.includes(delivery.kind) ? ["cod" as const] : []),
-  ]
+  // Настройки оплаты; null — не загрузились: предлагаем повторить, сами ничего не включаем
+  const [options, setOptions] = useState(loaded)
+  const [loadingOptions, setLoadingOptions] = useState(false)
+  const reloadOptions = async () => {
+    setLoadingOptions(true)
+    const r = await fetch("/api/checkout/options").catch(() => null)
+    const o = r?.ok ? ((await r.json().catch(() => null)) as PaymentOptions | null) : null
+    if (o) { setOptions(o); setError(null); setRetry(false) }
+    setLoadingOptions(false)
+  }
+  const available = availablePayments(options, delivery.kind)
   const [quote, setQuote] = useState<Quote | null>(null)
   // Подарочная карта: сколько спишется — не больше суммы заказа с доставкой
   const [gift, setGift] = useState<AppliedGift | null>(null)
@@ -75,7 +78,7 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
   const offered = gift ? available.filter((m) => m !== "split") : available
   const payment: PaymentMethod | null = paidByGift ? "gift" : chosenPayment && offered.includes(chosenPayment) ? chosenPayment : offered[0] ?? null
   // Логотип Сплита — тот, что загружен для подвала («Доставка и оплата» → логотипы оплаты)
-  const splitLogo = options.payment_logos?.find((p) => /сплит|split/i.test(p.name))?.logo ?? null
+  const splitLogo = options?.payment_logos?.find((p) => /сплит|split/i.test(p.name))?.logo ?? null
 
   const set = (k: keyof CheckoutInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const value = e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value
@@ -96,9 +99,9 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
     setRetry(false)
     let leaving = false
     try {
-      if (!payment) { setError("Выберите способ оплаты"); return }
+      if (!payment) { setError(options ? "Оплата сейчас недоступна. Позвоните нам — оформим заказ по телефону." : "Не загрузились способы оплаты. Нажмите «Повторить» в разделе «Оплата»."); return }
       const res = await fetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...v, delivery, payment }) })
-      const data = (await res.json()) as { order?: { number: number }; paid?: boolean; redirect?: string; error?: string; retry?: boolean; errors?: Record<string, string> }
+      const data = (await res.json()) as { order?: { number: number }; paid?: boolean; redirect?: string; error?: string; retry?: boolean; options?: PaymentOptions; errors?: Record<string, string> }
       if (res.ok) rememberPurchase(cart)
       if (res.ok && data.redirect) {
         // Переход на платёжную форму Т-Банка; корзина сохраняется до подтверждения оплаты.
@@ -109,6 +112,7 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
       }
       if (!res.ok || !data.order) {
         if (data.errors) setErrors(data.errors)
+        if (data.options) setOptions(data.options)
         setError(data.error ?? "Проверьте данные")
         setRetry(!!data.retry)
         return
@@ -154,13 +158,18 @@ export function CheckoutForm({ options, notice, defaults }: { options: PaymentOp
         <section className="mt-10">
           <h2 className="mb-4 text-[17px]">2. Получение</h2>
           <DeliveryPicker value={delivery} onChange={(d) => { setDelivery(d); setErrors((x) => ({ ...x, delivery: "" })) }}
-            quote={quote} onQuote={setQuote} error={errors.delivery} texts={options.delivery_texts} refreshKey={`${cart?.goods_total ?? 0}:${cart?.count ?? 0}`} />
+            quote={quote} onQuote={setQuote} error={errors.delivery} texts={options?.delivery_texts} refreshKey={`${cart?.goods_total ?? 0}:${cart?.count ?? 0}`} />
         </section>
 
         <section className="mt-10">
           <h2 className="mb-4 text-[17px]">3. Оплата</h2>
           <div className="mb-4"><GiftCardField value={gift} onChange={setGift} due={orderTotal} /></div>
-          {paidByGift ? (
+          {!options && !paidByGift ? (
+            <div className="rounded-xl bg-surface px-4 py-4 text-[13px]" role="alert">
+              <p>Не получилось загрузить способы оплаты. Введённые данные сохранены.</p>
+              <button type="button" onClick={reloadOptions} disabled={loadingOptions} className="pill pill-sm mt-3">{loadingOptions ? "Загружаем…" : "Повторить"}</button>
+            </div>
+          ) : paidByGift ? (
             <p className="rounded-xl bg-surface px-4 py-3 text-[13px]">Заказ полностью оплачивается подарочной картой — доплачивать ничего не нужно.</p>
           ) : (
           <div className="space-y-2">

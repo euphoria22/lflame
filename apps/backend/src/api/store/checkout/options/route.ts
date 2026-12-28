@@ -1,10 +1,10 @@
 import { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { getSettings as affiliateSettings } from "../../../../lib/affiliate/core"
-import { getShopSettings } from "../../../../lib/settings/shop-settings"
+import { readShopSettings } from "../../../../lib/settings/shop-settings"
 
-/** Настройки оформления для витрины: способы оплаты, бесплатная доставка. */
+/** Настройки оформления для витрины: способы оплаты, бесплатная доставка. Не прочитались — ошибка, а не значения по умолчанию. */
 export async function GET(req: MedusaRequest, res: MedusaResponse) {
-  const s = await getShopSettings()
+  const s = await readShopSettings()
   const aff = await affiliateSettings(req.scope)
   res.json({
     online_payment: Boolean(process.env.TBANK_TERMINAL_KEY && process.env.TBANK_PASSWORD),

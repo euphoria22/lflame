@@ -124,3 +124,19 @@ test("заказ уже создан, ответ потерялся — пока
   assert.equal(r.order?.number, 77)
   assert.equal(r.paid, true)
 })
+
+test("настройки оплаты недоступны — ручная оплата не включается сама", async () => {
+  world["GET /store/checkout/options"] = () => ({ status: 500 })
+  for (const payment of ["manual", "cod", "tbank"]) {
+    const r = await submit({ payment })
+    assert.equal(r.status, 503)
+    assert.equal(r.retry, true)
+  }
+  assert.equal(payments() + completed(), 0)
+})
+
+test("отключённый способ и оплата при получении не для этой доставки — отказ", async () => {
+  assert.equal((await submit({ payment: "manual" })).status, 400)
+  assert.equal((await submit({ payment: "cod" })).status, 400)
+  assert.equal(payments() + completed(), 0)
+})
