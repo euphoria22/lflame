@@ -1,0 +1,6 @@
+import pg from "/home/user/lflame/node_modules/pg/lib/index.js"; import fs from "fs"
+const f="/tmp/claude-0/s/742780471095/scratchpad/final150/stand/snimok.json", db=new pg.Client({connectionString:"postgres://lf:lf@localhost:5432/seo_texts"}); await db.connect(); const q=async s=>(await db.query(s)).rows
+const now={p:await q("select id,handle,to_jsonb(p) j from product p order by id"),price:await q("select count(*) n,sum(amount) s from price"),img:await q("select md5(string_agg(md5(i::text),'' order by id)) m from image i")}
+if(process.argv[2]==="snyat"){fs.writeFileSync(f,JSON.stringify(now))}else{const was=JSON.parse(fs.readFileSync(f)),m=new Map(now.p.map(x=>[x.id,x.j])),ch={};for(const x of was.p){const a=x.j,z=JSON.parse(JSON.stringify(m.get(x.id)));for(const k in a)if(k==="metadata"){for(const y of new Set([...Object.keys(a[k]??{}),...Object.keys(z[k]??{})]))if(JSON.stringify(a[k]?.[y])!==JSON.stringify(z[k]?.[y]))ch["metadata."+y]=(ch["metadata."+y]??0)+1}else if(JSON.stringify(a[k])!==JSON.stringify(z[k]))ch[k]=(ch[k]??0)+1}
+console.log("изменилось у товаров:",JSON.stringify(ch),"цены те же:",JSON.stringify(was.price)===JSON.stringify(now.price),"фото те же:",JSON.stringify(was.img)===JSON.stringify(now.img))}
+await db.end()

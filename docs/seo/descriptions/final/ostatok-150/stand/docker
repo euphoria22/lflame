@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# заменяет docker на локальном стенде: compose ... exec -T <сервис> <команда>
+while [ "$1" != "-T" ]; do shift; done; shift; svc=$1; shift
+S=/tmp/claude-0/s/742780471095/scratchpad
+export PORT=9014 DB=seo_texts; . $S/th/env.sh
+case $svc in
+ postgres) db="${@: -1}"; [ -n "${MEZHDU:-}" ] && [ "$db" = lflame_medusa ] && psql -q "$DATABASE_URL" -c "$MEZHDU"
+   [ "$db" = lflame_medusa ] && exec env PGPASSWORD=lf pg_dump -h localhost -U lf -Fc seo_texts; exec env PGPASSWORD=lf pg_dump -h localhost -U lf -Fc -t script_migrations seo_texts ;;
+ cms) exit 1 ;;
+ backend) export NODE_ENV=production REDIS_URL=redis://localhost:6399 NET_GUARD_LOG=$S/th/net-9014.log NODE_OPTIONS="--require /home/user/lflame/apps/backend/integration-tests/text-history/net-guard.cjs"
+   cd /home/user/lflame/apps/backend/.medusa/server; a=("$@"); [ "${a[0]}" = /repo/node_modules/.bin/medusa ] && a[0]=/home/user/lflame/node_modules/.bin/medusa; exec "${a[@]}" ;;
+esac
