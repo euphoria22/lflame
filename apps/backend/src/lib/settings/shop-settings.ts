@@ -110,18 +110,28 @@ async function firstStore(): Promise<StoreRow | null> {
   return stores[0] ?? null
 }
 
-export async function getShopSettings(): Promise<ShopSettings> {
+/**
+ * Настройки из базы; не прочитались — ошибка. Для решений, где значение по умолчанию опасно: в нём включена ручная
+ * оплата, и сбой базы сам включил бы способ, отключённый в админке (ТЗ, п. 6.4).
+ */
+export async function readShopSettings(): Promise<ShopSettings> {
   if (cache && Date.now() - cache.at < 30_000) return cache.value
   const defaults = defaultSettings()
+  const store = await firstStore()
+  if (!store) throw new Error("Настройки магазина не найдены")
+  const saved = (store.metadata?.shop_settings ?? {}) as Partial<ShopSettings>
+  const value = { ...defaults, ...saved, parcel: { ...defaults.parcel, ...(saved.parcel ?? {}), weights: withDefaultDims(saved.parcel?.weights ?? defaults.parcel.weights) }, markup: { ...defaults.markup, ...(saved.markup ?? {}) }, payments: { ...defaults.payments, ...(saved.payments ?? {}) }, newsletter: { ...defaults.newsletter, ...(saved.newsletter ?? {}) }, abandoned_cart: { ...defaults.abandoned_cart, ...(saved.abandoned_cart ?? {}) }, gift_cards: { ...defaults.gift_cards, ...(saved.gift_cards ?? {}) }, features: { ...DEFAULT_FEATURES, ...(saved.features ?? {}) },
+    delivery_texts: Object.fromEntries(DELIVERY_KINDS.map((k) => [k, { ...defaults.delivery_texts[k], ...(saved.delivery_texts?.[k] ?? {}) }])) as Record<DeliveryKind, DeliveryText> }
+  cache = { value, at: Date.now() }
+  return value
+}
+
+export async function getShopSettings(): Promise<ShopSettings> {
   try {
-    const saved = ((await firstStore())?.metadata?.shop_settings ?? {}) as Partial<ShopSettings>
-    const value = { ...defaults, ...saved, parcel: { ...defaults.parcel, ...(saved.parcel ?? {}), weights: withDefaultDims(saved.parcel?.weights ?? defaults.parcel.weights) }, markup: { ...defaults.markup, ...(saved.markup ?? {}) }, payments: { ...defaults.payments, ...(saved.payments ?? {}) }, newsletter: { ...defaults.newsletter, ...(saved.newsletter ?? {}) }, abandoned_cart: { ...defaults.abandoned_cart, ...(saved.abandoned_cart ?? {}) }, gift_cards: { ...defaults.gift_cards, ...(saved.gift_cards ?? {}) }, features: { ...DEFAULT_FEATURES, ...(saved.features ?? {}) },
-      delivery_texts: Object.fromEntries(DELIVERY_KINDS.map((k) => [k, { ...defaults.delivery_texts[k], ...(saved.delivery_texts?.[k] ?? {}) }])) as Record<DeliveryKind, DeliveryText> }
-    cache = { value, at: Date.now() }
-    return value
+    return await readShopSettings()
   } catch {
     // Контейнер ещё не готов (тесты, скрипты) — значения из .env
-    return defaults
+    return defaultSettings()
   }
 }
 

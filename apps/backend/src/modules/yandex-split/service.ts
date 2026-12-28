@@ -22,9 +22,10 @@ import type {
   UpdatePaymentOutput,
   WebhookActionResult,
 } from "@medusajs/framework/types"
+import { closePayment, yandexPayment } from "../../lib/payments/cart-payment"
 import type { ReceiptLine } from "../../lib/payments/tbank-client"
 import {
-  buildCart, money, toSessionStatus, YANDEX_PAY_PROD, YANDEX_PAY_SANDBOX, yandexPayCall, YandexOrder, YandexPayConfig,
+  buildCart, money, toSessionStatus, YANDEX_PAY_PROD, YANDEX_PAY_SANDBOX, yandexOrder, yandexPayCall, YandexOrder, YandexPayConfig,
 } from "../../lib/payments/yandex-pay-client"
 
 type Options = { apiKey?: string; sandbox?: boolean }
@@ -92,8 +93,7 @@ class YandexSplitPaymentProviderService extends AbstractPaymentProvider<Options>
     this.ensureConfigured()
     const id = data?.yandex_order_id
     if (!id) throw new MedusaError(MedusaError.Types.INVALID_DATA, "Сплит: нет номера заказа Яндекс Пэй")
-    const r = await yandexPayCall<{ order: YandexOrder }>(this.cfg, "GET", `/v1/orders/${encodeURIComponent(String(id))}`)
-    return r.order
+    return yandexOrder(this.cfg, String(id))
   }
 
   async initiatePayment(input: InitiatePaymentInput): Promise<InitiatePaymentOutput> {
@@ -151,7 +151,10 @@ class YandexSplitPaymentProviderService extends AbstractPaymentProvider<Options>
     return { data: input.data }
   }
 
+  /** Прежний неоплаченный платёж при создании нового отменяем; не подтверждено — ошибка, как у Т-Кассы (ТЗ, п. 4.3) */
   async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
+    const id = input.data?.yandex_order_id
+    if (id) await closePayment(yandexPayment(this.cfg, String(id)), this.logger)
     return { data: input.data }
   }
 

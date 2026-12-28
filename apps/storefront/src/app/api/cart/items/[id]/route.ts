@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { inCartQueue } from "@/lib/cart-queue"
 import { cartRequest, getCartId, humanError, retrieveCart, storeFetch, syncLoyalty, toCart } from "@/lib/store-api"
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -23,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         // Сначала добавляем новый размер: если его нет в наличии, старая позиция останется
         await cartRequest(`/store/carts/${cartId}/line-items`, "POST", { variant_id, quantity: line.quantity })
         await storeFetch(`/store/carts/${cartId}/line-items/${id}`, { method: "DELETE" })
-        await syncLoyalty(cartId)
+        await inCartQueue(cartId, () => syncLoyalty(cartId))
       }
       const updated = await retrieveCart()
       return NextResponse.json({ cart: updated ? toCart(updated) : null })

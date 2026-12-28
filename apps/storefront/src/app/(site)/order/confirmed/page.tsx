@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 
+import { AskUs } from "@/components/ask-us"
 import { TrackPurchase } from "@/components/track"
 import { routes } from "@/lib/routes"
 import { NOINDEX } from "@/lib/seo"
@@ -10,7 +11,7 @@ export const metadata: Metadata = { title: pageTitle("Заказ оформле�
 export const instant = false
 
 /** «Заказ оформлен» (ТЗ, п. 6.4). Номер — из адреса. Письмо-подтверждение — этап 5. */
-export default async function OrderConfirmed({ searchParams }: { searchParams: Promise<{ n?: string; paid?: string }> }) {
+export default async function OrderConfirmed({ searchParams }: { searchParams: Promise<{ n?: string; paid?: string; kept?: string }> }) {
   const sp = await searchParams
   const n = sp.n?.replace(/\D/g, "").slice(0, 10)
   const paid = sp.paid === "1"
@@ -21,6 +22,12 @@ export default async function OrderConfirmed({ searchParams }: { searchParams: P
       <p className="mt-4 text-[14px] leading-relaxed text-muted">
         {paid ? "Оплата получена. Мы соберём заказ и пришлём номер для отслеживания." : "Мы скоро свяжемся с вами по телефону, чтобы подтвердить заказ и согласовать получение."}
       </p>
+      {paid && sp.kept === "1" && (
+        <>
+          <p className="mt-4 text-[14px] leading-relaxed">Заказ оформлен с прежними данными. Чтобы изменить их — напишите нам.</p>
+          <AskUs compact className="mt-2" message={`Здравствуйте! Хочу изменить данные в заказе${n ? ` № ${n}` : ""}`} />
+        </>
+      )}
       {n && <TrackPurchase order={n} />}
       <Link href={routes.newIn()} className="mt-8 inline-block rounded-full bg-foreground px-6 py-3 text-[14px] text-background">Продолжить покупки</Link>
     </div>

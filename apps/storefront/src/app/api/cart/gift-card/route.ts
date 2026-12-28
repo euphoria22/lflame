@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { isPastPaymentError } from "@/lib/checkout"
 import { rateLimit } from "@/lib/rate-limit"
 import { getCartId, storeFetch } from "@/lib/store-api"
 
@@ -33,6 +34,6 @@ async function run(code: string | null) {
     return NextResponse.json(r, { headers: { "Cache-Control": "no-store" } })
   } catch (e) {
     const msg = e instanceof Error ? e.message : ""
-    return NextResponse.json({ error: msg.replace(/^.*?:\s*/, "") || "Не получилось применить карту" }, { status: 400 })
+    return NextResponse.json({ error: isPastPaymentError(msg) ? msg : msg.replace(/^.*?:\s*/, "") || "Не получилось применить карту" }, { status: 400 })
   }
 }

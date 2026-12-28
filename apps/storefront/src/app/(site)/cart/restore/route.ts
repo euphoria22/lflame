@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { inCartQueue } from "@/lib/cart-queue"
 import { SITE_URL } from "@/lib/site"
 import { applyPromo, setCartId, storeFetch } from "@/lib/store-api"
 
@@ -15,7 +16,8 @@ export async function GET(req: NextRequest) {
     if (r.ok && !r.completed) {
       await setCartId(c)
       // Как поле «Есть промокод?» в корзине: код виден, со скидкой Laflamme Club не суммируется
-      if (r.code) await applyPromo(c, r.code).catch(() => null)
+      const code = r.code
+      if (code) await inCartQueue(c, () => applyPromo(c, code)).catch(() => null)
     }
   } catch {
     // неверная или старая ссылка — открываем корзину как есть

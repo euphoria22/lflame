@@ -30,15 +30,19 @@ export function daysLabel(q: Quote): string {
   return q.days_min === q.days_max ? `${q.days_min} дн.` : `${q.days_min}–${q.days_max} дн.`
 }
 
-/** Проверка выбора доставки (общая для формы и сервера). */
-export function validateDelivery(d: Partial<DeliveryChoice> | undefined): string | null {
-  if (!d?.kind) return "Выберите способ получения"
+/** Что не так с выбором доставки и в каком поле это исправить: форма подсветит его и поставит туда курсор (ТЗ, п. 6.4). */
+export type DeliveryField = "kind" | "city" | "pvz" | "address" | "postal_code"
+
+export function checkDelivery(d: Partial<DeliveryChoice> | undefined): { field: DeliveryField; message: string } | null {
+  if (!d?.kind) return { field: "kind", message: "Выберите способ получения" }
   if (d.kind === "pickup") return null
-  if (d.kind === "omsk-courier") return d.address?.trim() ? null : "Укажите адрес в Омске"
-  if ((d.kind === "cdek-pvz" || d.kind === "cdek-door") && !d.city_code) return "Выберите город"
-  if (d.kind === "cdek-pvz" && !d.pvz_code) return "Выберите пункт выдачи"
-  if ((d.kind === "cdek-door" || d.kind === "pochta") && !d.address?.trim()) return "Укажите адрес"
-  if (d.kind === "pochta" && !/^\d{6}$/.test(d.postal_code ?? "")) return "Укажите индекс: 6 цифр"
-  if (d.kind === "pochta" && !d.city?.trim()) return "Укажите город"
+  if (d.kind === "omsk-courier") return d.address?.trim() ? null : { field: "address", message: "Укажите адрес в Омске: улицу, дом, квартиру" }
+  if (d.kind === "pochta" ? !d.city?.trim() : !d.city_code) return { field: "city", message: "Начните вводить город и выберите его из подсказок" }
+  if (d.kind === "cdek-pvz") return d.pvz_code ? null : { field: "pvz", message: "Выберите пункт выдачи на карте или в списке" }
+  if (!d.address?.trim()) return { field: "address", message: "Укажите адрес: улицу, дом, квартиру" }
+  if (d.kind === "pochta" && !/^\d{6}$/.test(d.postal_code ?? "")) return { field: "postal_code", message: "Укажите индекс: 6 цифр" }
   return null
 }
+
+/** Проверка выбора доставки (общая для формы и сервера). */
+export const validateDelivery = (d: Partial<DeliveryChoice> | undefined): string | null => checkDelivery(d)?.message ?? null

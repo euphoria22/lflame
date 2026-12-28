@@ -40,12 +40,61 @@ export function validateCheckout(v: Partial<CheckoutInput>): Record<string, stri
   const e: Record<string, string> = {}
   if (!v.first_name?.trim()) e.first_name = "Укажите имя"
   if (!v.last_name?.trim()) e.last_name = "Укажите фамилию"
-  if (!v.phone || !normalizePhone(v.phone)) e.phone = "Укажите мобильный номер: +7 9XX XXX-XX-XX"
-  if (!v.email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email.trim())) e.email = "Укажите email: на него придёт подтверждение"
-  if (!v.consent) e.consent = "Нужно согласие на обработку персональных данных"
+  if (!v.phone || !normalizePhone(v.phone)) e.phone = v.phone?.trim() ? "Проверьте номер: после +7 нужно 10 цифр, первая — 9" : "Укажите мобильный номер: +7 9XX XXX-XX-XX"
+  if (!v.email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.email.trim())) e.email = v.email?.trim() ? "Проверьте email: нужен адрес вида name@mail.ru" : "Укажите email: на него придёт подтверждение"
+  if (!v.consent) e.consent = "Отметьте согласие на обработку персональных данных — без него заказ не оформить"
   return e
 }
 
 /** Способ оплаты: онлайн (Т-Касса), предоплата по ссылке от менеджера, при получении. */
 /** gift — заказ целиком оплачивается подарочной картой */
 export type PaymentMethod = "tbank" | "split" | "manual" | "cod" | "gift"
+
+/** Какая оплата включена в магазине (админка «Доставка и оплата»); null — настройки не загрузились */
+export type PaymentSettings = { online_payment: boolean; split_payment?: boolean; manual_payment: boolean; cod_methods: string[] }
+
+/**
+ * Способы оплаты для выбранной доставки — одни и те же правила в форме и на сервере (ТЗ, п. 6.4).
+ * Настройки неизвестны — не доступен ни один: включать что-то «на всякий случай» нельзя.
+ */
+export function availablePayments(o: PaymentSettings | null, delivery: string): PaymentMethod[] {
+  if (!o) return []
+  return [
+    ...(o.online_payment === true ? ["tbank" as const] : []),
+    ...(o.split_payment === true ? ["split" as const] : []),
+    ...(o.manual_payment === true ? ["manual" as const] : []),
+    // Оплата при получении — не везде
+    ...(o.cod_methods?.includes(delivery) ? ["cod" as const] : []),
+  ]
+}
+
+/**
+ * Сумма из ответа сервера; null — её нет или это не число. Number(null) — ноль, и заказ без суммы
+ * сошёл бы за полностью оплаченный подарочной картой (ТЗ, п. 4.3).
+ */
+export function amountOf(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** Прошлый платёж корзины — ответ Medusa /payment-state */
+export type PastPayment = "none" | "open" | "busy" | "paid"
+export const isPastPayment = (v: unknown): v is PastPayment => v === "none" || v === "open" || v === "busy" || v === "paid"
+
+/** Medusa не смогла закрыть прошлый платёж: сообщение уже понятное, повторить можно сразу */
+export const PAST_PAYMENT = "Прошлая оплата: "
+export const isPastPaymentError = (message: string) => message.startsWith(PAST_PAYMENT)
+
+export type StockShort = { title: string; size: string; available: number }
+export type StockAnswer = { ok?: boolean; checked?: string[]; short?: StockShort[] } | null | undefined
+
+/**
+ * Можно ли вести покупателя к оплате (ТЗ, п. 4.3). «ok» — только если проверены все размеры корзины и всех хватает.
+ * Нет ответа, ответ пустой или неполный — «unknown»: это сбой проверки, а не «всё есть».
+ */
+export function stockVerdict(answer: StockAnswer, variantIds: string[]): "ok" | "short" | "unknown" {
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.short)) return "unknown"
+  if (answer.short.length) return "short"
+  const checked = new Set(Array.isArray(answer.checked) ? answer.checked : [])
+  return answer.ok === true && variantIds.length > 0 && variantIds.every((id) => checked.has(id)) ? "ok" : "unknown"
+}

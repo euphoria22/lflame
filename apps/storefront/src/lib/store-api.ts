@@ -2,6 +2,7 @@ import "server-only"
 import { cookies } from "next/headers"
 
 import type { Cart } from "./cart-types"
+import { isPastPaymentError, PAST_PAYMENT } from "./checkout"
 
 /**
  * Запросы к Medusa Store API от имени покупателя (корзина, оформление).
@@ -18,7 +19,7 @@ export class StoreApiError extends Error {
 }
 
 /** formSecret — запрос, после которого Medusa отправляет письмо по введённому адресу: подтверждаем, что он от нашего сайта, а не бота */
-export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; formSecret?: boolean } = {}): Promise<T> {
+export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; formSecret?: boolean; timeoutMs?: number } = {}): Promise<T> {
   const res = await fetch(`${BACKEND}${path}`, {
     method: init.method ?? "GET",
     headers: {
@@ -28,6 +29,8 @@ export async function storeFetch<T>(path: string, init: { method?: string; body?
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     cache: "no-store",
+    // Сервер принял запрос и молчит — покупатель не должен ждать без конца
+    ...(init.timeoutMs ? { signal: AbortSignal.timeout(init.timeoutMs) } : {}),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
@@ -36,7 +39,7 @@ export async function storeFetch<T>(path: string, init: { method?: string; body?
   return data as T
 }
 
-const CART_FIELDS = "id,total,item_total,item_subtotal,discount_total,shipping_total,metadata,promotions.code,*items,items.variant_id,items.product_handle,items.variant_title,items.adjustments.code,items.adjustments.amount"
+const CART_FIELDS = "id,completed_at,total,item_total,item_subtotal,discount_total,shipping_total,metadata,promotions.code,*items,items.variant_id,items.product_handle,items.variant_title,items.adjustments.code,items.adjustments.amount"
 
 type MedusaCart = {
   id: string
@@ -139,6 +142,7 @@ export async function setCartId(id: string | null) {
   const jar = await cookies()
   if (!id) {
     jar.delete(CART_COOKIE)
+    jar.delete(PAY_COOKIE)
     return
   }
   jar.set(CART_COOKIE, id, {
@@ -148,6 +152,30 @@ export async function setCartId(id: string | null) {
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   })
+}
+
+/**
+ * С какими данными открыта форма оплаты: «корзина.отпечаток данных.1», где 1 — потом покупатель пробовал оформить заказ
+ * с другими. Нужно только для предупреждения «заказ оформлен с прежними данными» (ТЗ, п. 4.3).
+ */
+const PAY_COOKIE = "lf_pay"
+
+export async function rememberPayment(cartId: string, data: string, changed = false) {
+  (await cookies()).set(PAY_COOKIE, `${cartId}.${data}${changed ? ".1" : ""}`, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 30 })
+}
+
+/** Новая попытка оформить: отличаются ли её данные от тех, с которыми открыта оплата */
+export async function noteAttempt(cartId: string, data: string): Promise<boolean> {
+  const [cart, saved] = ((await cookies()).get(PAY_COOKIE)?.value ?? "").split(".")
+  if (cart !== cartId || !saved) return false
+  await rememberPayment(cartId, saved, saved !== data)
+  return saved !== data
+}
+
+/** Последняя попытка была с другими данными, а оплата прошла по прежней ссылке */
+export async function keptOldData(cartId: string): Promise<boolean> {
+  const [cart, , changed] = ((await cookies()).get(PAY_COOKIE)?.value ?? "").split(".")
+  return cart === cartId && changed === "1"
 }
 
 /** Текущая корзина или null (нет cookie, корзина удалена или уже оформлена). */
@@ -189,6 +217,7 @@ export async function cartRequest(path: string, method: string, body?: unknown):
 export function humanError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
   if (/inventory|stock|insufficient/i.test(msg)) return "Этого размера больше нет в наличии"
+  if (isPastPaymentError(msg)) return msg
   return "Не получилось обновить корзину. Попробуйте ещё раз."
 }
 
@@ -223,20 +252,37 @@ export async function currentCustomer(): Promise<Customer | null> {
   }
 }
 
+/** Закрыть прошлую оплату перед изменением корзины. Верим только явному «платежа нет»: любой другой ответ — ошибка (ТЗ, п. 4.3) */
+export async function closePastPayment(cartId: string): Promise<void> {
+  const r = await storeFetch<{ state?: unknown } | null>(`/store/carts/${cartId}/payment-state`, { method: "POST", timeoutMs: 50_000 })
+  if (r?.state !== "none") throw new Error(`${PAST_PAYMENT}не получилось подтвердить её отмену. Корзина и ваши данные сохранены — попробуйте ещё раз через минуту.`)
+}
+
+/**
+ * Привязать корзину к вошедшему покупателю. Medusa при этом меняет почту корзины на почту кабинета, поэтому с открытой
+ * оплатой не привязываем: заплатить могут в любую секунду. Привяжет следующая попытка оформить. Вызывать внутри inCartQueue.
+ */
+export async function linkCustomer(cartId: string, token: string | null): Promise<void> {
+  if (!token) return
+  const past = await storeFetch<{ state?: unknown } | null>(`/store/carts/${cartId}/payment-state`, { timeoutMs: 20_000 }).catch(() => null)
+  if (past?.state === "none") await storeFetch(`/store/carts/${cartId}/customer`, { method: "POST", token }).catch(() => null)
+}
+
 /**
  * Скидка уровня в корзине: привязка корзины к вошедшему покупателю и пересчёт цен на сервере.
- * Без входа — обычные цены. Ошибки не мешают покупке.
+ * Без входа — обычные цены. Ошибки не мешают покупке. link: false — только цены: почта заказа уже записана.
  */
-export async function syncLoyalty(cartId: string): Promise<void> {
+export async function syncLoyalty(cartId: string, link = true): Promise<void> {
   const token = await getAuthToken()
-  if (token) await storeFetch(`/store/carts/${cartId}/customer`, { method: "POST", token }).catch(() => null)
+  if (link) await linkCustomer(cartId, token)
   await storeFetch("/store/loyalty/cart", { method: "POST", body: { cart_id: cartId }, token }).catch(() => null)
 }
 
 /** Применить (code — строка) или убрать (null) промокод. Возвращает текст ошибки, если код не подошёл. */
 export async function applyPromo(cartId: string, code: string | null): Promise<string | null> {
   const token = await getAuthToken()
-  if (token) await storeFetch(`/store/carts/${cartId}/customer`, { method: "POST", token }).catch(() => null)
+  await closePastPayment(cartId)
+  await linkCustomer(cartId, token)
   const r = await storeFetch<{ error?: string }>("/store/loyalty/cart", { method: "POST", body: { cart_id: cartId, promo_code: code }, token })
   return r.error ?? null
 }
