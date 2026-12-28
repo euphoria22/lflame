@@ -55,6 +55,16 @@ export function buildCart(lines: ReceiptLine[]) {
 
 export type YandexOrder = { orderId: string; paymentStatus: string; paymentUrl?: string; orderAmount?: string }
 
+/**
+ * Заказ Яндекс Пэй. Пока возврат обрабатывается, Яндекс оставляет статус CAPTURED (docs/ru/payments/statuses):
+ * такой платёж нельзя считать оплатой — отмечаем его REFUNDING.
+ */
+export async function yandexOrder(cfg: YandexPayConfig, id: string): Promise<YandexOrder> {
+  const r = await yandexPayCall<{ order: YandexOrder; operations?: { operationType?: string; status?: string }[] | null }>(cfg, "GET", `/v1/orders/${encodeURIComponent(id)}`)
+  const refunding = r.order.paymentStatus === "CAPTURED" && r.operations?.some((o) => o.operationType === "REFUND" && o.status === "PENDING")
+  return refunding ? { ...r.order, paymentStatus: "REFUNDING" } : r.order
+}
+
 /** Статус платежа Яндекс Пэй → статус платёжной сессии Medusa. */
 export function toSessionStatus(s?: string): "pending" | "authorized" | "captured" | "error" | "canceled" {
   switch (s) {

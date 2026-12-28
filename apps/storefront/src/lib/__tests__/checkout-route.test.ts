@@ -140,3 +140,41 @@ test("отключённый способ и оплата при получен�
   assert.equal((await submit({ payment: "cod" })).status, 400)
   assert.equal(payments() + completed(), 0)
 })
+
+for (const payment of ["tbank", "split", "gift"]) {
+  test(`${payment}: ответ о прошлом платеже неполный или незнакомый — ни платежа, ни заказа`, async () => {
+    for (const body of [null, {}, { state: null }, { state: "unknown" }, { state: ["none"] }]) {
+      world["GET /store/carts/cart_1/payment-state"] = () => ({ body })
+      const r = await submit({ payment })
+      assert.equal(r.status, 503)
+      assert.equal(r.retry, true)
+    }
+    assert.equal(payments() + completed(), 0)
+    assert.ok(!calls.includes("POST /store/payment-collections"))
+  })
+}
+
+test("нет суммы платежа — платёж не создаём", async () => {
+  for (const pc of [undefined, { id: "pc" }, { id: "pc", amount: null }, { id: "pc", amount: "abc" }, { amount: 5000 }]) {
+    world["POST /store/payment-collections"] = () => ({ body: { payment_collection: pc } })
+    assert.equal((await submit()).retry, true)
+  }
+  assert.equal(payments(), 0)
+})
+
+test("нет суммы корзины — это сбой, а не «карта покрыла весь заказ»", async () => {
+  for (const total of [null, undefined, "", "abc"]) {
+    world["GET /store/carts/cart_1"] = () => ({ body: { cart: { ...cart, total } } })
+    for (const payment of ["gift", "tbank"]) assert.equal((await submit({ payment })).retry, true)
+  }
+  assert.equal(payments() + completed(), 0)
+})
+
+test("Medusa не подтвердила отмену прошлой оплаты — покупатель видит причину и повтор", async () => {
+  const message = "Прошлая оплата: банк не подтвердил, что она отменена."
+  world["POST /store/payment-collections/pc/payment-sessions"] = () => ({ status: 400, body: { message } })
+  const r = await submit()
+  assert.equal(r.status, 503)
+  assert.equal(r.retry, true)
+  assert.equal(r.error, message)
+})

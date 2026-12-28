@@ -3,6 +3,7 @@ import { MoyskladSyncBodySchema } from "./admin/moysklad/validators"
 import { adminLoginGuard } from "../lib/admin/login-guard"
 import { accessGuard } from "../lib/access/guard"
 import { textActor } from "../lib/product-texts/actor"
+import { replacePayment } from "../lib/payments/replace-payment"
 import { staleGuard } from "../lib/product-texts/stale"
 import { z } from "@medusajs/framework/zod"
 
@@ -48,6 +49,12 @@ export default defineMiddlewares({
       method: ["POST"],
       matcher: "/auth/user/emailpass",
       middlewares: [adminLoginGuard],
+    },
+    {
+      // Один заказ — один платёж (ТЗ, п. 4.3)
+      method: ["POST"],
+      matcher: "/store/payment-collections/:id/payment-sessions",
+      middlewares: [replacePayment],
     },
     {
       // Личный кабинет: только вошедший покупатель (токен из входа по коду)

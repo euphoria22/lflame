@@ -68,6 +68,22 @@ export function availablePayments(o: PaymentSettings | null, delivery: string): 
   ]
 }
 
+/**
+ * Сумма из ответа сервера; null — её нет или это не число. Number(null) — ноль, и заказ без суммы
+ * сошёл бы за полностью оплаченный подарочной картой (ТЗ, п. 4.3).
+ */
+export function amountOf(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** Прошлый платёж корзины — ответ Medusa /payment-state */
+export type PastPayment = "none" | "open" | "busy" | "paid"
+export const isPastPayment = (v: unknown): v is PastPayment => v === "none" || v === "open" || v === "busy" || v === "paid"
+
+/** Medusa не смогла закрыть прошлый платёж: сообщение уже понятное, повторить можно сразу */
+export const isPastPaymentError = (message: string) => message.startsWith("Прошлая оплата: ")
+
 export type StockShort = { title: string; size: string; available: number }
 export type StockAnswer = { ok?: boolean; checked?: string[]; short?: StockShort[] } | null | undefined
 

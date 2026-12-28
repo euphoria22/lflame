@@ -41,6 +41,7 @@ export async function tbankCall(cfg: TbankConfig, method: string, params: Record
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...body, Token: tbankToken(body, cfg.password) }),
+    signal: AbortSignal.timeout(15_000),
   })
   const data = (await res.json().catch(() => ({ Success: false, ErrorCode: String(res.status) }))) as TbankResponse
   if (!data.Success) throw new TbankError(data.ErrorCode, `Т-Касса ${method}: ${data.Message ?? "ошибка"}${data.Details ? ` (${data.Details})` : ""}`)

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 
 import { NextRequest, NextResponse } from "next/server"
 
-import { availablePayments, CheckoutInput, normalizePhone, PaymentMethod, PaymentSettings, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
+import { amountOf, availablePayments, CheckoutInput, isPastPayment, isPastPaymentError, normalizePhone, PaymentMethod, PaymentSettings, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, PICKUP, validateDelivery } from "@/lib/delivery"
 import { SITE_URL } from "@/lib/site"
 import { cartRequest, getAuthToken, getCartId, retrieveCart, setCartId, storeFetch, syncLoyalty } from "@/lib/store-api"
@@ -26,6 +26,8 @@ function affiliateRef(req: NextRequest): { affiliate_ref?: { code: string; sub: 
 
 /** Сбой проверки, а не ошибка покупателя: данные остаются в форме, повторить можно сразу (кнопка «Проверить ещё раз») */
 const tryAgain = (error: string) => NextResponse.json({ error, retry: true }, { status: 503 })
+
+const NO_SUM = "Сумма заказа ещё пересчитывается. Оплата не списана — попробуйте ещё раз."
 
 type Order = { id: string; display_id: number }
 type Completed = { type: "order" | "cart"; order?: Order; error?: { message: string } }
@@ -111,10 +113,12 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
         : { city_code: d.city_code, city: clean(d.city, 100), pvz_code: d.pvz_code ?? null, pvz_address: d.pvz_address ? clean(d.pvz_address) : null }
 
   // Прошлый платёж этой корзины: оплаченный — оформляем, второй раз деньги не берём (ТЗ, п. 4.3)
-  const previous = await storeFetch<{ state: "none" | "open" | "busy" | "paid" }>(`/store/carts/${cart.id}/payment-state`, { timeoutMs: 20_000 }).catch(() => null)
-  if (!previous) return tryAgain("Не получилось проверить прошлую попытку оплаты. Новая оплата не создана — попробуйте ещё раз через минуту.")
-  if (previous.state === "busy") return tryAgain("Банк ещё обрабатывает прошлую оплату. Подождите минуту и проверьте ещё раз — второй раз платить не нужно.")
-  if (previous.state === "paid") {
+  const previous = await storeFetch<{ state?: unknown }>(`/store/carts/${cart.id}/payment-state`, { timeoutMs: 20_000 }).catch(() => null)
+  // Ответ неполный или незнакомый — то же, что нет ответа: считать, что платежа не было, нельзя
+  if (!isPastPayment(previous?.state)) return tryAgain("Не получилось проверить прошлую попытку оплаты. Новая оплата не создана — попробуйте ещё раз через минуту.")
+  const past = previous.state
+  if (past === "busy") return tryAgain("Банк ещё обрабатывает прошлую оплату. Подождите минуту и проверьте ещё раз — второй раз платить не нужно.")
+  if (past === "paid") {
     const done = await complete(cart.id).catch(() => null)
     if (done?.order) return orderReady(done.order, true)
     return NextResponse.json({ error: "Оплата прошла, но заказ ещё не оформился. Не платите повторно — мы проверим и свяжемся с вами." }, { status: 409 })
@@ -164,10 +168,12 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     await cartRequest(`/store/carts/${cart.id}/shipping-methods`, "POST", { option_id: option.id, data: methodData })
 
     // Подарочная карта: ставим её в корзину на актуальную сумму (уменьшает сумму к оплате)
-    const { applied: gift } = await storeFetch<{ applied: number }>(`/store/carts/${cart.id}/gift-card/apply`, { method: "POST" })
+    const card = await storeFetch<{ applied?: unknown }>(`/store/carts/${cart.id}/gift-card/apply`, { method: "POST" })
     const ready = await retrieveCart()
     if (!ready?.items?.length) throw new Error("Корзина не найдена")
-    const due = Number(ready.total)
+    const due = amountOf(ready.total)
+    const gift = amountOf(card.applied)
+    if (due === null || gift === null || ready.items.some((i) => amountOf(i.total) === null)) return tryAgain(NO_SUM)
     if (payment === "gift" && due > 0) {
       return NextResponse.json({ error: `Подарочной карты не хватает на весь заказ — доплатите ${Math.ceil(due)} ₽ другим способом` }, { status: 400 })
     }
@@ -192,12 +198,13 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     }
 
     type Session = { provider_id: string; status?: string; data?: { PaymentURL?: string; paymentUrl?: string; checkout_key?: string } }
-    const { payment_collection } = await storeFetch<{ payment_collection: { id: string; amount: number; payment_sessions?: Session[] } }>("/store/payment-collections", {
+    const { payment_collection } = await storeFetch<{ payment_collection?: { id?: string; amount?: unknown; payment_sessions?: Session[] } }>("/store/payment-collections", {
       method: "POST",
       body: { cart_id: cart.id },
     })
     // Сумма платежа отстала от корзины (например, не вычлась подарочная карта) — не списываем лишнего
-    if (Math.abs(Number(payment_collection.amount) - due) > 0.005) return tryAgain("Сумма заказа ещё пересчитывается. Оплата не списана — попробуйте ещё раз.")
+    const amount = amountOf(payment_collection?.amount)
+    if (!payment_collection?.id || amount === null || Math.abs(amount - due) > 0.005) return tryAgain(NO_SUM)
 
     if (payment === "tbank" || payment === "split") {
       // Т-Касса и Яндекс Сплит: одинаковые данные сессии, разные провайдеры и поле ссылки на оплату
@@ -219,7 +226,7 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
       }
       // Ничего не изменилось с прошлой попытки — ведём на ту же форму оплаты, второй платёж не создаём
       const key = createHash("sha256").update(JSON.stringify([provider, due, gift, email, phone, receipt])).digest("hex").slice(0, 32)
-      const opened = previous.state === "open" ? link(payment_collection.payment_sessions) : undefined
+      const opened = past === "open" ? link(payment_collection.payment_sessions) : undefined
       if (opened) return NextResponse.json({ redirect: opened })
       const { payment_collection: pc } = await storeFetch<{ payment_collection: { payment_sessions?: Session[] } }>(
         `/store/payment-collections/${payment_collection.id}/payment-sessions`,
@@ -258,6 +265,8 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     return orderReady(result.order)
   } catch (e) {
     const msg = e instanceof Error ? e.message : ""
+    // Medusa не подтвердила отмену прошлого платежа и новый не создала
+    if (isPastPaymentError(msg)) return tryAgain(msg)
     const human = /inventory|stock|insufficient/i.test(msg)
       ? "Пока вы оформляли заказ, часть товаров закончилась. Проверьте корзину."
       // Карта закончилась или истекла, пока покупатель оформлял заказ, — причина уже понятным текстом

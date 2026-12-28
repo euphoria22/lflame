@@ -240,14 +240,9 @@ export function CheckoutForm({ options: loaded, notice, defaults }: { options: P
         {/* Размер и количество можно поменять и здесь */}
         <div className="mt-2 border-b border-line pb-4"><CartLines cart={cart} compact />{cartError && <p className="mt-2 text-[12px] text-sale" role="alert">{cartError}</p>}</div>
         <div className="mt-5"><OrderSummary cart={cart} delivery={quote ? quote.amount : null} gift={gift ? { code: gift.code, amount: giftAmount } : null} /></div>
-        {error && (
-          <div className="mt-4 text-[13px] text-sale" role="alert">
-            <p>{error}</p>
-            {retry && <button type="submit" disabled={sending} className="pill pill-sm mt-3 text-foreground">Проверить ещё раз</button>}
-          </div>
-        )}
+        {error && <p className="mt-4 text-[13px] text-sale" role="alert">{error}</p>}
         <button type="submit" disabled={sending} className="mt-5 h-12 w-full rounded-full bg-foreground text-[14px] text-background disabled:opacity-60">
-          {sending ? "Оформляем…" : payment === "tbank" || payment === "split" ? "Перейти к оплате" : "Подтвердить заказ"}
+          {sending ? "Оформляем…" : retry ? "Проверить ещё раз" : payment === "tbank" || payment === "split" ? "Перейти к оплате" : "Подтвердить заказ"}
         </button>
         <CartProgress total={cart.goods_total} className="mt-5 border-t border-line pt-5" />
         <AskUs compact className="mt-4" message="Здравствуйте! Вопрос по оформлению заказа" />

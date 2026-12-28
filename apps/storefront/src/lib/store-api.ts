@@ -2,6 +2,7 @@ import "server-only"
 import { cookies } from "next/headers"
 
 import type { Cart } from "./cart-types"
+import { isPastPaymentError } from "./checkout"
 
 /**
  * Запросы к Medusa Store API от имени покупателя (корзина, оформление).
@@ -191,6 +192,7 @@ export async function cartRequest(path: string, method: string, body?: unknown):
 export function humanError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
   if (/inventory|stock|insufficient/i.test(msg)) return "Этого размера больше нет в наличии"
+  if (isPastPaymentError(msg)) return msg
   return "Не получилось обновить корзину. Попробуйте ещё раз."
 }
 

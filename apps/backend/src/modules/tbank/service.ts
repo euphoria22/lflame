@@ -25,7 +25,7 @@ import type {
   WebhookActionResult,
 } from "@medusajs/framework/types"
 import { esc, sendTelegram } from "../../lib/notify/telegram"
-import { PaymentState, tbankPaymentState } from "../../lib/payments/cart-payment"
+import { closePayment, tbankPayment } from "../../lib/payments/cart-payment"
 import { buildReceipt, buildRefundReceipt, CABINET_KEY, kopecks, ReceiptLine, RefundSource, refundLines, TbankConfig, tbankCall, TbankError, tbankVerify } from "../../lib/payments/tbank-client"
 
 type Options = { terminalKey?: string; password?: string; apiUrl?: string; taxation?: string; notificationUrl?: string }
@@ -288,20 +288,11 @@ class TbankPaymentProviderService extends AbstractPaymentProvider<Options> {
   /**
    * Medusa удаляет платёжную сессию, когда меняется сумма корзины или создаётся новый платёж. Прежняя форма оплаты
    * при этом оставалась рабочей: по ней можно было заплатить второй раз (ТЗ, п. 4.3) — отменяем неоплаченный платёж.
-   * Оплаченный не трогаем: ошибка оставляет сессию в базе, и уведомление Т-Кассы найдёт корзину.
+   * Отмена не подтверждена или платёж оплачен — ошибка: сессия остаётся в базе, и уведомление Т-Кассы найдёт корзину.
    */
   async deletePayment(input: DeletePaymentInput): Promise<DeletePaymentOutput> {
     const id = input.data?.PaymentId
-    if (!id || !this.cfg.terminalKey) return { data: input.data }
-    let state: PaymentState
-    try {
-      state = tbankPaymentState((await this.state(input.data)).Status)
-      if (state === "open") await tbankCall(this.cfg, "Cancel", { PaymentId: String(id) })
-    } catch (e) {
-      this.logger.warn(`Т-Касса: прежний платёж ${id} не отменён: ${(e as Error).message}`)
-      return { data: input.data }
-    }
-    if (state === "paid" || state === "busy") throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Т-Касса: платёж ${id} уже оплачен или обрабатывается`)
+    if (id) await closePayment(tbankPayment(this.cfg, String(id)), this.logger)
     return { data: input.data }
   }
 

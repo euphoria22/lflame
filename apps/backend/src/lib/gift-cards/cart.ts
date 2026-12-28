@@ -1,6 +1,7 @@
 import { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, MedusaError, Modules } from "@medusajs/framework/utils"
 import { createCartCreditLinesWorkflow, deleteCartCreditLinesWorkflow, refreshPaymentCollectionForCartWorkflow } from "@medusajs/medusa/core-flows"
+import { closeCartPayments } from "../payments/cart-payment"
 import { applicable, findByCode, usable } from "./engine"
 import { formatCode, normalizeCode } from "./rules"
 
@@ -17,12 +18,12 @@ type CartRow = {
   total: number
   completed_at: string | null
   metadata: Record<string, unknown> | null
-  credit_lines?: { id: string; amount: number; reference: string | null }[] | null
+  credit_lines?: { id: string; amount: number; reference: string | null; reference_id: string | null }[] | null
 }
 
 async function readCart(c: MedusaContainer, cartId: string): Promise<CartRow> {
   const query = c.resolve(ContainerRegistrationKeys.QUERY)
-  const { data } = await query.graph({ entity: "cart", fields: ["id", "total", "completed_at", "metadata", "credit_lines.id", "credit_lines.amount", "credit_lines.reference"], filters: { id: cartId } })
+  const { data } = await query.graph({ entity: "cart", fields: ["id", "total", "completed_at", "metadata", "credit_lines.id", "credit_lines.amount", "credit_lines.reference", "credit_lines.reference_id"], filters: { id: cartId } })
   const cart = data[0] as unknown as CartRow | undefined
   if (!cart || cart.completed_at) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Корзина не найдена")
   return cart
@@ -40,7 +41,11 @@ export async function setCartGiftCard(c: MedusaContainer, cartId: string, code: 
   const cart = await readCart(c, cartId)
   const cartModule = c.resolve(Modules.CART)
   if (!code) {
-    if (giftLines(cart).length) await deleteCartCreditLinesWorkflow(c).run({ input: { id: giftLines(cart).map((l) => l.id) } })
+    if (giftLines(cart).length) {
+      // Сумма к оплате вырастет — открытая форма оплаты с прежней суммой не должна остаться
+      await closeCartPayments(c, cartId)
+      await deleteCartCreditLinesWorkflow(c).run({ input: { id: giftLines(cart).map((l) => l.id) } })
+    }
     await cartModule.updateCarts(cartId, { metadata: { ...(cart.metadata ?? {}), gift_card_code: null } })
     return null
   }
@@ -73,19 +78,22 @@ export function applyToCart(c: MedusaContainer, cartId: string): Promise<number>
 async function applyNow(c: MedusaContainer, cartId: string): Promise<number> {
   const cart = await readCart(c, cartId)
   const old = giftLines(cart)
-  if (old.length) await deleteCartCreditLinesWorkflow(c).run({ input: { id: old.map((l) => l.id) } })
   const code = typeof cart.metadata?.gift_card_code === "string" ? normalizeCode(cart.metadata.gift_card_code) : null
-  let amount = 0
-  if (code) {
-    const card = await findByCode(c, code)
-    if (!usable(card).ok) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Подарочная карта: ${(usable(card) as { reason: string }).reason}`)
-    amount = applicable(card!.balance, totalWithoutGift(cart))
+  const card = code ? await findByCode(c, code) : null
+  const u = code ? usable(card) : null
+  const amount = u?.ok ? applicable(card!.balance, totalWithoutGift(cart)) : 0
+  const same = amount > 0 ? old.length === 1 && old[0].reference_id === card!.id && Number(old[0].amount) === amount : !old.length
+  if (!same) {
+    // Сумма к оплате изменится: сначала закрываем прошлый платёж, не получилось — карту не трогаем (ТЗ, п. 4.3)
+    await closeCartPayments(c, cartId)
+    if (old.length) await deleteCartCreditLinesWorkflow(c).run({ input: { id: old.map((l) => l.id) } })
     if (amount > 0) {
       await createCartCreditLinesWorkflow(c).run({
         input: [{ cart_id: cartId, amount, reference: GIFT_REFERENCE, reference_id: card!.id, metadata: { code: card!.code } }],
       })
     }
   }
+  if (u && !u.ok) throw new MedusaError(MedusaError.Types.NOT_ALLOWED, `Подарочная карта: ${u.reason}`)
   await refreshPaymentCollectionForCartWorkflow(c).run({ input: { cart_id: cartId } }).catch(() => null)
   return amount
 }
