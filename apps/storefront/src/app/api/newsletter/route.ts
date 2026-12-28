@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const email = String(body.email ?? "").trim().slice(0, 200)
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Проверьте email" }, { status: 400 })
   try {
-    return NextResponse.json(await storeFetch("/store/newsletter", { method: "POST", body: { email, source: "footer" }, formSecret: true }))
+    return NextResponse.json(await storeFetch("/store/newsletter", { method: "POST", body: { email, source: "footer" }, form: req }))
   } catch (e) {
     return NextResponse.json({ error: e instanceof StoreApiError && e.status < 500 ? e.message : "Не получилось. Попробуйте ещё раз." }, { status: 400 })
   }

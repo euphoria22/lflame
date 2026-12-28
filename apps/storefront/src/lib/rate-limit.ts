@@ -11,9 +11,9 @@ import { NextResponse } from "next/server"
 const hits = new Map<string, number[]>()
 let lastSweep = 0
 
-/** IP покупателя: Caddy перед сайтом сам выставляет X-Forwarded-For (заголовки от клиента не принимает). */
+/** IP покупателя: X-Forwarded-For ставит Caddy перед сайтом, присланный покупателем он отбрасывает. Последний адрес — от ближайшего к нам сервера */
 export function clientIp(req: NextRequest): string {
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown"
+  return req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() || "unknown"
 }
 
 /** null — можно; иначе готовый ответ 429. */

@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: "Проверьте email" }, { status: 400 })
   if (!variant) return NextResponse.json({ error: "Выберите размер" }, { status: 400 })
   try {
-    const r = await storeFetch<{ already: boolean }>("/store/restock", { method: "POST", body: { email, variant_id: variant }, formSecret: true })
+    const r = await storeFetch<{ already: boolean }>("/store/restock", { method: "POST", body: { email, variant_id: variant }, form: req })
     return NextResponse.json({ ok: true, already: r.already })
   } catch (e) {
     return NextResponse.json({ error: e instanceof StoreApiError && e.status < 500 ? e.message : "Не получилось. Попробуйте ещё раз." }, { status: 400 })

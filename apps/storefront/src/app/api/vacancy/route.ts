@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (looksLikeBot(body)) return NextResponse.json({ ok: true })
   try {
     await storeFetch("/store/job-applications", {
-      method: "POST", formSecret: true,
+      method: "POST", form: req,
       body: { vacancy: String(body.vacancy ?? "").slice(0, 80), answers: body.answers ?? {}, resume: body.resume?.data ? body.resume : undefined },
     })
     return NextResponse.json({ ok: true })

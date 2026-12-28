@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   if (looksLikeBot(body)) return NextResponse.json({ ok: true })
   try {
     const r = await storeFetch<{ review: unknown }>("/store/product-reviews", {
-      method: "POST", token,
+      method: "POST", token, form: req,
       body: { product_id: body.product_id, rating: body.rating, text: body.text, size_fit: body.size_fit, name: body.name },
     })
     return NextResponse.json({ ok: true, review: r.review })

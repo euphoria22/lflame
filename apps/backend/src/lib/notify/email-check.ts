@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "crypto"
 import { promises as dns } from "dns"
+import { isIP } from "net"
+import { clientIp } from "../admin/login-guard"
 
 /**
  * Проверка email перед отправкой письма (вход по коду, подписка, «сообщить о поступлении»).
@@ -59,11 +61,20 @@ export async function checkEmail(raw: string): Promise<string | null> {
   return null
 }
 
+/**
+ * IP покупателя. Через сайт — тот, что передала витрина, и только вместе с верным секретом: иначе его можно подставить.
+ * Напрямую в Medusa (её адрес открыт наружу) — тот, что поставил Caddy (ТЗ, п. 8.3)
+ */
+function buyerIp(headers: Record<string, unknown>, ip: string | undefined): string {
+  const passed = String(headers["x-client-ip"] ?? "")
+  if (process.env.STOREFRONT_REVALIDATE_SECRET && fromStorefront(headers) && isIP(passed)) return passed
+  return clientIp({ headers: headers as Record<string, string | string[] | undefined>, ip })
+}
+
 // Не больше N заявок с одного IP за окно — от ботов, перебирающих адреса
 const hits = new Map<string, number[]>()
 export function tooManyFromIp(headers: Record<string, unknown>, ip: string | undefined, bucket: string, limit: number, windowMs = 600_000): boolean {
-  const fwd = String(headers["x-forwarded-for"] ?? "").split(",")[0].trim()
-  const key = `${bucket}:${fwd || ip || "?"}`
+  const key = `${bucket}:${buyerIp(headers, ip)}`
   const now = Date.now()
   const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs)
   list.push(now)

@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => ({}))) as { email?: string } & HumanFields
   if (looksLikeBot(body)) return NextResponse.json({ ok: true })
   try {
-    await storeFetch("/store/account/code", { method: "POST", body: { email: body.email }, formSecret: true })
+    await storeFetch("/store/account/code", { method: "POST", body: { email: body.email }, form: req })
     return NextResponse.json({ ok: true })
   } catch (e) {
     const status = e instanceof StoreApiError ? e.status : 502

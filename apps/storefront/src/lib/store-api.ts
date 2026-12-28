@@ -1,8 +1,10 @@
 import "server-only"
 import { cookies } from "next/headers"
+import type { NextRequest } from "next/server"
 
 import type { Cart } from "./cart-types"
 import { isPastPaymentError, PAST_PAYMENT } from "./checkout"
+import { clientIp } from "./rate-limit"
 
 /**
  * Запросы к Medusa Store API от имени покупателя (корзина, оформление).
@@ -18,14 +20,17 @@ export class StoreApiError extends Error {
   }
 }
 
-/** formSecret — запрос, после которого Medusa отправляет письмо по введённому адресу: подтверждаем, что он от нашего сайта, а не бота */
-export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; formSecret?: boolean; timeoutMs?: number } = {}): Promise<T> {
+/**
+ * form — отправка формы покупателем: подтверждаем общим секретом, что запрос от нашего сайта, а не от бота, и передаём
+ * IP покупателя. Без него для Medusa все покупатели — один адрес витрины, и лимит формы общий на весь сайт (ТЗ, п. 8.3)
+ */
+export async function storeFetch<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; form?: NextRequest; timeoutMs?: number } = {}): Promise<T> {
   const res = await fetch(`${BACKEND}${path}`, {
     method: init.method ?? "GET",
     headers: {
       "x-publishable-api-key": KEY, "content-type": "application/json", accept: "application/json",
       ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
-      ...(init.formSecret ? { "x-form-secret": process.env.REVALIDATE_SECRET ?? "" } : {}),
+      ...(init.form ? { "x-form-secret": process.env.REVALIDATE_SECRET ?? "", "x-client-ip": clientIp(init.form) } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     cache: "no-store",
