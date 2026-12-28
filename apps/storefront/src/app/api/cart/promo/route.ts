@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { isPastPaymentError } from "@/lib/checkout"
 import { rateLimit } from "@/lib/rate-limit"
 
 import { applyPromo, getCartId, retrieveCart, toCart } from "@/lib/store-api"
@@ -25,8 +26,8 @@ async function run(code: string | null) {
   let error: string | null
   try {
     error = await applyPromo(cartId, code)
-  } catch {
-    error = "Не получилось применить промокод. Попробуйте ещё раз."
+  } catch (e) {
+    error = e instanceof Error && isPastPaymentError(e.message) ? e.message : "Не получилось применить промокод. Попробуйте ещё раз."
   }
   const cart = await retrieveCart()
   return NextResponse.json({ cart: cart ? toCart(cart) : null, promoError: error }, { headers: { "Cache-Control": "no-store" } })

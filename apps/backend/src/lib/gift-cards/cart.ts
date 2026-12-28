@@ -46,13 +46,13 @@ export async function setCartGiftCard(c: MedusaContainer, cartId: string, code: 
       await closeCartPayments(c, cartId)
       await deleteCartCreditLinesWorkflow(c).run({ input: { id: giftLines(cart).map((l) => l.id) } })
     }
-    await cartModule.updateCarts(cartId, { metadata: { ...(cart.metadata ?? {}), gift_card_code: null } })
+    await cartModule.updateCarts(cartId, { metadata: { gift_card_code: null } })
     return null
   }
   const card = await findByCode(c, code)
   const u = usable(card)
   if (!u.ok) throw new MedusaError(MedusaError.Types.INVALID_DATA, u.reason)
-  await cartModule.updateCarts(cartId, { metadata: { ...(cart.metadata ?? {}), gift_card_code: card!.code } })
+  await cartModule.updateCarts(cartId, { metadata: { gift_card_code: card!.code } })
   return { code: formatCode(card!.code), balance: card!.balance, applied: applicable(card!.balance, totalWithoutGift(cart)), expires_at: card!.expires_at }
 }
 

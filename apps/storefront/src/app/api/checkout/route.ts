@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 
 import { NextRequest, NextResponse } from "next/server"
 
+import { inCartQueue } from "@/lib/cart-queue"
 import { amountOf, availablePayments, CheckoutInput, isPastPayment, isPastPaymentError, normalizePhone, PaymentMethod, PaymentSettings, StockAnswer, stockVerdict, validateCheckout } from "@/lib/checkout"
 import { DeliveryChoice, PICKUP, validateDelivery } from "@/lib/delivery"
 import { SITE_URL } from "@/lib/site"
@@ -29,28 +30,20 @@ const tryAgain = (error: string) => NextResponse.json({ error, retry: true }, { 
 
 const NO_SUM = "Сумма заказа ещё пересчитывается. Оплата не списана — попробуйте ещё раз."
 
+const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32)
+
+type Session = { provider_id: string; status?: string; data?: { PaymentURL?: string; paymentUrl?: string; checkout_key?: string; request_key?: string } }
+type Collection = { payment_collection?: { id?: string; amount?: unknown; payment_sessions?: Session[] } }
+
 type Order = { id: string; display_id: number }
 type Completed = { type: "order" | "cart"; order?: Order; error?: { message: string } }
 
 /** Завершить корзину. Для уже оформленной Medusa вернёт тот же заказ — второй не создастся. */
 const complete = (cartId: string) => storeFetch<Completed>(`/store/carts/${cartId}/complete`, { method: "POST" })
 
-/**
- * Попытки оформить одну корзину идут по очереди: две вкладки или двойное нажатие не создадут два платежа —
- * вторая попытка увидит платёж первой. Очередь в памяти витрины (она одна), как счётчики в lib/rate-limit.ts.
- */
-const queue = new Map<string, Promise<unknown>>()
-
 export async function POST(req: NextRequest) {
   const cartId = await getCartId()
-  if (!cartId) return placeOrder(req)
-  const mine = (queue.get(cartId) ?? Promise.resolve()).then(() => placeOrder(req), () => placeOrder(req))
-  queue.set(cartId, mine)
-  try {
-    return await mine
-  } finally {
-    if (queue.get(cartId) === mine) queue.delete(cartId)
-  }
+  return cartId ? inCartQueue(cartId, () => placeOrder(req)) : placeOrder(req)
 }
 
 async function placeOrder(req: NextRequest): Promise<NextResponse> {
@@ -124,6 +117,23 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Оплата прошла, но заказ ещё не оформился. Не платите повторно — мы проверим и свяжемся с вами." }, { status: 409 })
   }
 
+  const email = input.email!.trim().toLowerCase()
+  const comment = input.comment?.trim().slice(0, 1000) || null
+  // Открытая форма оплаты относится к данным, с которыми её создали. Данные другие — сначала закрываем её и только потом
+  // меняем корзину: отмена не подтвердилась, а покупатель заплатил по старой ссылке — заказ уйдёт с прежними данными (ТЗ, п. 4.3)
+  const asked = hash([payment, d.kind, email, address, methodData, comment, Boolean(input.marketing)])
+  if (past === "open") {
+    try {
+      const { payment_collection: pc } = await storeFetch<Collection>("/store/payment-collections", { method: "POST", body: { cart_id: cart.id } })
+      if (!pc?.payment_sessions?.some((s) => s.data?.request_key === asked)) {
+        await storeFetch(`/store/carts/${cart.id}/payment-state`, { method: "POST", timeoutMs: 50_000 })
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : ""
+      return tryAgain(isPastPaymentError(msg) ? msg : "Не получилось закрыть прошлую оплату. Новая не создана — попробуйте ещё раз через минуту.")
+    }
+  }
+
   try {
     // Вошедший покупатель — заказ попадёт в его кабинет
     const token = await getAuthToken()
@@ -141,15 +151,14 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
     }
 
     await cartRequest(`/store/carts/${cart.id}`, "POST", {
-      email: input.email!.trim().toLowerCase(),
+      email,
       shipping_address: address,
       billing_address: address,
+      // Medusa дополняет metadata: код подарочной карты и промокод остаются
       metadata: {
-        // Код подарочной карты и промокод уже лежат в metadata корзины — сохраняем
-        ...(cart.metadata ?? {}),
         // Партнёрская программа: по чьей ссылке пришёл покупатель (cookie из /r/<код>)
         ...affiliateRef(req),
-        comment: input.comment?.trim().slice(0, 1000) || null,
+        comment,
         // ТЗ, п. 6.4, 8.7: отдельное согласие на обработку ПД и на рассылки — с датой
         pd_consent_at: new Date().toISOString(),
         marketing_consent: Boolean(input.marketing),
@@ -197,8 +206,7 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
       return orderReady(done.order, true)
     }
 
-    type Session = { provider_id: string; status?: string; data?: { PaymentURL?: string; paymentUrl?: string; checkout_key?: string } }
-    const { payment_collection } = await storeFetch<{ payment_collection?: { id?: string; amount?: unknown; payment_sessions?: Session[] } }>("/store/payment-collections", {
+    const { payment_collection } = await storeFetch<Collection>("/store/payment-collections", {
       method: "POST",
       body: { cart_id: cart.id },
     })
@@ -219,13 +227,12 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
       const diff = Math.round((due + gift - receipt.reduce((s, l) => s + l.price * l.quantity, 0)) * 100) / 100
       const fix = receipt.find((l) => l.quantity === 1)
       if (diff && fix) fix.price = Math.round((fix.price + diff) * 100) / 100
-      const email = input.email!.trim().toLowerCase()
       const link = (list?: Session[]) => {
         const s = list?.find((x) => x.provider_id === provider && x.data?.checkout_key === key)?.data
         return s?.PaymentURL ?? s?.paymentUrl
       }
       // Ничего не изменилось с прошлой попытки — ведём на ту же форму оплаты, второй платёж не создаём
-      const key = createHash("sha256").update(JSON.stringify([provider, due, gift, email, phone, receipt])).digest("hex").slice(0, 32)
+      const key = hash([asked, due, gift, receipt])
       const opened = past === "open" ? link(payment_collection.payment_sessions) : undefined
       if (opened) return NextResponse.json({ redirect: opened })
       const { payment_collection: pc } = await storeFetch<{ payment_collection: { payment_sessions?: Session[] } }>(
@@ -243,6 +250,7 @@ async function placeOrder(req: NextRequest): Promise<NextResponse> {
               phone,
               receipt,
               checkout_key: key,
+              request_key: asked,
               advance: gift || undefined,
             },
           },

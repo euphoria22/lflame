@@ -30,6 +30,7 @@ const base = (): World => ({
   "POST /store/carts/cart_1": () => ({ body: { cart } }),
   "GET /store/checkout/options": () => ({ body: { online_payment: true, split_payment: true, manual_payment: false, cod_methods: [] } }),
   "GET /store/carts/cart_1/payment-state": () => ({ body: { state } }),
+  "POST /store/carts/cart_1/payment-state": () => { state = "none"; return { body: { state } } },
   "POST /store/loyalty/cart": () => ({ body: {} }),
   "GET /store/shipping-options": () => ({ body: { shipping_options: [{ id: "so", type: { code: "pickup" } }] } }),
   "POST /store/carts/cart_1/shipping-methods": () => ({ body: { cart } }),
@@ -177,4 +178,62 @@ test("Medusa не подтвердила отмену прошлой оплат�
   assert.equal(r.status, 503)
   assert.equal(r.retry, true)
   assert.equal(r.error, message)
+})
+
+/** Запросы, которые меняют данные заказа */
+const writes = () => calls.filter((c) => /^POST \/store\/(carts\/cart_1(\/shipping-methods|\/customer|\/gift-card\/apply)?|loyalty\/cart|account\/me)$/.test(c)).length
+const DOOR = { kind: "cdek-door", city: "Томск", city_code: 269, address: "пр. Второй, 2" }
+const changes: [string, object][] = [
+  ["способ оплаты: Сплит", { payment: "split" }], ["способ оплаты: по ссылке", { payment: "manual" }], ["способ оплаты: при получении", { payment: "cod" }],
+  ["почта", { email: "b@example.com" }], ["имя", { first_name: "Борис" }], ["телефон", { phone: "+7 (923) 222-22-22" }],
+  ["доставка", { delivery: DOOR }], ["комментарий", { comment: "Позвоните" }], ["согласие на новости", { marketing: true }],
+]
+const allOptions = () => ({ body: { online_payment: true, split_payment: true, manual_payment: true, cod_methods: ["pickup"] } })
+for (const [name, change] of changes) {
+  test(`открытая оплата, меняют ${name}: отмена не подтверждена — корзина не тронута`, async () => {
+    world["GET /store/checkout/options"] = allOptions
+    await submit()
+    for (const reply of [{ status: 400, body: { message: "Прошлая оплата: банк пока не подтвердил её отмену." } }, { status: 500 }]) {
+      calls = []
+      world["POST /store/carts/cart_1/payment-state"] = () => reply
+      const r = await submit(change)
+      assert.equal(r.status, 503)
+      assert.equal(r.retry, true)
+      assert.equal(writes() + payments() + completed(), 0)
+    }
+  })
+
+  test(`открытая оплата, меняют ${name}: сначала отмена, потом запись`, async () => {
+    world["GET /store/checkout/options"] = allOptions
+    world["GET /store/shipping-options"] = () => ({ body: { shipping_options: [{ id: "so", type: { code: "pickup" } }, { id: "door", type: { code: "cdek-door" } }] } })
+    const first = await submit()
+    const from = calls.length
+    const r = await submit(change)
+    const later = calls.slice(from)
+    assert.ok(r.order || (r.redirect && r.redirect !== first.redirect))
+    const closed = later.indexOf("POST /store/carts/cart_1/payment-state")
+    assert.ok(closed >= 0 && closed < later.indexOf("POST /store/carts/cart_1"))
+    assert.equal(payments(), 2)
+  })
+}
+
+test("в корзину пишем только свои поля: промокод и карта из другой вкладки не затираются", async () => {
+  let sent: Record<string, unknown> = {}
+  world["GET /store/carts/cart_1"] = () => ({ body: { cart: { ...cart, metadata: { promo_code: "OLD", gift_card_code: "OLD" } } } })
+  world["POST /store/carts/cart_1"] = (b) => { sent = b.metadata as Record<string, unknown>; return { body: { cart } } }
+  await submit()
+  assert.ok(sent.payment_method === "tbank" && !("promo_code" in sent) && !("gift_card_code" in sent))
+})
+
+test("почта при вводе сохраняется, только если прошлая оплата закрыта", async () => {
+  const { POST } = await jiti.import<{ POST: (r: unknown) => Promise<Response> }>(path.join(src, "app/api/cart/contact/route.ts"))
+  const { NextRequest } = await jiti.import<{ NextRequest: new (u: string, i: RequestInit) => unknown }>("next/server")
+  const save = () => POST(new NextRequest("http://localhost/api/cart/contact", { method: "POST", body: JSON.stringify({ email: "b@example.com", marketing: true }) }))
+  for (state of ["open", "busy", "paid", "unknown"]) await save()
+  world["GET /store/carts/cart_1/payment-state"] = () => ({ status: 503 })
+  await save()
+  assert.equal(writes(), 0)
+  world["GET /store/carts/cart_1/payment-state"] = () => ({ body: { state: "none" } })
+  await save()
+  assert.equal(writes(), 1)
 })

@@ -1,6 +1,7 @@
 import TbankProvider from "../../../modules/tbank/service"
 import YandexProvider from "../../../modules/yandex-split/service"
 import { cartPaymentState, closeCartPayments, tbankPaymentState, yandexPaymentState } from "../cart-payment"
+import { POST as closeRoute } from "../../../api/store/carts/[id]/payment-state/route"
 import { replacePayment } from "../replace-payment"
 
 const logger = { warn: jest.fn(), error: jest.fn(), info: jest.fn() } as never
@@ -74,6 +75,17 @@ describe.each(Object.entries(systems))("%s: прошлый платёж", (_name
     status = s.open; read = "down"
     await expect(close()).rejects.toThrow("Прошлая оплата: ")
     await expect(closeCartPayments(cart(), "cart_1")).rejects.toThrow("Прошлая оплата: ")
+  })
+
+  it("запрос витрины «закрыть прошлую оплату» отвечает, только когда она закрыта", async () => {
+    const json = jest.fn()
+    const run = () => closeRoute({ scope: cart(), params: { id: "cart_1" } } as never, { json } as never)
+    status = s.open; cancel = "reject"
+    await expect(run()).rejects.toThrow("Прошлая оплата: ")
+    expect(json).not.toHaveBeenCalled()
+    cancel = "ok"
+    await run()
+    expect(json).toHaveBeenCalledWith({ state: "none" })
   })
 
   it("деньги у магазина, хотя бы частью, — не закрыт и не отменяется", async () => {

@@ -3,6 +3,7 @@ import { ContainerRegistrationKeys, Modules, PromotionActions } from "@medusajs/
 import { updateCartPromotionsWorkflow } from "@medusajs/medusa/core-flows"
 import { getSettings as affiliateSettings, partnerByPromo } from "../affiliate/core"
 import { activeCampaignInfo } from "../campaign"
+import { closeCartPayments } from "../payments/cart-payment"
 import { applyCartLoyalty, CartLoyalty } from "./cart"
 import { syncPromoScope } from "./promo-scope"
 
@@ -29,7 +30,7 @@ async function setPromotions(c: MedusaContainer, cartId: string, codes: string[]
 
 async function setCode(c: MedusaContainer, cart: CartRow, code: string | null, note: string | null = null) {
   if ((cart.metadata?.promo_code ?? null) === code && (cart.metadata?.promo_note ?? null) === note) return
-  await c.resolve(Modules.CART).updateCarts(cart.id, { metadata: { ...(cart.metadata ?? {}), promo_code: code, promo_note: note } })
+  await c.resolve(Modules.CART).updateCarts(cart.id, { metadata: { promo_code: code, promo_note: note } })
 }
 
 /**
@@ -41,6 +42,8 @@ export async function priceCart(c: MedusaContainer, cartId: string, customerId: 
   let cart = await load(c, cartId)
   if (!cart || cart.completed_at) return { loyalty: null, promo: null }
   const wanted = code === undefined ? normalize(cart.metadata?.promo_code) : normalize(code)
+  // Код попадает в заказ: пока открыта прошлая оплата, менять его нельзя (ТЗ, п. 4.3)
+  if (wanted !== normalize(cart.metadata?.promo_code)) await closeCartPayments(c, cartId)
   const active = (cart.promotions ?? []).map((p) => p.code).filter(Boolean) as string[]
   // Промокоды и акции не действуют на предзаказ и товары распродажи без промокодов (ТЗ, п. 6.7): строки помечаются «без скидок»
   const scope = await syncPromoScope(c, cartId)
