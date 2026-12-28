@@ -26,7 +26,7 @@
 
 - Магазин: **https://laflamme.ru** (www → без www). Админка Medusa: **admin.laflamme.ru/app** — открыта с любого адреса; защита: двухфакторный вход (приложение-аутентификатор в профиле), лимит попыток, сообщение в Telegram о каждом входе. CMS: **cms.laflamme.ru** — только с IP из `ADMIN_ALLOW_IPS`.
 - Сервер REG.RU `91.197.98.89`, вход: `ssh -p 2222 deploy@91.197.98.89`, проект в `~/lflame`.
-- Обновить сайт: `cd ~/lflame && git pull && bash infra/scripts/deploy.sh`. Если изменилась Medusa, скрипт остановится: сначала нужна проверка `release-check.sh` ([deploy.md](./deploy.md), раздел 7).
+- Обновить сайт: `cd ~/lflame && bash infra/scripts/deploy.sh`. Вернуть прежнюю версию: `cd ~/lflame && bash infra/scripts/rollback.sh`. Проверки и бэкап выполняются сами ([deploy.md](./deploy.md), раздел 7).
 - Задать секрет/настройку: `bash infra/scripts/set-secret.sh ИМЯ [файл]` (по умолчанию `infra/.env.backend`, ввод скрыт). Общие настройки — `infra/.env` (домены, IP, БД).
 - DNS — REG.RU (ns1/ns2.reg.ru), A `@` и `www` → сервер. Почта — Beget (admin@laflamme.ru), MX не трогали.
 - Дамп БД перед переездом домена: `~/before-move.sql.gz`.

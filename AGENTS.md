@@ -230,6 +230,8 @@ claude mcp add --transport http medusa-cloud https://cloud.medusajs.com/mcp # or
 
 - Assuming a package manager instead of detecting it, or running a command that creates a second lockfile.
 - Installing a dependency at the root instead of inside the app that needs it (`cd apps/backend && <pm> add <pkg>`).
+- Adding or editing a script in `src/migration-scripts/` without a matching line in `infra/scripts/approved-migrations.txt` (name + sha256) — the production deploy stops. Add the line only after the shop owner has agreed to the change (`docs/deploy.md`, раздел 7).
+- Dropping, renaming or making a column mandatory in the same release that stops using it — the previous version could no longer run on the database, so the deploy stops. Do it one release later.
 - Editing a custom module's model without running `<pm> exec medusa db:generate <module>` — the migration is missing and the change silently never applies.
 - Writing raw SQL or importing DB clients directly in the backend instead of going through module services / workflows.
 - Guessing a Medusa API signature from memory when the package's `AGENTS.md` or the MCP server is available.

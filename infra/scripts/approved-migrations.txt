@@ -1,0 +1,28 @@
+# Согласованные разовые изменения базы (ТЗ, п. 8.1). Выкладка выполнит только то, что есть в этом списке.
+# Строка: имя скрипта и отпечаток его файла. Поменялся скрипт — нужна новая строка, старая не подойдёт.
+#   sha256sum apps/backend/src/migration-scripts/ИМЯ.ts
+# «medusa» вместо отпечатка — скрипт из пакета @medusajs/medusa: его версия закреплена в package-lock.json.
+# Добавлять строку — только после согласования с владельцем, в том же изменении кода, что и сам скрипт.
+#
+# Если после миграции нельзя вернуться на прежнюю версию сайта, выкладка остановится.
+# Согласованное исключение — отдельная строка: без-отката <git rev-parse HEAD:apps/backend или HEAD:apps/cms>
+brand-cactus-jack-separate 67305217ecdf1dfa2703d6f59022aeb1bcb7b0ebf37a2611170aed711c975a3f
+brand-names-ru e1ee5f950191d1c3596a5d40c8d510fc1ecb1dfbd0603b6081f73679af784b1b
+brand-texts-2026-12 02a1b73f2f9fbcdf28226c4a94acbb26511e0b5c18cf1259c34a3e7c9d5f859c
+free-shipping-texts-2026-12 6e2bbcacd79a053c7b31844e17b55cab4281de936db0a85670ed534448a40f82
+hiring-access-2026-12 34cf8c438e882676759044598b44d4085d069830ad5e73e7ca142ee0963ef98d
+initial-data-seed a5b4f4e19f6eb570944ae43c21c8b81ace6ecfec973ac9c40475ba3eeb72f0b2
+order-layout-widgets 9689d03dd83d2f87152583aab6906507ad7317c481bfad2db7339b4e03684d07
+payments-yandex-split 98c0626f4506c7c1ef697c9b869e1767daf7fda29ee5fabd6f16f3d0c6e45d87
+product-text-history-2026-12 7b961cb6c57795f65c92103c24e1a87f2e13ce5bb16c2d4dc523e693f1c02726
+promo-attributes ab0fb4efce79aedbd06bcc9821f7149863cc69f320778aa9c56e1e544392fe87
+refund-return-reasons-ru cc2bdc3c0f3c2df84b6f4bab987924d592a7e4de4fc7d7f758094ac775b5a6ad
+showroom-to-store bab50138621f1a467025835fd2433be1d50e3acbe4ff7ac258018261135994e1
+backfill-refund-status medusa
+create-super-admin-role medusa
+migrate-normalize-currency-codes-normalization medusa
+migrate-product-option-link-ids medusa
+migrate-product-shipping-profile medusa
+migrate-rbac-role-assignments medusa
+migrate-tax-region-provider medusa
+reconcile-inventory-reserved-quantity medusa
