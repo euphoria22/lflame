@@ -25,6 +25,7 @@ NEXT = "bbbbb0de93aa18df9f8686494da53495a9cb1cdc"
 A, B, D = ("sha256:" + c * 64 for c in "abd")  # прежний образ, посторонний, проверенный
 LABEL = "before-20261226-1437"
 OLDER = "before-20261225-1200"
+BASE = "col|product|id|text|NO|false\ncol|product|title|text|NO|false\nmig|one\n"  # устройство базы Medusa в заглушке
 args = sys.argv[1:]
 src = Path(args.pop(0) if args and Path(args[0]).is_dir() else ".").resolve()
 SERVICES = ("backend", "cms", "storefront")
@@ -84,7 +85,7 @@ case "$*" in
         echo 'col|product|id|text|NO|false'
         if [[ $CASE == dropcolumn* && -e migrated && $db == lflame_check_* ]] || [[ $CASE == rbincompatible && $db == lflame_medusa ]]; then :; else echo 'col|product|title|text|NO|false'; fi
         if [[ $CASE == addcolumn && -e migrated && $db == lflame_check_* ]]; then echo 'col|product|extra|text|YES|false'; fi
-        if [[ $CASE == cmsschema && -e cmsran ]]; then echo 'col|pages|extra|text|YES|false'; fi;;
+        if [[ $CASE == cmsschema && -e cmsran && $db == lflame_check_* ]]; then echo 'col|pages|extra|text|YES|false'; fi;;
       *mikro_orm_migrations*) echo 'mig|one'; if [[ ( -e migrated && $db == lflame_check_* && $CASE != nochanges ) || $CASE == rbverified || $CASE == rbtrial* ]]; then echo 'mig|two'; fi;;
       *payload_migrations*) echo 'mig|cms';;
       *string_agg*)
@@ -213,10 +214,9 @@ def one(case, phase="release-check"):
                 running = A
                 checked.write_text(f"RESULT=rollback\nLABEL={LABEL}\n" + ("DONE=1\n" if case == "autotwice" else ""))
             if case.startswith("rb") or case == "autotwo":
-                base = "col|product|id|text|NO|false\ncol|product|title|text|NO|false\nmig|one\n"
-                (state / "versions" / (LABEL + ".medusa")).write_text(base)
+                (state / "versions" / (LABEL + ".medusa")).write_text(BASE)
                 (state / "versions" / (LABEL + ".payload")).write_text("col|product|id|text|NO|false\ncol|product|title|text|NO|false\nmig|cms\n")
-                extra = f"DB_OK={sha(base + 'mig|two' + chr(10))[:16]}\n" if case == "rbverified" else ""
+                extra = f"DB_OK={sha(BASE + 'mig|two' + chr(10))[:16]}\n" if case == "rbverified" else ""
                 extra += "NO_ROLLBACK=удалён столбец\n" if case == "rbforbidden" else ""
                 (state / "versions" / LABEL).write_text("".join(f"IMAGE_{s}={A}\nPRINT_{s}=print-{s}\n" for s in SERVICES) + extra)
         else:
@@ -227,7 +227,7 @@ def one(case, phase="release-check"):
                 a, labels, running = ["--bootstrap"], {}, None
             if case == "again":
                 a = ["--again"]
-            fresh = case in ("routine", "freshbackup", "stalebackup", "newbackend", "newcms", "newstorefront", "scriptupdate", "deadbefore", "deadnolabel", "lowdisk", "cachefull", "keepthree", "closed", "lostpayments", "badcaddy", "badbackup", "nobuildstorefront", "cut", "terminalcheck")
+            fresh = case in ("routine", "oldbackup", "newbackend", "newcms", "newstorefront", "scriptupdate", "deadbefore", "deadnolabel", "lowdisk", "cachefull", "keepthree", "closed", "lostpayments", "badcaddy", "badbackup", "nobuildstorefront", "cut", "terminalcheck")
             prints = SERVICES if fresh or case == "differentcode" else ("cms",)
             if not case.startswith("boot"):
                 for s in (*prints, "photobg"):
@@ -240,11 +240,10 @@ def one(case, phase="release-check"):
             if case.startswith("cms"):
                 for s in SERVICES:
                     (state / s).write_text((fingerprint(s) if s != "cms" else "old") + "\n")
-            if case in ("freshbackup", "stalebackup"):
+            if case == "oldbackup":
                 (w / "fake").write_text("b")
-                base = "col|product|id|text|NO|false\ncol|product|title|text|NO|false\nmig|one\ncol|product|id|text|NO|false\ncol|product|title|text|NO|false\nmig|cms\n"
                 rows = "".join(f"ROWS_{t}=9\n" for t in ("product", "customer", '"order"', "payment", "promotion"))
-                (state / "backup").write_text(f"{rows}FILE=fake\nTIME={int(time.time()) - 600}\nBASE={sha(base)[:16] if case == 'freshbackup' else 'до-миграций'}\n")
+                (state / "backup").write_text(f"TIME={int(time.time()) - 60}\n{rows}FILE=fake\n")
             if case == "keepthree":
                 labels = {f"before-202612{d}-1200": B for d in (20, 21, 22, 23)}
             if case == "deadnolabel":
@@ -259,7 +258,7 @@ def one(case, phase="release-check"):
                 checked.write_text(
                     f"RESULT={result}\nREV={REV}\nIMAGE={D if case != 'damaged' else ''}\nRUNNING={A}\n"
                     f"PREV_BACKEND={A}\nPREV_CMS={A}\nPREV_STOREFRONT={A}\n"
-                    f"CANDIDATE=lflame-backend:check-qa\nLABEL={LABEL}\nTIME={when}\n"
+                    f"CANDIDATE=lflame-backend:check-qa\nLABEL={LABEL}\nTIME={when}\nBASE_BACKEND={sha(BASE)[:16]}\n"
                 )
         for tag, image in labels.items():
             for s in SERVICES:
@@ -320,7 +319,7 @@ RECHECKED = (
 )
 BUILDS_ONLY_STOREFRONT = ("newstorefront", "deadbefore", "keepthree")
 CMS_CHECKED = ("newcms", "cmsschema", "cms")
-PLAIN = ("routine", "freshbackup", "stalebackup", "scriptupdate", "cachefull", "terminalcheck")
+PLAIN = ("routine", "oldbackup", "scriptupdate", "cachefull", "terminalcheck")
 BOOT_OK = ("bootempty",)
 DEPLOYED = ("pinned", "resume", "terminal", *RECHECKED, *BUILDS_ONLY_STOREFRONT, *CMS_CHECKED, *PLAIN, *BOOT_OK)
 # Остановка уже после начала изменений: владелец должен увидеть, как вернуться
@@ -382,8 +381,6 @@ def run_deploy(case):
         return None if after["pending"] else "забыта прежняя версия для отката"
     if state or after["pending"]:
         return "итог проверки использован повторно"
-    if case == "freshbackup":
-        return None if "backup pre-deploy" not in log and "есть свежая копия" in out else "лишний бэкап при повторе"
     if not (log.count("git pull") >= 1 and "backup pre-deploy" in log):
         return "нет обновления кода или бэкапа"
     if case in BUILDS_ONLY_STOREFRONT and (" build backend" in log or " build cms" in log or " build --build-arg" not in log):

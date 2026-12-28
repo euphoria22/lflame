@@ -4,7 +4,8 @@
 C=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env)
 STATE=infra/.deploy-state
 CHECKED=$STATE/checked       # итог проверки на копии базы
-PENDING=$STATE/pending       # метка прежней версии, пока выкладка не доведена до конца
+PENDING=$STATE/pending       # метка прежней версии, пока выкладка или откат не доведены до конца
+TOUCHED=$STATE/touched       # сайт уже начали менять: работает смесь двух версий, записывать её как рабочую нельзя
 VERSIONS=$STATE/versions     # что известно о каждой сохранённой версии
 APPROVED=infra/scripts/approved-migrations.txt
 SERVICES=(backend cms storefront)
@@ -145,7 +146,12 @@ db_state() { # $1 — база, $2 — medusa | payload
   esac
 }
 state_id() { sha256sum "$1" | cut -c1-16; }
-base_id() { { db_state lflame_medusa medusa && db_state lflame_payload payload; } | sha256sum | cut -c1-16; }
+rows_cms() { # $1 — база CMS: таблицы и число строк
+  sql "$1" "select table_name || ' ' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I', table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1"
+}
+fewer_rows() { # $1 — было, $2 — стало: таблицы CMS, где строк меньше
+  awk 'NR == FNR { n[$1] = $2; next } { now[$1] = $2 } END { for (t in n) if (now[t] + 0 < n[t]) print t }' "$1" "$2"
+}
 # Что в новой базе помешает прежней версии. Лишние таблицы и необязательные столбцы ей не мешают
 incompatible() { # $1 — база, с которой версия работала, $2 — нынешняя
   awk -F'|' '
@@ -163,13 +169,16 @@ incompatible() { # $1 — база, с которой версия работа�
 # --- Бэкап: свежий, непустой, читается и дошёл до хранилища (ТЗ, п. 8.5) ---
 BACKUP=$STATE/backup
 backup_now() { # $1 — метка
-  local t file id log=$STATE/backup.log
-  rm -f "$BACKUP"
-  : > "$BACKUP.new"
+  local t file was now log=$STATE/backup.log
+  # Время — начало выгрузки: заказы после него в копию не попали
+  echo "TIME=$(date +%s)" > "$BACKUP.new"
   # Число строк до выгрузки: позже по нему видно, что ничего не пропало
   for t in "${TABLES[@]}"; do
-    printf 'ROWS_%s=%s\n' "$t" "$(count_rows lflame_medusa "$t")" >> "$BACKUP.new"
-    [[ $(tail -1 "$BACKUP.new") =~ =[0-9]+$ ]] || { REASON="Не удалось прочитать таблицу $t до бэкапа"; return 1; }
+    now=$(count_rows lflame_medusa "$t") || { REASON="Не удалось прочитать таблицу $t до бэкапа"; return 1; }
+    # Повтор прерванной выкладки: пропавшее в прошлой попытке не должно стать новой точкой отсчёта
+    was=$(field "$BACKUP" "ROWS_$t")
+    if [ -e "$TOUCHED" ] && [ -n "$was" ] && (( now < was )); then REASON="После прошлой попытки стало меньше записей в таблице $t: было $was, стало $now. Пришлите журнал разработчику"; return 1; fi
+    printf 'ROWS_%s=%s\n' "$t" "$now" >> "$BACKUP.new"
   done
   if ! bash infra/scripts/backup.sh "$1" > "$log" 2>&1 </dev/null; then cat "$log"; REASON="Не удалось создать или отправить свежий бэкап"; return 1; fi
   cat "$log"
@@ -180,13 +189,8 @@ backup_now() { # $1 — метка
   for t in medusa.dump payload.dump; do
     grep -q "$t" "$log.list" || { REASON="В бэкапе нет базы $t"; return 1; }
   done
-  id=$(base_id) || { REASON="Не удалось прочитать устройство базы"; return 1; }
-  printf 'FILE=%s\nTIME=%s\nBASE=%s\n' "$file" "$(date +%s)" "$id" >> "$BACKUP.new"
+  echo "FILE=$file" >> "$BACKUP.new"
   mv -f "$BACKUP.new" "$BACKUP"
-}
-backup_age() { # сколько секунд готовому бэкапу. После миграций он уже не годится: в нём прежнее устройство базы
-  local t; t=$(field "$BACKUP" TIME)
-  [ -s "$(field "$BACKUP" FILE)" ] && [[ $t =~ ^[0-9]+$ ]] && [ "$(field "$BACKUP" BASE)" = "$(base_id)" ] && echo $(($(date +%s) - t))
 }
 
 # --- Прежняя версия: образы трёх сервисов под одной меткой и устройство базы, с которой они работали ---
@@ -199,8 +203,17 @@ label_ok() { # $1 — метка: все образы на месте и те ж
     [ -z "$saved" ] || [ "$saved" = "$id" ] || return 1
   done
 }
-labels() { # все метки, новые первыми
-  docker images lflame-backend --format '{{.Tag}}' | grep -E "$LABEL_RE" | sort -r || true
+labels() { # все метки, новые первыми. Метка без образа тоже видна по записи: иначе вместо неё молча взяли бы более старую
+  local l
+  { docker images lflame-backend --format '{{.Tag}}'; ls "$VERSIONS" 2>/dev/null; } | { grep -E "$LABEL_RE" || true; } | sort -ru | while read -r l; do
+    # Сохранение оборвали на середине — такой версии не было
+    if [ ! -e "$VERSIONS/$l.new" ]; then echo "$l"; fi
+  done || true
+}
+forget() { # $1 — метка: убрать её образы и записи
+  local s
+  for s in "${SERVICES[@]}"; do docker image rm --no-prune "lflame-$s:$1" || true; done
+  rm -f "${VERSIONS:?}/${1:?}" "${VERSIONS:?}/${1:?}.medusa" "${VERSIONS:?}/${1:?}.payload" "${VERSIONS:?}/${1:?}.new"
 }
 running_is() { # $1 — метка: работает ли сейчас именно она
   local s
@@ -208,6 +221,7 @@ running_is() { # $1 — метка: работает ли сейчас имен�
 }
 save_version() { # $1 — метка для работающей версии
   local s id file=$VERSIONS/$1
+  if [ -e "$TOUCHED" ]; then REASON="Прошлая выкладка или откат не закончены, а сохранённая прежняя версия $(cat "$PENDING" 2>/dev/null) повреждена. Продолжать нельзя: вернуться было бы не к чему. Пришлите журнал разработчику"; return 1; fi
   printf 'TIME=%s\nREV=%s\n' "$(date +%s)" "$(cat "$STATE/deployed" 2>/dev/null)" > "$file.new"
   for s in "${SERVICES[@]}"; do
     id=$(image_of "$s") && [[ $id =~ $IMAGE_RE ]] || { REASON="Не удалось определить работающий образ: $(name_of "$s")"; return 1; }
@@ -217,6 +231,18 @@ save_version() { # $1 — метка для работающей версии
   db_state lflame_medusa medusa > "$file.medusa" && db_state lflame_payload payload > "$file.payload" || { REASON="Не удалось прочитать устройство базы"; return 1; }
   mv -f "$file.new" "$file"
   echo "$1" > "$PENDING"
+}
+
+# --- Сайт так, как его открывает покупатель: через веб-сервер ---
+site_opens() { # главная и каталог; в PAGE остаётся страница, которая не открылась
+  local n
+  for PAGE in / /men; do
+    for ((n = 0; n < 30; n++)); do
+      if curl -fsk --max-time 15 --resolve "$SITE_DOMAIN:443:127.0.0.1" -o /dev/null "https://$SITE_DOMAIN$PAGE"; then continue 2; fi
+      sleep 2
+    done
+    return 1
+  done
 }
 
 # --- Копия базы: тот же PostgreSQL, отдельная база, внутренняя сеть без выхода наружу ---

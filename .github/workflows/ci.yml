@@ -9,6 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Выкладка и откат — раньше остального: им не нужны зависимости, ошибка видна за секунды
+      - name: Скрипты выкладки и отката
+        run: |
+          shellcheck -x -S warning infra/scripts/deploy.sh infra/scripts/release-check.sh infra/scripts/rollback.sh
+          python3 infra/scripts/tests/check_release.py
+          python3 infra/scripts/tests/check_scenarios.py
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund

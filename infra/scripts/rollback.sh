@@ -23,12 +23,16 @@ list_versions() {
     echo "  $l$mark"
   done
 }
+damaged() { # $1 — метка. Более старую версию сам не выбираю: в ней нет последних исправлений, решать это не скрипту
+  stop "Прежняя версия $1 повреждена: нет её образов или они изменены. Более старую версию можно вернуть только по метке. Список: bash infra/scripts/rollback.sh --list"
+}
 choose() { # последняя рабочая версия, отличная от нынешней
   local l
   # Повторный запуск не должен уводить всё дальше в прошлое
   if [ "$(field "$CHECKED" RESULT)" = rollback ]; then
     l=$(field "$CHECKED" LABEL)
-    if [ -n "$l" ] && label_ok "$l"; then
+    if [ -n "$l" ]; then
+      label_ok "$l" || damaged "$l"
       if running_is "$l" && [ "$(field "$CHECKED" DONE)" = 1 ]; then
         SITE="Сайт работает на прежней версии."
         stop "Откат уже выполнен: работает версия $l. Чтобы вернуться ещё дальше, укажите метку из списка: bash infra/scripts/rollback.sh --list"
@@ -38,40 +42,62 @@ choose() { # последняя рабочая версия, отличная о
   fi
   # Выкладка оборвалась посередине — возвращаемся туда, где были до неё
   l=$(cat "$PENDING" 2>/dev/null) || l=""
-  if [ -n "$l" ] && label_ok "$l"; then
+  if [ -n "$l" ]; then
+    label_ok "$l" || damaged "$l"
     if running_is "$l"; then stop "Последнее обновление остановилось раньше, чем изменило сайт, — возвращать нечего. Чтобы вернуться к более старой версии, укажите метку из списка: bash infra/scripts/rollback.sh --list"; fi
     LABEL=$l; return 0
   fi
   for l in $(labels); do
-    if label_ok "$l" && ! running_is "$l"; then LABEL=$l; return 0; fi
+    label_ok "$l" || damaged "$l"
+    if ! running_is "$l"; then LABEL=$l; return 0; fi
   done
   stop "На сервере нет сохранённой прежней версии"
 }
-check_base() { # сможет ли прежняя версия работать с нынешней базой
-  local work=$1 saved=$VERSIONS/$LABEL no problem run_id
+copy_live() { # $1 — рабочая база, $2 — имя копии. Рабочую базу не трогаем
+  copy_create "$2" || stop "Не удалось создать копию базы"
+  run "Копия базы" docker exec "$PG" sh -c 'set -o pipefail; pg_dump -U "$1" -Fc "$2" | pg_restore -U "$1" --exit-on-error -d "$3"' sh "$POSTGRES_USER" "$1" "$2" || stop "Не удалось скопировать базу"
+}
+known() { # $1 — medusa | payload, $2 — поле итога проверки: работала ли прежняя версия с нынешней базой
+  if cmp -s "$VERSIONS/$LABEL.$1" "$WORK/$1"; then echo "База $1 с тех пор не менялась"; return 0; fi
+  [ -s "$VERSIONS/$LABEL.$1" ] && grep -Fxq "$2=$(state_id "$WORK/$1")" "$VERSIONS/$LABEL"
+}
+check_base() { # сможет ли прежняя версия работать с нынешними базами. Medusa и CMS проверяются отдельно
+  local saved=$VERSIONS/$LABEL no problem="" id copy todo=()
   no=$(field "$saved" NO_ROLLBACK)
   [ -z "$no" ] || stop "Вернуть эту версию нельзя: база изменена необратимо. $no"
   postgres || stop "Не работает PostgreSQL"
-  db_state lflame_medusa medusa > "$work/medusa" && db_state lflame_payload payload > "$work/payload" || stop "Не удалось прочитать устройство базы"
+  db_state lflame_medusa medusa > "$WORK/medusa" && db_state lflame_payload payload > "$WORK/payload" || stop "Не удалось прочитать устройство базы"
   if [ -s "$saved.medusa" ] && [ -s "$saved.payload" ]; then
-    problem=$(incompatible "$saved.medusa" "$work/medusa"; incompatible "$saved.payload" "$work/payload")
+    problem=$(incompatible "$saved.medusa" "$WORK/medusa"; incompatible "$saved.payload" "$WORK/payload")
     [ -z "$problem" ] || stop "Прежняя версия не сможет работать с нынешней базой: $(paste -sd';' <<< "$problem")"
-    if cmp -s "$saved.medusa" "$work/medusa"; then echo "База Medusa с тех пор не менялась"; return 0; fi
-    if grep -Fxq "DB_OK=$(state_id "$work/medusa")" "$saved"; then echo "Работа прежней версии с этой базой проверена при выкладке"; return 0; fi
   fi
-  # База менялась, а эту версию с ней ещё не проверяли: пробуем на копии. Рабочую базу не трогаем
+  known medusa DB_OK || todo+=(medusa)
+  known payload CMS_OK || todo+=(cms)
+  (( ${#todo[@]} )) || return 0
+  # База менялась, а эту версию с ней ещё не проверяли: пробуем на копии
   tell "      Эту версию с нынешней базой ещё не проверяли — проверяем на копии"
-  run_id=$(basename "$work"); run_id=${run_id##*.}; run_id=${run_id,,}
-  COPY=lflame_check_$run_id
-  copy_create "$COPY" || stop "Не удалось создать копию базы"
-  run "Копия базы" docker exec "$PG" sh -c 'set -o pipefail; pg_dump -U "$1" -Fc lflame_medusa | pg_restore -U "$1" --exit-on-error -d "$2"' sh "$POSTGRES_USER" "$COPY" || stop "Не удалось скопировать базу"
-  copy_open "$run_id" || stop "Не удалось создать сеть для проверки"
-  sums "$COPY" "$work/medusa" > "$work/before" || stop "Не удалось сверить данные"
-  run "Проверка на копии" medusa_migrate "lflame-backend:$LABEL" "$COPY" || stop "Прежняя версия не смогла запуститься с нынешней базой"
-  sums "$COPY" "$work/medusa" > "$work/after" || stop "Не удалось сверить данные"
-  diff "$work/before" "$work/after" || stop "Прежняя версия изменила бы данные магазина"
-  db_state "$COPY" medusa > "$work/after-state" || stop "Не удалось прочитать устройство копии"
-  problem=$(incompatible "$work/medusa" "$work/after-state")
+  id=${WORK##*.}; id=${id,,}
+  copy_open "$id" || stop "Не удалось создать сеть для проверки"
+  if [[ " ${todo[*]} " == *" medusa "* ]]; then
+    copy=lflame_check_$id
+    copy_live lflame_medusa "$copy"
+    sums "$copy" "$WORK/medusa" > "$WORK/before" || stop "Не удалось сверить данные"
+    run "Проверка на копии: Medusa" medusa_migrate "lflame-backend:$LABEL" "$copy" || stop "Прежняя версия не смогла запуститься с нынешней базой"
+    sums "$copy" "$WORK/medusa" > "$WORK/after" || stop "Не удалось сверить данные"
+    diff "$WORK/before" "$WORK/after" || stop "Прежняя версия изменила бы данные магазина"
+    db_state "$copy" medusa > "$WORK/medusa-after" || stop "Не удалось прочитать устройство копии"
+    problem+=$(incompatible "$WORK/medusa" "$WORK/medusa-after")
+  fi
+  if [[ " ${todo[*]} " == *" cms "* ]]; then
+    copy=lflame_check_cms_$id
+    copy_live lflame_payload "$copy"
+    rows_cms "$copy" > "$WORK/rows0" || stop "Не удалось прочитать таблицы CMS"
+    run "Проверка на копии: CMS" cms_start "lflame-cms:$LABEL" "$copy" || stop "Прежняя CMS не смогла запуститься с нынешней базой"
+    rows_cms "$copy" > "$WORK/rows1" || stop "Не удалось прочитать таблицы CMS"
+    [ -z "$(fewer_rows "$WORK/rows0" "$WORK/rows1")" ] || stop "Прежняя CMS удалила бы данные"
+    db_state "$copy" payload > "$WORK/payload-after" || stop "Не удалось прочитать устройство копии"
+    problem+=$(incompatible "$WORK/payload" "$WORK/payload-after")
+  fi
   [ -z "$problem" ] || stop "Прежняя версия испортила бы нынешнюю базу: $(paste -sd';' <<< "$problem")"
   copy_close
 }
@@ -80,12 +106,19 @@ switch() {
   SITE="Откат не закончен, часть сервисов уже прежняя. Повторите команду; если не поможет — пришлите журнал разработчику."
   # От какой версии отказались: выкладка оборвалась посередине — от той, что выкладывалась, иначе — от работавшей.
   # Код на сервере может быть новее, если последнее обновление остановилось до изменений
-  bad=$(cat "$STATE/deployed" 2>/dev/null) || bad=""
-  if [ -z "$bad" ] || [ -e "$PENDING" ]; then bad=$(git rev-parse --verify HEAD) || stop "Не удалось прочитать версию кода"; fi
+  # Продолжаем оборванный откат — запись уже есть
+  if [ "$(field "$CHECKED" RESULT)" = rollback ] && [ "$(field "$CHECKED" DONE)" != 1 ]; then bad=$(cat "$STATE/rolledback" 2>/dev/null) || bad=""
+  else
+    bad=$(cat "$STATE/deployed" 2>/dev/null) || bad=""
+    if [ -e "$PENDING" ]; then bad=""; fi
+  fi
+  if [ -z "$bad" ]; then bad=$(git rev-parse --verify HEAD) || stop "Не удалось прочитать версию кода"; fi
   # Повторная выкладка той же версии — только осознанно (deploy.sh --again) и после новой проверки
   for s in $(field "$CHECKED" CANDIDATE) $(field "$CHECKED" CANDIDATE_CMS); do docker image rm --no-prune "$s" || true; done
   printf 'RESULT=rollback\nLABEL=%s\n' "$LABEL" > "$CHECKED"
   echo "$bad" > "$STATE/rolledback"
+  # Оборвётся откат — и он сам, и следующая выкладка будут знать, к какой версии возвращались
+  echo "$LABEL" > "$PENDING"; touch "$TOUCHED"
   for s in "${SERVICES[@]}"; do
     docker tag "${expected[$s]}" "lflame-$s:latest" || stop "Не удалось подготовить образ $s"
     # Отпечаток той же версии: иначе следующая выкладка решила бы, что новая уже собрана
@@ -109,6 +142,8 @@ refresh() {
     }).then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))' </dev/null ||
     { SITE="Повторите команду."; stop "Прежняя версия работает, но страницы не обновлены: цены и наличие на витрине могут быть старыми"; }
   for s in "${SERVICES[@]}"; do started_ok "$s"; done
+  SITE="Прежняя версия запущена. Повторите команду; если не поможет — пришлите журнал разработчику."
+  site_opens || stop "Сайт не открывается через веб-сервер: страница $PAGE. Откат не подтверждён"
 }
 
 main() {
@@ -134,10 +169,10 @@ main() {
   step "[2/4] Совместимость с базой"
   WORK=$(mktemp -d --tmpdir 'lflame-back.XXXXXXXXXXXX')
   trap 'kill "$BEAT" 2>/dev/null || true; copy_close; rm -rf -- "${WORK:?}"' EXIT
-  check_base "$WORK"; passed
+  check_base; passed
   step "[3/4] Возврат прежней версии"; switch; passed
   step "[4/4] Проверка работоспособности"; refresh
-  rm -f "$PENDING"
+  rm -f "$PENDING" "$TOUCHED" "$BACKUP"
   echo "DONE=1" >> "$CHECKED"
   passed
   tell ""

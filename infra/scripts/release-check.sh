@@ -141,6 +141,7 @@ if wants backend; then
   sums "$COPY" "$TMP/state0" > "$TMP/before" || stop "Не удалось сверить данные до миграций"
   medusa_migrate "${image[backend]}" "$COPY" > "$TMP/migrate.log" 2>&1 || { cat "$TMP/migrate.log"; stop "Миграции не прошли: новая версия не смогла изменить копию базы. Пришлите журнал разработчику"; }
   cat "$TMP/migrate.log"
+  db_state "$COPY" medusa > "$TMP/state1" || stop "Не удалось прочитать устройство копии"
   sums "$COPY" "$TMP/state0" > "$TMP/after" || stop "Не удалось сверить данные после миграций"
   diff "$TMP/before" "$TMP/after" || stop "Миграции изменили существующие данные: товары, заказы или оплаты стали другими. Пришлите журнал разработчику"
   echo "   товары, цены, остатки, заказы, оплаты, клиенты: без изменений"
@@ -149,14 +150,17 @@ if wants backend; then
       print substr($0, RSTART + 25, RLENGTH - 25)
       $0=substr($0, RSTART+RLENGTH)
     }
-  }' "$TMP/migrate.log" > "$TMP/ran-paths"
-  sed 's#.*/##; s#\.[jt]s$##' "$TMP/ran-paths" | sort > "$TMP/ran"
+  }' "$TMP/migrate.log" > "$TMP/ran-log"
+  # Журнал может промолчать, поэтому сверяемся и с таблицей выполненных скриптов
+  awk -F'|' 'NR == FNR { old[$0] = 1; next } $1 == "mig" && $2 == "script" && !($0 in old) { print $3 }' "$TMP/state0" "$TMP/state1" > "$TMP/ran-base"
+  sed 's#.*/##; s#\.[jt]s$##' "$TMP/ran-log" "$TMP/ran-base" | sort -u > "$TMP/ran"
   echo "   разовые скрипты: $(paste -sd' ' "$TMP/ran")"
-  while read -r path; do
-    script=${path##*/}; script=${script%.*}
-    if [[ $path == */@medusajs/* ]]; then mark=medusa; else mark=$(sha256sum "apps/backend/src/migration-scripts/$script.ts" | cut -d' ' -f1) || mark=нет; fi
+  while read -r script; do
+    # Нашего файла с таким именем нет — скрипт пришёл с пакетом Medusa, и согласован он тоже по имени
+    mark=medusa
+    if [ -e "apps/backend/src/migration-scripts/$script.ts" ]; then mark=$(sha256sum "apps/backend/src/migration-scripts/$script.ts" | cut -d' ' -f1) || stop "Не удалось прочитать скрипт $script"; fi
     grep -Fxq "$script $mark" "$APPROVED" || stop "Разовый скрипт базы «$script» не согласован. Для разработчика: строка согласования — «$script $mark» в $APPROVED"
-  done < "$TMP/ran-paths"
+  done < "$TMP/ran"
   if (( $# )); then
     printf '%s\n' "$@" | sort > "$TMP/expected"
     diff "$TMP/expected" "$TMP/ran" >/dev/null || stop "Выполнились не те скрипты. Ожидались: $(paste -sd' ' "$TMP/expected")"
@@ -169,7 +173,6 @@ if wants backend; then
     versions=$(count_rows "$COPY" product_text_version) || stop "Не удалось прочитать историю"
     echo "   история включена, записей $versions"
   fi
-  db_state "$COPY" medusa > "$TMP/state1" || stop "Не удалось прочитать устройство копии"
   cmp -s "$TMP/state0" "$TMP/state1" || DB_CHANGES=1
 
   say "Прежняя Medusa на обновлённой копии: проверяем откат"
@@ -190,20 +193,20 @@ fi
 
 if wants cms; then
   say "Новая CMS на копии базы"
-  rows_cms() { sql "$COPY_CMS" "select table_name || ' ' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I', table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1"; }
   db_state "$COPY_CMS" payload > "$TMP/cms0" || stop "Не удалось прочитать устройство базы CMS"
-  rows_cms > "$TMP/rows0" || stop "Не удалось прочитать таблицы CMS"
+  rows_cms "$COPY_CMS" > "$TMP/rows0" || stop "Не удалось прочитать таблицы CMS"
   cms_start "${image[cms]}" "$COPY_CMS" || stop "Новая CMS не запустилась на копии базы"
   db_state "$COPY_CMS" payload > "$TMP/cms1" || stop "Не удалось прочитать устройство базы CMS"
-  rows_cms > "$TMP/rows1" || stop "Не удалось прочитать таблицы CMS"
-  lost=$(awk 'NR == FNR { n[$1] = $2; next } { now[$1] = $2 } END { for (t in n) if (now[t] + 0 < n[t]) print t }' "$TMP/rows0" "$TMP/rows1")
+  rows_cms "$COPY_CMS" > "$TMP/rows1" || stop "Не удалось прочитать таблицы CMS"
+  lost=$(fewer_rows "$TMP/rows0" "$TMP/rows1")
   [ -z "$lost" ] || stop "Миграции CMS удалили данные: $(paste -sd' ' <<< "$lost")"
   cmp -s "$TMP/cms0" "$TMP/cms1" || DB_CHANGES=1
   if ! cmp -s "$(origin payload "$TMP/cms0")" "$TMP/cms1"; then
     say "Прежняя CMS на обновлённой копии: проверяем откат"
     problem=$(incompatible "$(origin payload "$TMP/cms0")" "$TMP/cms1") || stop "Не удалось сравнить устройство базы CMS"
     if [ -n "$problem" ]; then refuse_rollback "CMS: $(paste -sd';' <<< "$problem")" cms
-    else cms_start "lflame-cms:$LABEL" "$COPY_CMS" || refuse_rollback "Прежняя CMS не запускается на обновлённой базе" cms; fi
+    elif cms_start "lflame-cms:$LABEL" "$COPY_CMS"; then echo "CMS_OK=$(state_id "$TMP/cms1")" >> "$VERSIONS/$LABEL"
+    else refuse_rollback "Прежняя CMS не запускается на обновлённой базе" cms; fi
   fi
 fi
 
@@ -217,8 +220,8 @@ done
 {
   printf '%s\n' "RESULT=ok" "REV=$REV" "LABEL=$LABEL" "TIME=$(date +%s)" "DB_CHANGES=$DB_CHANGES" "RUNNING=$NOW_RUNNING" \
     "PREV_BACKEND=${previous[backend]}" "PREV_CMS=${previous[cms]}" "PREV_STOREFRONT=${previous[storefront]}"
-  if wants backend; then printf '%s\n' "IMAGE=${image[backend]}" "CANDIDATE=${candidate[backend]}"; fi
-  if wants cms; then printf '%s\n' "IMAGE_CMS=${image[cms]}" "CANDIDATE_CMS=${candidate[cms]}"; fi
+  if wants backend; then printf '%s\n' "IMAGE=${image[backend]}" "CANDIDATE=${candidate[backend]}" "BASE_BACKEND=$(state_id "$TMP/state0")"; fi
+  if wants cms; then printf '%s\n' "IMAGE_CMS=${image[cms]}" "CANDIDATE_CMS=${candidate[cms]}" "BASE_CMS=$(state_id "$TMP/cms0")"; fi
 } > "$TMP/checked"
 cp "$TMP/checked" "$CHECKED.new"; mv -f "$CHECKED.new" "$CHECKED"
 passed=1

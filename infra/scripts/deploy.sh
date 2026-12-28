@@ -78,12 +78,16 @@ keep_previous() { # прежняя рабочая версия — под мет
   LABEL=$(cat "$PENDING" 2>/dev/null || true)
   if [ -n "$LABEL" ] && label_ok "$LABEL"; then
     if ! running_is "$LABEL"; then
-      tell "      Прошлая выкладка не закончена — продолжаем её"
-      SITE="Прошлая выкладка осталась незаконченной. Устраните причину и повторите команду или верните прежнюю версию: $ROLLBACK_CMD"
+      tell "      Прошлая выкладка или откат не закончены — доводим сайт до новой версии"
+      SITE="Прошлая выкладка или откат остались незаконченными. Устраните причину и повторите команду или верните прежнюю версию: $ROLLBACK_CMD"
       return 0
     fi
     # Прошлая попытка остановилась раньше, чем изменила сайт: метка годится и для этой
     if (( ${#CHANGED[@]} )); then return 0; fi
+  fi
+  if [ -e "$TOUCHED" ]; then
+    SITE="Прошлая выкладка или откат остались незаконченными, этот запуск ничего не менял."
+    save_version "$LABEL" || stop "$REASON"
   fi
   LABEL=""; rm -f "$PENDING"
   (( ${#CHANGED[@]} )) || return 0
@@ -91,8 +95,8 @@ keep_previous() { # прежняя рабочая версия — под мет
   if [ -n "$dead" ]; then
     # Сломанную версию «рабочей» не записываем: возвращаться нужно будет к последней, которая отвечала
     SITE="Сайт не изменён."
-    LABEL=$(labels | head -1)
-    if [ -z "$LABEL" ] || ! label_ok "$LABEL"; then stop "Сейчас не отвечает: $dead, а прежней рабочей версии на сервере нет — возвращаться будет не к чему"; fi
+    LABEL=$(labels | sed -n 1p)
+    if [ -z "$LABEL" ] || ! label_ok "$LABEL"; then stop "Сейчас не отвечает: $dead, а последней сохранённой версии нет или она повреждена — возвращаться будет не к чему"; fi
     tell "      ВНИМАНИЕ: сейчас не отвечает: $dead. Для отката остаётся последняя рабочая версия"
     echo "$LABEL" > "$PENDING"
     return 0
@@ -102,16 +106,20 @@ keep_previous() { # прежняя рабочая версия — под мет
 }
 
 # --- Шаг 3 ---
-backup() { # $1 — от прошлой незаконченной попытки бэкап подойдёт, если он не старше стольких секунд
-  local age
-  age=$(backup_age) || age=""
-  if [ -n "$age" ] && (( age >= 0 && age < $1 )); then BACKUP_NOTE="ОК, есть свежая копия ($(spent "$age") назад)"; return 0; fi
-  BACKUP_NOTE=ОК
-  run "Бэкап" backup_now "pre-deploy-$(date +%s%N)" || stop "$REASON"
+# Каждый запуск делает свой бэкап: с прошлой попытки могли появиться заказы
+backup() { run "Бэкап" backup_now "pre-deploy-$(date +%s%N)" || stop "$REASON"; }
+backup_again() { # миграции сейчас изменят рабочую базу, а с начала выкладки прошло время — ещё один бэкап прямо перед ними
+  if [ "$(field "$CHECKED" DB_CHANGES)" != 1 ] || (( $(date +%s) - $(field "$BACKUP" TIME) < 120 )); then return 0; fi
+  tell "      База изменится — делаем свежий бэкап"
+  backup
 }
 
 # --- Шаг 4 ---
 # Итог проверки подходит, только если он свежий, про этот код и эти образы, и сайт с тех пор не меняли
+same_base() { # $1 — BASE_…, $2 — база, $3 — medusa | payload: устройство базы то же, что проверяли
+  local id
+  id=$(db_state "$2" "$3" | sha256sum | cut -c1-16) && [ "$(field "$CHECKED" "$1")" = "$id" ]
+}
 check_is_valid() {
   local time now s
   WHY="проверки ещё не было"; [ -e "$CHECKED" ] || return 1
@@ -131,11 +139,13 @@ check_is_valid() {
     s=$(image_of backend 2>/dev/null) || s=""
     WHY="Medusa сменилась после проверки"
     [ -z "$s" ] || [ "$s" = "$IMAGE" ] || [ "$s" = "$(field "$CHECKED" RUNNING)" ] || [ "$s" = "$(field "$CHECKED" PREV_BACKEND)" ] || return 1
+    WHY="база Medusa изменилась после проверки"; same_base BASE_BACKEND lflame_medusa medusa || return 1
   fi
   if has cms; then
     IMAGE_CMS=$(field "$CHECKED" IMAGE_CMS)
     WHY="CMS не проверена"; [[ $IMAGE_CMS =~ $IMAGE_RE ]] || return 1
     WHY="проверенный образ CMS не найден"; [ "$(image_id "$(field "$CHECKED" CANDIDATE_CMS)")" = "$IMAGE_CMS" ] || return 1
+    WHY="база CMS изменилась после проверки"; same_base BASE_CMS lflame_payload payload || return 1
   fi
 }
 check_database() {
@@ -147,8 +157,6 @@ check_database() {
     stop "$reason"
   fi
   check_is_valid || stop "Проверка пройдена, но выложить её итог нельзя: $WHY"
-  # Миграции изменят рабочую базу. Пока шла проверка, появились новые заказы — делаем ещё один бэкап прямо перед ними
-  if [ "$(field "$CHECKED" DB_CHANGES)" = 1 ]; then tell "      База изменится — делаем свежий бэкап"; backup 120; fi
 }
 
 # --- Шаг 5 ---
@@ -175,6 +183,7 @@ start_service() { # $1 — сервис, $2 — проверенный обра�
   local with=()
   same_code
   if [ "$1" = backend ]; then with=(postgres redis); fi
+  touch "$TOUCHED"
   docker tag "$2" "lflame-$1:latest" || stop "Не удалось подготовить образ: $(name_of "$1")"
   # С этой строки сайт меняется
   SITE="Обновление выполнено частично. Устраните причину и повторите эту же команду, а если сайт работает неправильно — верните прежнюю версию: $ROLLBACK_CMD"
@@ -187,8 +196,9 @@ start_service() { # $1 — сервис, $2 — проверенный обра�
 build_parts() {
   certificates
   # Ошибка в файле настроек положила бы сайт при перезапуске веб-сервера — проверяем до любых изменений
-  "${C[@]}" exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || stop "Веб-сервер не принимает настройки infra/caddy/Caddyfile"
+  "${C[@]}" exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || stop "Веб-сервер не запущен или не принимает настройки infra/caddy/Caddyfile"
   photobg
+  if has backend || has cms; then backup_again; fi
   if has backend; then start_service backend "$IMAGE"; fi
   if has cms; then start_service cms "$IMAGE_CMS"; fi
   if has storefront; then
@@ -202,6 +212,7 @@ build_parts() {
 # --- Шаг 6 ---
 start_site() {
   same_code
+  if [ -n "$LABEL" ]; then touch "$TOUCHED"; fi
   if has storefront; then
     SITE="Обновление выполнено частично. Устраните причину и повторите эту же команду, а если сайт работает неправильно — верните прежнюю версию: $ROLLBACK_CMD"
   elif [ -z "$LABEL" ]; then
@@ -219,17 +230,13 @@ start_site() {
 }
 
 # --- Шаг 7 ---
-open_site() { curl -fsk --max-time 15 --resolve "$SITE_DOMAIN:443:127.0.0.1" -o /dev/null "https://$SITE_DOMAIN$1"; }
 check_site() {
-  local s n t was now page
+  local s t was now
   for s in "${SERVICES[@]}"; do
     wait_for "$s" 30 || stop "После обновления не отвечает: $(name_of "$s")"
     [ "$(image_of "$s")" = "$(image_id "lflame-$s:latest")" ] || stop "Работает не та версия: $(name_of "$s")"
   done
-  for page in / /men; do # главная и каталог — так, как их открывает покупатель, через веб-сервер
-    for ((n = 0; n < 30; n++)); do if open_site "$page"; then break; fi; sleep 2; done
-    (( n < 30 )) || stop "Сайт не открывается через веб-сервер: страница $page"
-  done
+  site_opens || stop "Сайт не открывается через веб-сервер: страница $PAGE"
   postgres || stop "Не работает PostgreSQL" # контейнер базы мог пересоздаться вместе с настройками
   for t in "${TABLES[@]}"; do
     was=$(field "$BACKUP" "ROWS_$t"); now=$(count_rows lflame_medusa "$t") || stop "Не удалось прочитать таблицу $t"
@@ -237,16 +244,18 @@ check_site() {
   done
 }
 finish_release() {
-  local s old kept=0 no
+  local old kept=0 no
   echo "$REV" > "$STATE/deployed"
   for old in $(field "$CHECKED" CANDIDATE) $(field "$CHECKED" CANDIDATE_CMS); do docker image rm --no-prune "$old" || true; done
-  rm -f "$STATE/rolledback" "$CHECKED" "$PENDING" "$BACKUP"
+  rm -f "$STATE/rolledback" "$CHECKED" "$PENDING" "$TOUCHED" "$BACKUP"
   # Для отката храним три последние прежние версии, остальные занимают место
   for old in $(labels); do
     kept=$((kept + 1))
     if (( kept <= 3 )) || [ "$old" = "$LABEL" ]; then continue; fi
-    for s in "${SERVICES[@]}"; do docker image rm --no-prune "lflame-$s:$old" || true; done
-    rm -f "${VERSIONS:?}/${old:?}" "${VERSIONS:?}/${old:?}.medusa" "${VERSIONS:?}/${old:?}.payload"
+    forget "$old"
+  done
+  for old in "$VERSIONS"/before-*.new; do # сохранение версии оборвали на середине
+    if [ -e "$old" ]; then old=${old##*/}; forget "${old%.new}"; fi
   done
   docker image prune -f || true
   find "$STATE/logs" -name '*.log' -mtime +30 -delete
@@ -329,7 +338,7 @@ main() {
     stop "С этой версии (${REV:0:7}) вы уже откатились, а исправленной в GitHub ещё нет. Дождитесь исправления. Если нужна именно она: bash infra/scripts/deploy.sh --again"
   fi
   find_changes; keep_previous; passed
-  step "[3/7] Резервное копирование"; backup 1800; passed "$BACKUP_NOTE"
+  step "[3/7] Резервное копирование"; backup; passed
   step "[4/7] Проверка миграций"
   if has backend || has cms; then check_database; passed; else passed "не нужна, Medusa и CMS не менялись"; fi
   step "[5/7] Сборка компонентов"; build_parts; passed
