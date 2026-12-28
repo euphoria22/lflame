@@ -12,6 +12,11 @@ LAFLAMME — multi-brand clothing store. Turborepo workspace monorepo: Medusa ba
 4. **МойСклад is the source of truth** for products, prices, stock and orders (ТЗ, п. 2.3, 3). Never let the storefront sell what МойСклад does not have.
 5. **SEO-critical content is server-rendered** (ТЗ, п. 7.1). Personalized data (loyalty price, cart) is rendered client-side or outside cached scopes so caches stay user-independent.
 6. **Secrets never go to git.** Document new variables in the app's `.env.template`.
+7. **Production has exactly two commands**, both run by the shop owner on the server (`docs/deploy.md`, раздел 7):
+   - update: `cd ~/lflame && bash infra/scripts/deploy.sh`
+   - rollback: `cd ~/lflame && bash infra/scripts/rollback.sh`
+
+   Give the owner only these. Never ask them to run `release-check.sh`, `git pull`, `docker` commands or to pass commits, image hashes, labels or migration names: the scripts do all of that themselves. If a script stops, ask for its log and fix the cause in code; never suggest a way around a check. Changes to docs, tests or `infra/scripts` alone need no deploy.
 
 ## Before You Start
 
